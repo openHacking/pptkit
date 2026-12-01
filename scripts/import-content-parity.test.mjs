@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -889,8 +889,11 @@ test("standalone Chromium rebuild verifies shared images after slide reordering"
   assert.deepEqual(requests, []);
 });
 
-test("standalone Chromium rebuild reports and requires consent for each omitted shape effect", async t => {
-  const { source, candidate } = await rebuildShapeEffectFixture();
+for (const [description, fixture, omittedConsent] of [
+  ["shape effect", rebuildShapeEffectFixture, "rebuild.shape-effect.softEdge"],
+  ["mixed-text formatting property", rebuildTextRunFixture, "rebuild.text-run.highlight"],
+]) test(`standalone Chromium rebuild reports and requires consent for each omitted ${description}`, async t => {
+  const { source, candidate } = await fixture();
   const node = await importPptx(source, { projection: "content" });
   t.after(() => node.dispose());
   const expected = await node.prepareSave({ mode: "rebuild" });
@@ -902,19 +905,19 @@ test("standalone Chromium rebuild reports and requires consent for each omitted 
   const requests = [];
   page.on("request", request => requests.push(request.url()));
   await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
-  const actual = await page.evaluate(async source => {
+  const actual = await page.evaluate(async ({ source, omittedConsent }) => {
     const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content" });
     try {
       const prepared = await session.prepareSave({ mode: "rebuild" });
       if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
       const { losses } = prepared.plan.report;
       let incomplete;
-      try { await session.save(prepared.plan, { acceptLossIds: losses.filter(loss => !loss.feature.endsWith("softEdge")).map(loss => loss.id) }); }
+      try { await session.save(prepared.plan, { acceptLossIds: losses.filter(loss => loss.feature !== omittedConsent).map(loss => loss.id) }); }
       catch (error) { incomplete = error.code; }
       const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
       return { incomplete, losses: saved.report.losses.map(({ id, ...loss }) => loss), bytes: Array.from(saved.bytes) };
     } finally { session.dispose(); }
-  }, Array.from(source));
+  }, { source: Array.from(source), omittedConsent });
   assert.equal(actual.incomplete, "save-loss-consent-mismatch");
   assert.deepEqual(actual.losses, expected.plan.report.losses.map(({ id, ...loss }) => loss));
   assert.deepEqual(actual.bytes, Array.from(candidate));

@@ -3333,3 +3333,9 @@ Review checked that encounter order can change asset IDs, a correct mapping stil
 [Rebuild preparation](../api/import-session.md#save-workflow) can identify a simple RGB glow and a soft edge as separate omissions on the same source shape. Node checks the raw source locations, independently compares the candidate, and repeats verification after a metadata edit. Standalone Chromium compares the report and saved bytes with Node and rejects consent missing one effect.
 
 Review checked that ordinary OPC comparison still reports the source XML difference, no-op saves retain the exact source, an unrelated retained change still blocks with a raw XML position, and foreign attributes, comments and unsupported effects are excluded. Stable loss keys reconcile repeated reports while each plan requires its own consent IDs.
+
+## Per-run rebuild losses for mixed slide text — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) identifies explicit baseline shifts, capitalization, kerning thresholds, character spacing and unmodified RGB highlights on regular runs. The mixed fixture contains two paragraphs, retained bold and italic styling, and a hyperlink with tooltip. It verifies a shape effect and several run properties in the same candidate. Node checks distinct source paths and stable keys, and standalone Chromium verifies exact consent and candidate bytes.
+
+Review checked that the ordinary comparator still reports the source XML differences, repeated properties on different runs get distinct keys, nearby hyperlink history stays visible as a mismatch, and invalid values, namespaced lookalikes, non-RGB highlights and insertion formatting stay outside the omission profile.

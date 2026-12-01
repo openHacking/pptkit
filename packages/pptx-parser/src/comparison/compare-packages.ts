@@ -3,8 +3,8 @@ import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
 import { PackageInspectionError } from "../types/archive.js";
 import type { OpcPartInfo, OpcRelationshipInfo } from "../types/opc.js";
 import type { OpcComparisonLimits, OpcComparisonOptions, OpcPackageComparison, OpcPackageDifference } from "../types/comparison.js";
-import { xmlTokens } from "./xml-tokens.js";
-import type { XmlDocument, XmlElement } from "../xml/read-xml.js";
+import { xmlTokens, type XmlTokenOmissions } from "./xml-tokens.js";
+import type { XmlDocument } from "../xml/read-xml.js";
 
 export const DEFAULT_COMPARISON_LIMITS: Readonly<OpcComparisonLimits> = Object.freeze({
   maxTotalExpandedBytes: 128 * 1024 * 1024,
@@ -21,8 +21,7 @@ export async function comparePackages(beforeInput: Uint8Array, afterInput: Uint8
 }
 
 export type SourceXmlOmissionPolicy = (part: string, document: XmlDocument, work: (units: number) => Promise<void>) => Promise<{
-  /** Raw element count per omitted subtree, including the root, to retain source positions. */
-  readonly omit: ReadonlyMap<XmlElement, number>;
+  readonly omit: XmlTokenOmissions;
   accept(): void;
 } | undefined>;
 
@@ -75,7 +74,7 @@ export async function comparePackagesWithXmlOmissions(
     [TYPES, { entryName: "[Content_Types].xml", contentType: "application/xml" }],
     ...source.inspection.parts.map((part) => [part.name, part] as const),
   ]);
-  const firstXmlDifference = async (left: XmlDocument, right: XmlDocument, omit?: ReadonlyMap<XmlElement, number>) => {
+  const firstXmlDifference = async (left: XmlDocument, right: XmlDocument, omit?: XmlTokenOmissions) => {
     const a = xmlTokens(left, omit), b = xmlTokens(right);
     while (true) {
       const x = a.next(), y = b.next();

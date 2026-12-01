@@ -11,7 +11,7 @@ import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent } from "./project-content.js";
 import { projectStructure } from "./project-structure.js";
-import { shapeEffectOmissions } from "./rebuild-shape-effect-losses.js";
+import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
 import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
@@ -100,7 +100,7 @@ export async function prepareRebuildCandidate(
       if (!originalBytes) return blocked("Exporter could not reproduce the source baseline without warnings.");
       sourceCandidate = originalBytes;
     }
-    const effectLosses: Omit<SaveLoss, "id">[] = [];
+    const xmlLosses: Omit<SaveLoss, "id">[] = [];
     const comparison = await comparePackagesWithXmlOmissions(source, sourceCandidate, {
       ...options,
       profile: "opc-xml-v1",
@@ -109,9 +109,9 @@ export async function prepareRebuildCandidate(
         maxTotalExpandedBytes: remainingBytes(),
         maxWorkUnits: remainingWork(),
       },
-    }, shapeEffectOmissions(report.inspection, loss => {
-      if (effectLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
-      effectLosses.push(loss);
+    }, slideXmlOmissions(report.inspection, loss => {
+      if (xmlLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
+      xmlLosses.push(loss);
     }));
     if (comparison.truncated) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exceeds maxSaveChanges.");
     const changed = comparison.differences.find(difference => difference.code !== "part-removed");
@@ -150,7 +150,7 @@ export async function prepareRebuildCandidate(
       feature: "rebuild.isolated-part", source: { part },
       reason: "The source part has no original OPC relationships and no counterpart in the rebuilt package.",
       impact: "The part payload will be omitted.",
-    })).concat(effectLosses);
+    })).concat(xmlLosses);
     if (source.length === bytes.length && source.length > limits.maxSaveValidationWork - validationWork) {
       throw new PptxImportError("save-limit-exceeded", "Rebuild byte comparison exceeds maxSaveValidationWork.");
     }

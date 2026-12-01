@@ -26,6 +26,32 @@ export async function rebuildShapeEffectFixture() {
   return { source: packWithEffects(effects), candidate, base, effects, packWithEffects };
 }
 
+export async function rebuildTextRunFixture() {
+  const document = createPresentation();
+  const style = { fontFamily: "Aptos", color: "#203050" };
+  document.addSlide({ elements: [{
+    type: "text", box: { x: 0, y: 0, width: 260, height: 110 },
+    content: [{ runs: [
+      { text: "x", style },
+      { text: "2", style: { ...style, bold: true } },
+      { text: "  linked text", style: { ...style, italic: true }, action: { type: "url", url: "https://example.test/source", tooltip: "Open source" } },
+    ] }, { runs: [{ text: "ω", style }] }],
+  }] });
+  const candidate = (await generatePptx(document)).bytes;
+  const parts = readGeneratedZip(candidate);
+  const types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const slide = "ppt/slides/slide1.xml";
+  let run = 0;
+  const xml = parts.get(slide).toString().replace(/<a:rPr [^>]*>.*?<\/a:rPr>/g, match => {
+    const attr = ['kern="1200"', 'spc="100" baseline="30000"', 'cap="small"', 'baseline="-25000"'][run++];
+    const decorated = match.replace("<a:rPr ", `<a:rPr ${attr} `);
+    return run === 3 ? decorated.replace("</a:solidFill>", '</a:solidFill><a:highlight><a:srgbClr val="FFE000"/></a:highlight>') : decorated;
+  }).replace("</p:spPr>", '<a:effectLst><a:softEdge rad="12700"/></a:effectLst></p:spPr>');
+  const packWithText = (next = xml) => pack(Object.fromEntries(new Map(parts).set(slide, next)), types);
+  return { source: packWithText(), candidate, xml, packWithText };
+}
+
 export async function rebuildAssetFixture() {
   const document = createPresentation();
   const shared = document.registerAsset({ id: "source-image-1", kind: "image", mimeType: "image/png", source: { type: "bytes", value: png } });

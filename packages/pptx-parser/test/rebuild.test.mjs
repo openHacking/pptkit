@@ -9,7 +9,7 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
@@ -138,6 +138,68 @@ test("rebuild blocks unproven changes even next to otherwise admissible effects"
         const extensionIndex = Array.from(beforeExtension.matchAll(/<[a-z][\w:-]*(?=[\s/>])/gi)).length + 1;
         assert.equal(prepared.report.diagnostics.at(-1).source.path, `$element[${extensionIndex}]`);
       }
+    } finally { session.dispose(); }
+  }
+});
+
+test("rebuild accounts for local run formatting alongside a shape effect without changing retained content", async () => {
+  const { source, candidate } = await rebuildTextRunFixture();
+  const part = "/ppt/slides/slide1.xml";
+  assert.deepEqual((await compareOpcPackages(source, candidate, { profile: "opc-xml-v1" })).differences.map(item => [item.code, item.part]), [
+    ["xml-changed", part],
+  ]);
+  const session = await open(source);
+  try {
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const losses = prepared.plan.report.losses;
+    const shapePath = "/p:sld[1]/p:cSld[1]/p:spTree[1]/p:sp[1]";
+    assert.deepEqual(losses.slice(0, -1).map(({ feature, source }) => [feature, source]), [
+      ["rebuild.shape-effect.softEdge", { part, path: shapePath + "/p:spPr[1]/a:effectLst[1]/a:softEdge[1]", sourceObjectId: "2" }],
+      ...[
+        ["kern", "a:p[1]/a:r[1]/a:rPr[1]/@kern"],
+        ["baseline", "a:p[1]/a:r[2]/a:rPr[1]/@baseline"],
+        ["spc", "a:p[1]/a:r[2]/a:rPr[1]/@spc"],
+        ["cap", "a:p[1]/a:r[3]/a:rPr[1]/@cap"],
+        ["highlight", "a:p[1]/a:r[3]/a:rPr[1]/a:highlight[1]"],
+        ["baseline", "a:p[2]/a:r[1]/a:rPr[1]/@baseline"],
+      ].map(([property, path]) => [`rebuild.text-run.${property}`, { part, path: shapePath + "/p:txBody[1]/" + path, sourceObjectId: "2" }]),
+    ]);
+    assert.equal(losses.at(-1).feature, "rebuild.package-serialization");
+    assert.equal(new Set(losses.map(loss => loss.key)).size, losses.length);
+    const acceptLossIds = losses.map(loss => loss.id);
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: acceptLossIds.filter(id => id !== losses[2].id) }),
+      { code: "save-loss-consent-mismatch" });
+    const saved = await session.save(prepared.plan, { acceptLossIds });
+    assert.deepEqual(saved.bytes, candidate);
+
+    session.document.setMetadata({ ...session.document.metadata, title: "Mixed runs" });
+    const edited = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edited.status, "ready", JSON.stringify(edited.report?.diagnostics.at(-1)));
+    assert.deepEqual(edited.plan.report.losses.map(loss => loss.key), losses.map(loss => loss.key));
+    const output = await session.save(edited.plan, { acceptLossIds: edited.plan.report.losses.map(loss => loss.id) });
+    const reopened = await open(output.bytes);
+    try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+    finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild leaves unclassified text formatting and hyperlink changes outside the run-loss profile", async () => {
+  const { xml, packWithText } = await rebuildTextRunFixture();
+  for (const [label, altered] of [
+    ["invalid kerning", xml.replace('kern="1200"', 'kern="-1"')],
+    ["namespaced lookalike", xml.replace('kern="1200"', 'r:kern="1200"')],
+    ["non-RGB highlight", xml.replace('<a:srgbClr val="FFE000"/>', '<a:schemeClr val="accent1"/>')],
+    ["insertion formatting", xml.replace("<a:endParaRPr ", '<a:endParaRPr baseline="30000" ')],
+    ["hyperlink history", xml.replace("<a:hlinkClick ", '<a:hlinkClick history="0" ')],
+  ]) {
+    const session = await open(packWithText(altered));
+    try {
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "blocked", label);
+      assert.deepEqual(prepared.report.losses, [], label);
+      assert.equal(prepared.report.diagnostics.at(-1).source.part, "/ppt/slides/slide1.xml", label);
+      assert.ok(prepared.report.diagnostics.at(-1).source.path, label);
     } finally { session.dispose(); }
   }
 });
