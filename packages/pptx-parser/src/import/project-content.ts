@@ -181,20 +181,21 @@ export async function projectContent(document: ManagedPresentationDocument, base
       if (result.action?.type === "slide") finding("drawing.click-action.navigation", "preview", "fallback", at, "Standalone SVG retains slide-action metadata; consumer-controlled navigation is not implemented by the renderer.", slide.id, elementId);
       return result.action;
     };
-    const pictureMedia = async (node: XmlElement): Promise<XmlElement | undefined> => {
+    const pictureMedia = async (node: XmlElement): Promise<XmlElement[]> => {
       const nv = r.one(node, r.p, "nvPicPr"), nvPr = nv && r.one(nv, r.p, "nvPr");
-      if (!nvPr) return undefined;
+      if (!nvPr) return [];
       const items = children(nvPr);
+      const declarations: XmlElement[] = [];
       for (const item of items) {
         await checkpoint();
-        if ((item.namespaceUri === r.a || item.namespaceUri === r.p) && ["audioFile", "videoFile", "quickTimeFile", "audioCd", "wavAudioFile"].includes(item.local)) return item;
+        if ((item.namespaceUri === r.a || item.namespaceUri === r.p) && ["audioFile", "videoFile", "quickTimeFile", "audioCd", "wavAudioFile"].includes(item.local)) declarations.push(item);
       }
       for (const list of items) if (list.namespaceUri === r.p && list.local === "extLst") for (const ext of children(list)) {
         await checkpoint();
         if (ext.namespaceUri !== r.p || ext.local !== "ext" || attribute(ext, "uri")?.toUpperCase() !== "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}") continue;
-        for (const child of children(ext)) { await checkpoint(); if (child.namespaceUri === "http://schemas.microsoft.com/office/powerpoint/2010/main" && child.local === "media") return child; }
+        for (const child of children(ext)) { await checkpoint(); if (child.namespaceUri === "http://schemas.microsoft.com/office/powerpoint/2010/main" && child.local === "media") declarations.push(child); }
       }
-      return undefined;
+      return declarations;
     };
     const parse = async (node: XmlElement, origin: { x: number; y: number }, scope: string): Promise<PresentationElementInput | undefined> => {
       await checkpoint();
@@ -205,12 +206,18 @@ export async function projectContent(document: ManagedPresentationDocument, base
       const meta = metadata(node, container);
       const at = { part, path, sourceObjectId: String(meta.sourceId) };
       const id = `${slide.id}-object-${meta.sourceId}`;
-      const media = node.local === "pic" ? await pictureMedia(node) : undefined;
+      const mediaDeclarations = node.local === "pic" ? await pictureMedia(node) : [];
+      const media = mediaDeclarations[0];
       const reportMedia = (posterMapped: boolean, placeholder = false, projected?: "audio" | "video") => {
         if (!media) return;
         const mediaAt = { ...at, path: pathByNode.get(media)! };
         const reason = projected ? `The ${projected === "audio" ? "PCM audio" : "video"} and optional poster are projected, but some source playback settings and timing are not projected or executed.` : posterMapped ? "The static image is a media poster only; media identity, playback and timing are not projected or executed." : placeholder ? "The media object has no mapped static poster; a static placeholder is shown without media identity, playback or timing." : "The media object has no mapped static poster; media identity, playback and timing are not projected or executed.";
         capabilities("drawing.media", mediaAt, reason, false, posterMapped || placeholder ? id : undefined);
+        for (const declaration of mediaDeclarations) for (const reference of declaration.attributes) {
+          if (reference.namespaceUri !== context.r || (reference.local !== "embed" && reference.local !== "link")) continue;
+          const source = { ...mediaAt, path: `${pathByNode.get(declaration)!}/@${reference.name}`, relationshipId: reference.value };
+          capabilities("drawing.media.relationship", source, "The media relationship's source preservation and fresh output are unverified.", false, posterMapped || placeholder ? id : undefined);
+        }
         finding("drawing.media.poster", "preview", posterMapped || placeholder ? "fallback" : "unsupported", mediaAt, reason, slide.id, posterMapped || placeholder ? id : undefined);
         diagnostics.push({ code: "media-playback-unmapped", severity: "warning", source: mediaAt, slideId: slide.id, ...(posterMapped || placeholder ? { elementId: id } : {}), message: reason });
       };
@@ -277,7 +284,12 @@ export async function projectContent(document: ManagedPresentationDocument, base
             if (item.feature === "chart.unmapped-property") capabilities(item.feature, item.source, item.reason, false, mappedId);
             else finding(item.feature, "import", "fallback", item.source, item.reason, slide.id, mappedId);
           }
-          if ("reason" in result) return unsupported(result.reason);
+          if ("reason" in result) {
+            const reference = r.one(data!, context.a.replace(/\/main$/, "/chart"), "chart", true)!;
+            const relationshipId = attribute(reference, "id", context.r);
+            if (relationshipId !== undefined) capabilities("drawing.chart.relationship", { ...at, path: pathByNode.get(reference)!, relationshipId }, result.reason, false);
+            return unsupported(result.reason);
+          }
           if (chartBindings) for (const value of result.valueBindings ?? []) {
             if (chartBindings.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Chart value bindings exceed maxReportFindings.", value.source);
             chartBindings.push({ ...value, slideId: slide.id, elementId: id });

@@ -1,4 +1,5 @@
 import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxSessionLimits } from "../types/import.js";
+import type { OpcRelationshipInfo } from "../types/opc.js";
 
 /** Source-side evidence for a blocked rebuild. Candidate-specific losses require a verified output. */
 export async function rebuildDiagnostics(
@@ -40,15 +41,35 @@ export async function rebuildDiagnostics(
         message: "The source drawing-tree child is outside the recognized object inventory." });
     }
   }
+  let relationshipsByOwner: Map<string, Map<string, OpcRelationshipInfo>> | undefined;
   for (const finding of report.findings) {
     await checkpoint();
     charge(1, finding.source);
     if (finding.operation !== "import" && finding.operation !== "export") continue;
     if (finding.feature === "source-part-content" || (finding.tier !== "fallback" && finding.tier !== "unsupported")) continue;
+    let sourceRelationship: ImportDiagnostic["sourceRelationship"];
+    if (finding.source.relationshipId !== undefined) {
+      if (!relationshipsByOwner) {
+        relationshipsByOwner = new Map();
+        for (const relationship of report.inspection.package.relationships) {
+          await checkpoint();
+          charge(1 + relationship.source.length + relationship.id.length, finding.source);
+          let owner = relationshipsByOwner.get(relationship.source);
+          if (!owner) {
+            owner = new Map();
+            relationshipsByOwner.set(relationship.source, owner);
+          }
+          owner.set(relationship.id, relationship);
+        }
+      }
+      const relationship = relationshipsByOwner.get(finding.source.part)?.get(finding.source.relationshipId);
+      sourceRelationship = relationship ? { status: "resolved", relationship } : { status: "missing" };
+    }
     add({
       code: "rebuild-source-observation", severity: "warning", source: finding.source, importFindingId: finding.id,
       ...(finding.slideId ? { slideId: finding.slideId } : {}),
       ...(finding.elementId ? { elementId: finding.elementId } : {}),
+      ...(sourceRelationship ? { sourceRelationship } : {}),
       message: `The ${finding.operation} report marks ${finding.feature} as ${finding.tier}. ${finding.reason}`,
     });
   }

@@ -19,6 +19,7 @@ import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/me
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
+import { relationships } from "../packages/pptx-parser/test/opc-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
 import { createFixture } from "../tests/fixtures/presentations.mjs";
 
@@ -744,11 +745,18 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
+  const requests = [];
+  page.on("request", request => requests.push(request.url()));
   for (const name of ["core", "pptx-parser"]) {
     await page.addScriptTag({ content: await readFile(`packages/${name}/dist/browser/global.js`, "utf8") });
   }
   for (const strict of [false, true]) {
-    const fixture = contentFixture(group(alternate).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"'), strict);
+    const media = '<p:pic><p:nvPicPr><p:cNvPr id="6" name="Media"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="media"/></p:nvPr></p:nvPicPr></p:pic>';
+    const fixture = contentFixture(group(alternate).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"') + media, strict);
+    fixture.parts["deck/_rels/z.xml.rels"] = relationships([
+      fixture.rel("layout", "slideLayout", "layout.xml"),
+      { ...fixture.rel("media", "video", "https://example.invalid/source.mp4"), TargetMode: "External" },
+    ]);
     fixture.parts["deck/a.xml"] = fixture.p("sld", "<p:cSld><p:spTree/></p:cSld>");
     const raw = fixture.parts[slidePart].replace("<p:sld ", `<p:sld xmlns:mc="${mceNamespace}" xmlns:future="urn:future" `);
     fixture.parts[slidePart] = raw;
@@ -772,13 +780,17 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
         f.source.path.endsWith("/p:grpSp[1]/p:sp[1]") && f.elementId === undefined));
       assert.deepEqual(actual.coverage, node.report.slideDrawingCoverage);
       assert.deepEqual(actual.coverage.map(slide => [slide.status, slide.recognizedDrawings, slide.projectedDrawings, slide.unclassifiedRoots.length]), [
-        ["present", 2, 0, 0],
+        ["present", 3, 0, 0],
         ["empty", 0, 0, 0],
       ]);
       assert.deepEqual(actual.rebuild, await node.prepareSave({ mode: "rebuild" }));
       assert.equal(actual.rebuild.status, "blocked");
       assert.ok(actual.rebuild.report.diagnostics.some(item => item.source?.elementIndex === actual.rawIndex && item.source.sourceObjectId === "5"));
       assert.equal(actual.rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-tree-missing"), false);
+      const reference = actual.rebuild.report.diagnostics.find(item => item.source?.relationshipId === "media");
+      assert.equal(reference.sourceRelationship.relationship.target, "https://example.invalid/source.mp4");
+      assert.equal(reference.sourceRelationship.relationship.targetMode, "External");
     } finally { node.dispose(); }
   }
+  assert.deepEqual(requests, []);
 });

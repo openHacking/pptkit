@@ -4,6 +4,7 @@ import { importPptx, PptxImportError } from "../dist/index.js";
 import { normalizePresentation, validatePresentation } from "@pptkit/core";
 import { encodeStructure } from "./structure-fixture.mjs";
 import { contentFixture, bytes, shape, body, group, transform } from "./content-fixture.mjs";
+import { relationships } from "./opc-fixture.mjs";
 
 const open = (input = bytes(), extra = {}) => importPptx(input, { projection: "content", ...extra });
 const errorCode = code => e => e instanceof PptxImportError && e.code === code;
@@ -95,6 +96,8 @@ test("unknown effects, properties, namespaces and siblings are located per objec
   const evidence = observations.map(item => byId.get(item.importFindingId));
   assert.ok(evidence.some(item => item.operation === "export" && item.source.sourceObjectId === "3" && item.feature === "drawing.pic"));
   assert.ok(evidence.some(item => item.source.path.endsWith("/a:videoFile[1]") && item.source.sourceObjectId === "3" && item.feature === "drawing.media"));
+  assert.ok(observations.some(item => item.source.path.endsWith("/a:videoFile[1]/@r:link") &&
+    item.source.relationshipId === "video" && item.sourceRelationship?.status === "missing"));
   assert.ok(observations.some(item => item.source.path.includes("effectLst") && item.elementId === "source-slide-300-object-2"));
   assert.ok(rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-root-unclassified" && item.source.path.endsWith("/x:sp[1]")));
   assert.ok(rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-tree-missing" && item.source.part === "/deck/a.xml"));
@@ -102,6 +105,35 @@ test("unknown effects, properties, namespaces and siblings are located per objec
   assert.deepEqual(await s.prepareSave({ mode: "rebuild" }), rebuild);
   assert.deepEqual(Buffer.from((await s.save(prepared.plan)).bytes), Buffer.from(input));
   s.dispose();
+});
+
+test("rebuild resolves media relationship IDs only in their source part", async () => {
+  const officeMedia = '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="embedded"/></p:ext></p:extLst>';
+  const picture = `<p:pic><p:nvPicPr><p:cNvPr id="2" name="Video"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="video"/>${officeMedia}</p:nvPr></p:nvPicPr></p:pic>`;
+  for (const strict of [false, true]) {
+    const fixture = contentFixture(picture, strict);
+    fixture.parts["deck/a.xml"] = fixture.parts["deck/z.xml"];
+    fixture.parts["deck/_rels/z.xml.rels"] = relationships([
+      fixture.rel("layout", "slideLayout", "layout.xml"),
+      { ...fixture.rel("video", "video", "https://example.invalid/video.mp4"), TargetMode: "External" },
+    ]);
+    const session = await open(encodeStructure(fixture));
+    try {
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      const media = prepared.report.diagnostics.filter(item => item.source?.relationshipId === "video");
+      assert.deepEqual(media.map(item => [item.source.part, item.sourceRelationship.status]), [
+        ["/deck/z.xml", "resolved"], ["/deck/z.xml", "resolved"], ["/deck/a.xml", "missing"], ["/deck/a.xml", "missing"],
+      ]);
+      const { relationship } = media[0].sourceRelationship;
+      assert.equal(relationship.relationshipPart, "/deck/_rels/z.xml.rels");
+      assert.equal(relationship.targetMode, "External");
+      assert.equal(relationship.target, "https://example.invalid/video.mp4");
+      assert.equal(relationship.targetPart, undefined);
+      assert.ok(prepared.report.diagnostics.some(item => item.source?.path.endsWith("/p14:media[1]/@r:embed") &&
+        item.source.relationshipId === "embedded" && item.sourceRelationship.status === "missing"));
+      assert.deepEqual(prepared.report.losses, []);
+    } finally { session.dispose(); }
+  }
 });
 
 test("rebuild observations obey save analysis and diagnostics budgets without consuming no-op plans", async () => {

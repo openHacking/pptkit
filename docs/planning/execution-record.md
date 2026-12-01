@@ -3291,3 +3291,9 @@ The regression reproduced a file write where a custom iterator concealed a forei
 [Rebuild preparation](../api/import-session.md#save-workflow) now locates the missing content projection, missing slide drawing trees, unclassified drawing roots and existing fallback or unsupported import/export findings. Each source observation points back to its import finding. The draft report remains blocked with no candidate, assurance or approved losses.
 
 Tests cover a mapped drawing with an unknown effect, a source-only video declaration, unknown siblings, missing and present-empty trees, and selected MCE branches. Node and Chromium compare the blocked report in both dialects. The review checked that an empty Core slide cannot mask omitted source objects, generic part findings do not crowd out exact paths, blocked observations cannot be accepted as losses, and budget exhaustion leaves an existing no-op plan usable.
+
+## Effective relationship evidence on rebuild observations — IMP-09.6.1
+
+Rebuild diagnostics now resolve observed relationship IDs against the owning part's effective OPC relationships. Unsupported charts expose the slide-to-chart edge and existing chart observations expose the workbook edge. Media declarations expose direct links and recognized Office 2010 embedded references. Node covers internal targets, external targets and a same-ID declaration on the wrong slide. Both Chromium dialect cases compare blocked reports with Node and observe zero requests for the external media target.
+
+Review checked that reused IDs do not cross parts, resolved targets remain distinct from unresolved references, paired media declarations are both examined, and reporting external URIs does not retrieve them. Candidate losses and complete raw-source closure attribution remain under IMP-09.6.1.

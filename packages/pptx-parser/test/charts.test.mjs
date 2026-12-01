@@ -211,6 +211,25 @@ test("unsupported chart families and mismatched categories keep neighboring supp
   }
 });
 
+test("rebuild links an omitted chart and its workbook to their respective source relationships", async () => {
+  const input = chartBytes({ xml: chartXml({ family: "scatter", external: true }), book: workbook() });
+  const session = await open(input);
+  try {
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "blocked");
+    const resolved = prepared.report.diagnostics.filter(item => item.sourceRelationship?.status === "resolved");
+    const chart = resolved.find(item => item.source.part === "/deck/z.xml" && item.source.relationshipId === "chart");
+    assert.equal(chart.source.sourceObjectId, "2");
+    assert.match(chart.source.path, /\/c:chart\[1\]$/);
+    assert.equal(chart.sourceRelationship.relationship.relationshipPart, "/deck/_rels/z.xml.rels");
+    assert.equal(chart.sourceRelationship.relationship.targetPart, "/deck/chart.xml");
+    const book = resolved.find(item => item.source.part === "/deck/chart.xml" && item.source.relationshipId === "book");
+    assert.equal(book.source.sourceObjectId, "2");
+    assert.equal(book.sourceRelationship.relationship.relationshipPart, "/deck/_rels/chart.xml.rels");
+    assert.equal(book.sourceRelationship.relationship.targetPart, "/deck/book.xlsx");
+  } finally { session.dispose(); }
+});
+
 test("shared workbook budgets are charged once, aggregate points and malformed workbooks fail explicitly", async () => {
   const xml = chartXml({ data: series({ refs: true }), external: true }), book = workbook();
   const bytes = chartBytes({ xml, book, content: frame() + frame({ id: 3 }) });

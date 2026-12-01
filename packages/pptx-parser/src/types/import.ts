@@ -3,6 +3,7 @@ import type { PptxInspection } from "./structure.js";
 import type { PptxInspectionOptions } from "./structure.js";
 import type { PptxPlaceholderInheritance, PptxTextStyleInheritance, PptxTableStyleInheritance } from "./inheritance.js";
 import type { PptxSourceLocation } from "./source.js";
+import type { OpcRelationshipInfo } from "./opc.js";
 export type { PptxSourceLocation } from "./source.js";
 
 export type ImportOperation = "create" | "import" | "edit" | "preview" | "export" | "no-op-save" | "edit-save";
@@ -30,6 +31,8 @@ export interface ImportDiagnostic {
   readonly documentPath?: string;
   /** Correlates a save diagnostic to a finding in the session's import report. */
   readonly importFindingId?: string;
+  /** Effective OPC lookup by the observation's owning part and relationship ID. */
+  readonly sourceRelationship?: { readonly status: "resolved"; readonly relationship: OpcRelationshipInfo } | { readonly status: "missing" };
 }
 export interface ImportSourceIdentity {
   readonly kind: "presentation" | "slide" | "master" | "layout" | "element" | "asset" | "notes";
