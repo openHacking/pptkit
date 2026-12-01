@@ -36,6 +36,49 @@ test("Default extension and Override names are ASCII-case-insensitive; overrides
   await inspect({}, contentTypes([{ Extension: "x~+!", ContentType: "application/x-test" }]));
 });
 
+test("Default matches an encoded extension and Override still matches the logical part name", async () => {
+  const types = contentTypes([
+    { Extension: "Xt%C3%A9", ContentType: "application/octet-stream" },
+    { Extension: "xt%c3%89", ContentType: "text/plain" },
+    { Extension: "%E6%95%B0", ContentType: "application/xml" },
+    { Extension: "x%2B", ContentType: "application/x-reserved" },
+  ], [{ PartName: "/parts.V2/FORCED.xté", ContentType: "application/custom+xml" }]);
+  const result = await inspect({
+    "Parts.v2/default.XT%c3%a9": "bytes",
+    "Parts.v2/upper.XT%C3%89": "UPPER",
+    "Parts.v2/forced.xt%C3%A9": "<override/>",
+    "Parts.v2/encoded.%e6%95%b0": "<encoded/>",
+    "Parts.v2/reserved.x%2b": "reserved",
+    "_rels/.rels": relationships([
+      { Id: "first", Type: "urn:internal", Target: "Parts.v2/default.XTé" },
+      { Id: "second", Type: "urn:internal", Target: "Parts.v2/encoded.%E6%95%B0" },
+    ]),
+  }, types);
+  assert.deepEqual(result.parts.filter(part => !part.relationshipPart).map(part => [part.name, part.contentType, part.xml?.root.local]), [
+    ["/Parts.v2/default.XTé", "application/octet-stream", undefined],
+    ["/Parts.v2/upper.XTÉ", "text/plain", undefined],
+    ["/Parts.v2/forced.xté", "application/custom+xml", "override"],
+    ["/Parts.v2/encoded.数", "application/xml", "encoded"],
+    ["/Parts.v2/reserved.x%2B", "application/x-reserved", undefined],
+  ]);
+  assert.deepEqual(result.relationships.map(reference => reference.targetPart), ["/Parts.v2/default.XTé", "/Parts.v2/encoded.数"]);
+  assert.equal(result.contentTypes.defaults[0].extension, "Xt%C3%A9");
+  assert.equal(result.contentTypes.overrides[0].partName, "/Parts.v2/forced.xté");
+});
+
+test("encoded Default extensions preserve their bytes and reject equivalent duplicate declarations", async () => {
+  for (const [entryName, extension] of [
+    ["item.%C3%89", "%C3%A9"],
+    ["item.x%2B", "x+"],
+    ["item.x+", "x%2B"],
+    ["dir.tag/item", "tag"],
+  ]) await rejects({ [entryName]: "data" }, "package-invalid", contentTypes([{ Extension: extension, ContentType: "application/octet-stream" }]));
+  await rejects({ "file.%C3%A9": "data" }, "package-invalid", contentTypes([
+    { Extension: "%c3%A9", ContentType: "application/octet-stream" },
+    { Extension: "%C3%a9", ContentType: "text/plain" },
+  ]));
+});
+
 test("bad or missing content-type declarations reject without a partial inventory", async () => {
   await assert.rejects(inspectOpcPackage(zip([{ name: "data", body: "x" }]).bytes), { code: "package-invalid", entry: "[Content_Types].xml" });
   for (const types of [

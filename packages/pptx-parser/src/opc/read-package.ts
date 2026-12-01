@@ -89,7 +89,10 @@ export async function readOpcSource(input: Uint8Array, options: OpcInspectionOpt
     }
   }
   for (const part of parts) {
-    const last = part.name.split("/").at(-1)!, dot = last.lastIndexOf("."), extension = dot < 0 ? "" : asciiKey(last.slice(dot + 1));
+    // Default extensions use the encoded spelling. Override lookup uses the logical part name.
+    const lastSegment = part.entryName.slice(part.entryName.lastIndexOf("/") + 1);
+    const dot = lastSegment.lastIndexOf(".");
+    const extension = dot < 0 ? "" : asciiKey(lastSegment.slice(dot + 1));
     const declared = overrides.get(asciiKey(part.name))?.contentType ?? defaults.get(extension)?.contentType;
     part.contentType = declared ?? (part.relationshipPart ? RELATIONSHIPS_TYPE : "");
     if (!part.contentType) packageInvalid("No content type for OPC part.", part.entryName);

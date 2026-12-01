@@ -3259,3 +3259,7 @@ The [six-kind policy](../api/presentation-file-kinds.md) now applies at import a
 ## MCE object provenance — IMP-02.3.2
 
 The [MCE provenance contract](../api/import-session.md#mce-object-provenance) links each mapped drawing or notes-body identity in an MCE-processed part to its original element index. Raw preorder numbering distinguishes active and inactive drawings with the same effective address. Opaque source-only content appears in the MCE decision log. Both dialects use Choice/Fallback, nested prefix rebinding, ProcessContent, and opaque extension controls. An independent Chromium DOM verifies the raw indices and Node/browser reports agree. Exact no-op preserves both alternatives. Paragraph and run bindings retain their own source coordinates, and edit-save admission remains under IMP-07.2.1.
+
+## OPC package inspection acceptance — IMP-02.1
+
+The [OPC package profile](../api/opc-inspection.md) resolves encoded default extension spelling from the ZIP entry while using logical part names for overrides and relationship targets. This accepts percent-encoded UTF-8 suffixes with the declared default, preserves override priority and distinguishes percent-encoded non-ASCII case. Browser acceptance covers the matching URI and verifies explicit failures for duplicate paths, traversal, CRC corruption, missing targets and invalid XML without issuing network requests. The scoped ZIP32 part/index, type declaration and relationship gates are verified. This also satisfies the declared prerequisite of IMP-02.3, whose three leaves already passed.

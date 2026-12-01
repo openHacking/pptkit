@@ -203,3 +203,5 @@ The [Strict and Transitional admission matrix](../api/presentation-dialects.md) 
 The [presentation file-kind policy](../api/presentation-file-kinds.md) completes IMP-02.3.3. The import path checks the effective main root and applies the declared file-kind policy before it walks the slide structure. Boundary tests cover both dialects, misleading filenames, conflicting declarations and ordinary Transitional fresh output.
 
 [MCE object provenance](../api/import-session.md#mce-object-provenance) completes IMP-02.3.2 with raw source indices for mapped slide drawings and notes-body identities. Both dialects have Node/Chromium evidence for branch selection, ProcessContent, opaque islands, and exact original-byte save.
+
+The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with encoded default-extension matching and package-level Node/Chromium acceptance for part names, type declarations, relationship targets and malformed input. IMP-02.3 also passes its dependency gate.

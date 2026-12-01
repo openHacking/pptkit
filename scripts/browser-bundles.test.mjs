@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { pack, basicParts, basicTypes, relationships, contentTypes } from "../packages/pptx-parser/test/opc-fixture.mjs";
+import { zip } from "../packages/pptx-parser/test/zip-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { metadataFixture, encodeMetadata, custom } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { withSections, SECTION_IDS } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -724,7 +725,7 @@ test("XML inspector matches independent Chromium parsing and enforces its browse
 });
 
 
-test("OPC browser inventory resolves package references and rejects dangling targets without retrieval", async (t) => {
+test("OPC browser inventory verifies encoded media types, package references and invalid input without retrieval", async (t) => {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -732,17 +733,42 @@ test("OPC browser inventory resolves package references and rejects dangling tar
   await page.route("**/*", (route) => { requests++; return route.abort(); });
   await page.addScriptTag({ content: await readFile(bundlePath("pptx-parser", "global"), "utf8") });
   const valid = pack({ ...basicParts(), "doc/_rels/main.xml.rels": relationships([{ Id: "external", Type: "urn:external", Target: "https://example.invalid/image.png", TargetMode: "External" }]) }, basicTypes());
-  const broken = pack({ ...basicParts(), "_rels/.rels": relationships([{ Id: "bad", Type: "urn:root", Target: "absent.xml" }]) }, basicTypes());
-  const result = await page.evaluate(async ({ valid, broken }) => {
+  const encoded = pack({
+    "doc/part.%c3%a9": "<encoded/>",
+    "_rels/.rels": relationships([{ Id: "unicode", Type: "urn:root", Target: "doc/part.é" }]),
+  }, contentTypes([{ Extension: "%C3%A9", ContentType: "application/xml" }]));
+  const malformed = [
+    [pack({ ...basicParts(), "_rels/.rels": relationships([{ Id: "bad", Type: "urn:root", Target: "absent.xml" }]) }, basicTypes()), {}, "package-invalid"],
+    [valid, { limits: { maxXmlNodes: 1 } }, "package-limit-exceeded"],
+    [pack({ "doc/name.xml": "<a/>", "doc/NAME.xml": "<b/>" }), {}, "archive-duplicate-path"],
+    [pack({ "../outside.xml": "<a/>" }), {}, "archive-path-invalid"],
+    [pack({ "doc/name.xml": "<broken>" }), {}, "xml-invalid"],
+  ];
+  const crc = zip([
+    { name: "[Content_Types].xml", body: basicTypes() },
+    { name: "payload.bin", body: "before", method: 0 },
+  ]);
+  crc.bytes[crc.offsets[1].data] ^= 1;
+  malformed.push([crc.bytes, {}, "archive-crc-mismatch"]);
+  const result = await page.evaluate(async ({ valid, encoded, malformed }) => {
     const result = await PPTKit.inspectOpcPackage(new Uint8Array(valid));
+    const match = await PPTKit.inspectOpcPackage(new Uint8Array(encoded));
+    const part = match.parts.find(part => !part.relationshipPart);
     const errors = [];
-    for (const [bytes, options] of [[broken, {}], [valid, { limits: { maxXmlNodes: 1 } }]]) {
+    for (const [bytes, options] of malformed) {
       try { await PPTKit.inspectOpcPackage(new Uint8Array(bytes), options); errors.push("accepted"); }
       catch (error) { errors.push(error.code); }
     }
-    return { parts: result.parts.length, target: result.relationships[0].targetPart, external: result.relationships[1].target, errors };
-  }, { valid: [...valid], broken: [...broken] });
-  assert.deepEqual(result, { parts: 4, target: "/doc/main.xml", external: "https://example.invalid/image.png", errors: ["package-invalid", "package-limit-exceeded"] });
+    return {
+      parts: result.parts.length, target: result.relationships[0].targetPart, external: result.relationships[1].target,
+      encoded: [part.name, part.entryName, part.contentType, part.xml.root.local, match.relationships[0].targetPart], errors,
+    };
+  }, { valid: [...valid], encoded: [...encoded], malformed: malformed.map(([bytes, options]) => [[...bytes], options]) });
+  assert.deepEqual(result, {
+    parts: 4, target: "/doc/main.xml", external: "https://example.invalid/image.png",
+    encoded: ["/doc/part.é", "doc/part.%c3%a9", "application/xml", "encoded", "/doc/part.é"],
+    errors: malformed.map(([, , code]) => code),
+  });
   assert.equal(requests, 0);
 });
 
