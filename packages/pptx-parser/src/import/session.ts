@@ -162,19 +162,22 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           const drawings = report.slideDrawingCoverage;
           if (report.projection !== "content" || !drawings || drawings.some(slide => slide.status === "missing-tree" ||
             slide.recognizedDrawings !== slide.projectedDrawings || slide.unclassifiedRoots.length)) return declined();
-          const edit = sameState(candidate, baseline) ? undefined : { baseline: baseline!, requested: candidate };
+          const editedBaseline = sameState(candidate, baseline) ? undefined : baseline!;
           if (candidate.assets.some(asset => asset.source.type !== "bytes")) return declined({
             code: "rebuild-asset-unavailable", severity: "error", message: "Rebuild generation requires embedded asset bytes.",
           });
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild preparation.");
           abort(operation.signal);
           slot = reserve(limits.maxPreparedOutputBytes);
-          const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits, edit);
+          const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits, candidate, editedBaseline);
           abort(operation.signal);
           if ("diagnostic" in prepared) return declined(prepared.diagnostic);
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild output preparation.");
           abort(operation.signal);
-          const result = publishPlan(slot, prepared.bytes, candidate, freezeReport({ ...evidence, mode, assurance: "semantic-rebuild", losses: prepared.losses }));
+          const result = publishPlan(slot, prepared.bytes, candidate, freezeReport({
+            ...evidence, mode, assurance: "semantic-rebuild", losses: prepared.losses,
+            ...(prepared.identities ? { rebuildIdentities: prepared.identities } : {}),
+          }));
           ready = true;
           return result;
         } catch (error) {

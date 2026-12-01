@@ -73,7 +73,7 @@ export async function inspectPptx(bytes: Uint8Array, options?: PptxInspectionOpt
 }
 
 export { PptxImportError } from "./types/import.js";
-export type { ImportedPresentation, PptxImportOptions, PptxSessionLimits, PptxImportErrorCode, PptxSourceLocation, ImportOperation, ImportCapabilityTier, ImportFinding, ImportDiagnostic, ImportSourceIdentity, ImportReport, ImportedTextRunSource, ImportedNotesTextRunSource, ImportedTableTextRunSource, PptxSaveChange, SaveLoss, PptxSaveMode, PptxSaveReport, PptxSavePlan, PptxSavePreparation } from "./types/import.js";
+export type { ImportedPresentation, PptxImportOptions, PptxSessionLimits, PptxImportErrorCode, PptxSourceLocation, ImportOperation, ImportCapabilityTier, ImportFinding, ImportDiagnostic, ImportSourceIdentity, ImportReport, ImportedTextRunSource, ImportedNotesTextRunSource, ImportedTableTextRunSource, PptxSaveChange, PptxRebuildIdentity, SaveLoss, PptxSaveMode, PptxSaveReport, PptxSavePlan, PptxSavePreparation } from "./types/import.js";
 export type { PptxPlaceholderLevel, PptxPlaceholderDimension, PptxPlaceholderMatch, PptxInheritedDimension, PptxPlaceholderInfo, PptxPlaceholderInheritance } from "./types/inheritance.js";
 export type { PptxTextStyleLevel, PptxTextStyleProperty, PptxTextStyleValue, PptxTextStylePropertyInfo, PptxTextStyleInheritance } from "./types/inheritance.js";
 export { DEFAULT_SESSION_LIMITS } from "./import/import-pptx.js";

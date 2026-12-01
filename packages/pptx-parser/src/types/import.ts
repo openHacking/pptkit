@@ -290,6 +290,9 @@ export interface SaveLoss {
   readonly alternative?: string;
 }
 export type PptxSaveMode = "no-op" | "edit" | "rebuild";
+export type PptxRebuildIdentity =
+  | { readonly kind: "slide"; readonly requestedId: string; readonly outputId: string }
+  | { readonly kind: "element"; readonly slideId: string; readonly requestedId: string; readonly outputId: string };
 export interface PptxSaveReport {
   readonly mode: PptxSaveMode;
   readonly losses: readonly SaveLoss[];
@@ -299,6 +302,8 @@ export interface PptxSaveReport {
   readonly changes?: readonly PptxSaveChange[];
   /** Raw relationship evidence during rebuild preparation for explicitly observed references. */
   readonly rebuildSourceClosure?: OpcRelationshipClosureInspection;
+  /** IDs that change when the rebuilt presentation is imported again. */
+  readonly rebuildIdentities?: readonly PptxRebuildIdentity[];
 }
 declare const planIdentity: unique symbol;
 export interface PptxSavePlan {

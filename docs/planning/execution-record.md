@@ -3315,3 +3315,9 @@ Review checked that altered retained markup blocks preparation, incomplete cover
 Edited [rebuild preparation](../api/import-session.md#save-workflow) independently imports and reproduces the original source baseline, then reopens the newly generated output and compares its full normalized Core state with the requested edit. Node verifies changed shape coordinates against exact DrawingML EMUs and checks that the edited metadata and drawing IDs survive reopening. Three chart rebuild rounds also verify reordered and deleted series, changed categories, the chart cache and the embedded workbook. Standalone Chromium verifies edited metadata and geometry while retaining the plan's isolated-part and serialization consent.
 
 Review checked that edits cannot bypass source comparison, reassigned Core IDs block delivery, isolated source names cannot be reused in the edited output, and reconstruction, comparison and reopening share verification budgets. Broader source projection options and complete object-by-object loss reporting remain under IMP-09.6.
+
+## Verified slide and drawing renumbering in rebuilds — IMP-09.6
+
+Edited [rebuild preparation](../api/import-session.md#save-workflow) pairs slides and drawings in order, validates their references against the pairing, and reports changed identities. Node covers slide insertion, deletion and reordering with overlapping old and new native slide IDs. It also independently changes the expected link and connector target to verify that incorrect references fail verification. Chromium reopens a candidate with a new leading slide and verifies the returned mappings and the original drawing's new position.
+
+Rebuild uses the native connector profile when it needs to retain an attachment. The comparison keeps nonidentity fields exact. Changed IDs in shared artwork or event timelines still require explicit verification.

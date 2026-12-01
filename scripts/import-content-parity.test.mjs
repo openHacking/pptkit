@@ -822,6 +822,7 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
       const [slide] = session.document.slides;
       const [shape] = slide.elements;
       slide.replaceElement(shape.id, { ...shape, box: { ...shape.box, x: 17, y: 24 } });
+      session.document.insertSlide(0, { id: "new-intro" });
       session.document.setMetadata({ ...session.document.metadata, title: "Browser edit" });
       const edit = await session.prepareSave({ mode: "rebuild" });
       if (edit.status !== "ready") throw Error(JSON.stringify(edit.report));
@@ -830,7 +831,7 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
       try {
         return {
           mismatched, bytes: Array.from(saved.bytes), losses: saved.report.losses.map(loss => [loss.feature, loss.source.part]),
-          edit: { title: reopened.document.metadata.title, box: reopened.document.slides[0].elements[0].box },
+          edit: { title: reopened.document.metadata.title, box: reopened.document.slides[1].elements[0].box, identities: edited.report.rebuildIdentities },
         };
       } finally { reopened.dispose(); }
     } finally { session.dispose(); }
@@ -839,7 +840,14 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
     mismatched: "save-loss-consent-mismatch",
     bytes: Array.from(candidate),
     losses: [["rebuild.isolated-part", "/orphan/vendor.xml"], ["rebuild.package-serialization", "/"]],
-    edit: { title: "Browser edit", box: { x: 17, y: 24, width: 120, height: 80 } },
+    edit: {
+      title: "Browser edit", box: { x: 17, y: 24, width: 120, height: 80 },
+      identities: [
+        { kind: "slide", requestedId: "new-intro", outputId: "source-slide-256" },
+        { kind: "slide", requestedId: "source-slide-256", outputId: "source-slide-257" },
+        { kind: "element", slideId: "source-slide-256", requestedId: "source-slide-256-object-2", outputId: "source-slide-257-object-2" },
+      ],
+    },
   });
   assert.deepEqual(requests, []);
 });

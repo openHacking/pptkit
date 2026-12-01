@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { importPptx, compareOpcPackages } from "../dist/index.js";
 import { writePptxFile } from "../dist/node.js";
-import { normalizePresentation } from "@pptkit/core";
+import { createPresentation, normalizePresentation } from "@pptkit/core";
+import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
+import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
 import { rebuildFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
@@ -32,7 +34,7 @@ test("rebuild issues a verified candidate and requires exact consent for the iso
     const second = await session.prepareSave({ mode: "rebuild" });
     assert.equal(second.status, "ready");
     await assert.rejects(session.save(second.plan, { acceptLossIds: ids }), { code: "save-loss-consent-mismatch" });
-    session.document.addSlide({ id: "new" });
+    session.document.addSlide({ id: "new", customData: { local: true } });
     await assert.rejects(session.save(prepared.plan, { acceptLossIds: ids }), { code: "save-snapshot-stale" });
     assert.equal((await session.prepareSave({ mode: "rebuild" })).report.diagnostics.at(-1).code, "rebuild-candidate-unverified");
     session.document.removeSlide("new");
@@ -69,6 +71,56 @@ test("edited rebuild verifies the source baseline and reopens with every request
       assert.deepEqual(normalizePresentation(reopened.document), expected);
     } finally { reopened.dispose(); }
     assert.equal((await session.prepareSave({ mode: "no-op" })).status, "blocked");
+  } finally { session.dispose(); }
+});
+
+test("structural rebuild maps slide and drawing IDs while preserving slide links and attached connectors", async () => {
+  const document = createPresentation();
+  const first = document.addSlide({ id: "first" });
+  const second = document.addSlide({ id: "second" });
+  document.addSlide({ id: "remove-me" });
+  first.addElement({ id: "one", name: "One", type: "shape", shape: "rect", box: { x: 20, y: 20, width: 100, height: 60 }, action: { type: "slide", slideId: second.id } });
+  first.addElement({ id: "two", name: "Two", type: "shape", shape: "rect", box: { x: 200, y: 20, width: 100, height: 60 } });
+  first.addElement({ id: "edge", name: "Edge", type: "connector", start: { elementId: "one", anchor: "right" }, end: { elementId: "two", anchor: "left" } });
+  const source = await generatePptx(document, { connectorMode: "native" });
+  const session = await open(source.bytes);
+  try {
+    const [originalFirst, originalSecond, removed] = session.document.slides;
+    const [one, two, edge] = originalFirst.elements;
+    session.document.removeSlide(removed.id);
+    session.document.moveSlide(originalSecond.id, 0);
+    session.document.insertSlide(1, { id: "new-intro" });
+    originalFirst.moveElement(two.id, 0);
+    const requested = normalizePresentation(session.document);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report));
+    const mappings = prepared.plan.report.rebuildIdentities;
+    assert.deepEqual(mappings.filter(item => item.kind === "slide"), [
+      { kind: "slide", requestedId: originalSecond.id, outputId: "source-slide-256" },
+      { kind: "slide", requestedId: "new-intro", outputId: "source-slide-257" },
+      { kind: "slide", requestedId: originalFirst.id, outputId: "source-slide-258" },
+    ]);
+    const plan = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(item => item.id) });
+    const reopened = await open(plan.bytes);
+    try {
+      const [target, , slide] = reopened.document.slides;
+      const [outputTwo, outputOne, outputEdge] = slide.elements;
+      assert.deepEqual(mappings.filter(item => item.kind === "element"), [
+        { kind: "element", slideId: originalFirst.id, requestedId: two.id, outputId: outputTwo.id },
+        { kind: "element", slideId: originalFirst.id, requestedId: one.id, outputId: outputOne.id },
+        { kind: "element", slideId: originalFirst.id, requestedId: edge.id, outputId: outputEdge.id },
+      ]);
+      assert.equal(outputOne.action.slideId, target.id);
+      assert.equal(outputEdge.start.elementId, outputOne.id);
+      assert.equal(outputEdge.end.elementId, outputTwo.id);
+      const limits = { maxSnapshotValues: 100000, maxSaveChanges: 100 };
+      const wrongLink = normalizePresentation(reopened.document);
+      wrongLink.slides[2].elements[1].action.slideId = wrongLink.slides[1].id;
+      assert.equal(await verifyRebuildIdentities(requested, wrongLink, limits, async () => {}), undefined);
+      const wrongConnector = normalizePresentation(reopened.document);
+      wrongConnector.slides[2].elements[2].start.elementId = outputTwo.id;
+      assert.equal(await verifyRebuildIdentities(requested, wrongConnector, limits, async () => {}), undefined);
+    } finally { reopened.dispose(); }
   } finally { session.dispose(); }
 });
 
