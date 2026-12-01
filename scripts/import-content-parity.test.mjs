@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -848,6 +848,43 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
         { kind: "element", slideId: "source-slide-256", requestedId: "source-slide-256-object-2", outputId: "source-slide-257-object-2" },
       ],
     },
+  });
+  assert.deepEqual(requests, []);
+});
+
+test("standalone Chromium rebuild verifies shared images after slide reordering", async t => {
+  const source = await rebuildAssetFixture();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const requests = [];
+  page.on("request", request => requests.push(request.url()));
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async source => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content" });
+    try {
+      session.document.moveSlide(session.document.slides[1].id, 0);
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
+      const acceptLossIds = prepared.plan.report.losses.map(loss => loss.id);
+      const saved = await session.save(prepared.plan, { acceptLossIds });
+      const reopened = await PPTKit.importPptx(saved.bytes, { projection: "content" });
+      try {
+        return {
+          identities: saved.report.rebuildIdentities.filter(item => item.kind === "asset"),
+          refs: reopened.document.slides.map(slide => slide.elements.map(element => element.assetId)),
+          mimeTypes: reopened.document.assets.map(asset => asset.mimeType),
+        };
+      } finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }, Array.from(source));
+  assert.deepEqual(actual, {
+    identities: [
+      { kind: "asset", requestedId: "source-image-1", outputId: "source-image-2" },
+      { kind: "asset", requestedId: "source-image-2", outputId: "source-image-1" },
+    ],
+    refs: [["source-image-1", "source-image-2"], ["source-image-2"]],
+    mimeTypes: ["image/gif", "image/png"],
   });
   assert.deepEqual(requests, []);
 });

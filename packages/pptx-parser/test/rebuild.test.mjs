@@ -9,7 +9,7 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
@@ -121,6 +121,45 @@ test("structural rebuild maps slide and drawing IDs while preserving slide links
       wrongConnector.slides[2].elements[2].start.elementId = outputTwo.id;
       assert.equal(await verifyRebuildIdentities(requested, wrongConnector, limits, async () => {}), undefined);
     } finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild verifies shared image references despite asset encounter order changing", async () => {
+  const session = await open(await rebuildAssetFixture());
+  try {
+    const [first, second] = session.document.slides;
+    const [shared, other] = session.document.assets;
+    session.document.moveSlide(second.id, 0);
+    const requested = normalizePresentation(session.document);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    assert.deepEqual(prepared.plan.report.rebuildIdentities.filter(item => item.kind === "asset"), [
+      { kind: "asset", requestedId: shared.id, outputId: other.id },
+      { kind: "asset", requestedId: other.id, outputId: shared.id },
+    ]);
+    const output = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+    const reopened = await open(output.bytes);
+    try {
+      assert.equal(reopened.document.slides[0].elements[0].assetId, shared.id);
+      assert.equal(reopened.document.slides[0].elements[1].assetId, other.id);
+      assert.equal(reopened.document.slides[1].elements[0].assetId, other.id);
+      assert.deepEqual(reopened.document.getAsset(other.id).source, shared.source);
+      assert.deepEqual(reopened.document.getAsset(shared.id).source, other.source);
+      const limits = { maxSnapshotValues: 100000, maxSaveChanges: 100 };
+      const wrongPayload = normalizePresentation(reopened.document);
+      wrongPayload.assets[0].source = structuredClone(wrongPayload.assets[1].source);
+      assert.equal(await verifyRebuildIdentities(requested, wrongPayload, limits, async () => {}), undefined);
+
+      const matchingPayloads = structuredClone(requested);
+      matchingPayloads.assets[1] = { ...matchingPayloads.assets[0], id: other.id };
+      const matchingOutput = normalizePresentation(reopened.document);
+      matchingOutput.assets[0] = { ...matchingOutput.assets[1], id: shared.id };
+      assert.ok(await verifyRebuildIdentities(matchingPayloads, structuredClone(matchingOutput), limits, async () => {}));
+      matchingOutput.slides[1].elements[0].assetId = matchingOutput.slides[0].elements[0].assetId;
+      assert.equal(await verifyRebuildIdentities(matchingPayloads, matchingOutput, limits, async () => {}), undefined);
+    } finally { reopened.dispose(); }
+    assert.equal(session.document.slides[1].id, first.id);
+    assert.deepEqual(session.document.assets.map(asset => asset.id), [shared.id, other.id]);
   } finally { session.dispose(); }
 });
 

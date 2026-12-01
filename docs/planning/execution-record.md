@@ -3321,3 +3321,9 @@ Review checked that edits cannot bypass source comparison, reassigned Core IDs b
 Edited [rebuild preparation](../api/import-session.md#save-workflow) pairs slides and drawings in order, validates their references against the pairing, and reports changed identities. Node covers slide insertion, deletion and reordering with overlapping old and new native slide IDs. It also independently changes the expected link and connector target to verify that incorrect references fail verification. Chromium reopens a candidate with a new leading slide and verifies the returned mappings and the original drawing's new position.
 
 Rebuild uses the native connector profile when it needs to retain an attachment. The comparison keeps nonidentity fields exact. Changed IDs in shared artwork or event timelines still require explicit verification.
+
+## Verified asset references in edited rebuilds — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) matches assets through the references in paired drawings, then checks their full normalized records and reports reassigned IDs. Node and standalone Chromium reorder two slides with PNG and GIF assets, reopen the output, and verify that both slides still reference the shared image. Chromium observes zero network requests.
+
+Review checked that encounter order can change asset IDs, a correct mapping still fails when the bytes change, redirecting one shared reference fails the one-to-one check, and preparation leaves the requested document's registry intact.
