@@ -5,6 +5,7 @@ import { planCustomPropertyCreation } from "../preservation/plan-custom-property
 import { XmlSourceEditError } from "../preservation/xml-text-source.js";
 import { snapshotOptions } from "../opc/read-package.js";
 import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
+import { bindSectionNames } from "./section-name-bindings.js";
 import { readStructureFromContext } from "../presentation/read-structure.js";
 import { structureContext } from "../presentation/structure-context.js";
 import { PackageInspectionError } from "../types/archive.js";
@@ -45,7 +46,8 @@ export const DEFAULT_SESSION_LIMITS: Readonly<Required<PptxSessionLimits>> = Obj
 /** Shared invocation-time option capture for byte and Node file imports. */
 export function captureImportOptions(options: PptxImportOptions) {
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("importPptx requires explicit projection: structure or content.");
-  const sectionProjection = options.sectionProjection;
+  const { sectionProjection, sectionNameSaveProfile } = options;
+  if (sectionNameSaveProfile !== undefined && (sectionNameSaveProfile !== "attribute-v1" || options.projection !== "content" || sectionProjection !== "collection-v2" || [options.descriptionEditSaveProfile, options.drawingNameSaveProfile, options.decorativeSaveProfile, options.slideVisibilitySaveProfile, options.metadataSaveProfile, options.customPropertySaveProfile, options.firstSlideNumberSaveProfile, options.chartEditSaveProfile, options.pictureEditSaveProfile, options.masterArtwork, options.diagramPreview, options.mediaPreview, options.audioProjection, options.videoProjection, options.customDecimalProjection, options.customCurrencyProjection].some(value => value !== undefined))) throw new TypeError("Section name preservation requires collection-v2 content projection and may be combined only with text-run saves.");
   if (sectionProjection !== undefined && sectionProjection !== "collection-v1" && sectionProjection !== "collection-v2") throw new TypeError("sectionProjection requires collection-v1 or collection-v2.");
   const mode = options.projection;
   if (mode !== "structure" && mode !== "content") throw new TypeError("importPptx requires explicit projection: structure or content.");
@@ -106,10 +108,10 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (sessionLimits !== undefined && (!sessionLimits || typeof sessionLimits !== "object" || Array.isArray(sessionLimits))) throw new TypeError("Invalid session limits.");
   const limits = { ...DEFAULT_SESSION_LIMITS, ...sessionLimits };
   for (const [name, value] of Object.entries(limits)) if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid session limit ${name}.`);
-  return { mode, profile, sectionProjection, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, pictureEditSaveProfile, fieldTextProfile };
+  return { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, pictureEditSaveProfile, fieldTextProfile };
 }
 export async function importPresentation(bytes: Uint8Array, options: PptxImportOptions): Promise<ImportedPresentation> {
-  const { mode, profile, sectionProjection, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, pictureEditSaveProfile, fieldTextProfile } = captureImportOptions(options), signal = captured.signal;
+  const { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, pictureEditSaveProfile, fieldTextProfile } = captureImportOptions(options), signal = captured.signal;
   const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
   if (!(bytes instanceof Uint8Array)) throw new TypeError("Import input must be Uint8Array.");
   const view = byteViewInfo(bytes);
@@ -127,7 +129,8 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const currency = customCurrencyProjection ? await projectCurrencies(context, checkpoint) : undefined;
     const currencyValues = currency?.values;
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection);
+    const sectionNames = sectionNameSaveProfile ? await bindSectionNames(context, inspection, checkpoint) : undefined;
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames);
     const bindings: TextRunBinding[] | undefined = profile ? [] : undefined;
     const chartBindings: ChartValueBinding[] | undefined = chartEditSaveProfile ? [] : undefined;
     const chartLabelBindings: import("./chart-label-bindings.js").ChartLabelBinding[] | undefined = (chartEditSaveProfile === "existing-values-and-labels-v4" || chartEditSaveProfile === "existing-values-and-series-names-v5" || chartEditSaveProfile === "existing-series-order-v6") ? [] : undefined;
@@ -290,12 +293,12 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
       const attr = raw.node.attributes.find(item => item.namespaceUri === "" && item.local === "firstSlideNum");
       if (Boolean(attr) === Boolean(inspection.firstSlideNumberDeclared) && raw.node.namespaceUri === context.p && raw.node.local === "presentation") firstNumberBinding = { part: inspection.mainPart, elementIndex: raw.elementIndex, namespace: context.p, ...(attr ? { expected: attr.value, baseline: inspection.firstSlideNumber } : {}), allowPresenceChange: firstSlideNumberSaveProfile === "attribute-v2" };
     }
-    const editState = bindings || chartBindings || pictureEditSaveProfile || firstSlideNumberSaveProfile || descriptionBindings || slideVisibilityBindings || metadataBindings || customPropertyBindings ? {
+    const editState = sectionNames || bindings || chartBindings || pictureEditSaveProfile || firstSlideNumberSaveProfile || descriptionBindings || slideVisibilityBindings || metadataBindings || customPropertyBindings ? {
       bindings: bindings ?? [], ...((metadataLevel >= 16) ? { allowCoreRemovals: true } : {}), ...(metadataLevel >= 17 ? { allowCoreStringRemovals: true } : {}), ...(customPropertyBindings ? { customPropertyBindings } : {}), ...(["remove-v3", "append-and-remove-v4", "create-and-append-v5"].includes(customPropertySaveProfile ?? "") ? { allowCustomRemovals: true } : {}), ...(["append-and-remove-v4", "create-and-append-v5"].includes(customPropertySaveProfile ?? "") ? { allowCustomInsertions: true } : {}), ...(customInsertionSource ? { customInsertionSource } : {}), ...(metadataBindings ? { metadataBindings } : {}), ...((metadataLevel >= 5) ? { allowCoreInsertions: true } : {}), ...(slideVisibilityBindings ? { slideVisibilityBindings } : {}), ...(chartBindings ? { chartBindings } : {}), ...(chartLabelBindings ? { chartLabelBindings } : {}), ...(chartOrderBindings ? { chartOrderBindings } : {}), ...(diagramPreview ? { diagramPreview } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), guards: await textEditGuards(context, inspection, limits.maxReportFindings, checkpoint, profile !== "text-runs-v1", textTargetSaveProfile ? bindings : undefined),
       ...(firstNumberBinding ? { firstNumberBinding } : {}), ...(descriptionBindings ? { descriptionBindings, descriptionBatch: drawingNameSaveProfile !== undefined || decorativeSaveProfile !== undefined || descriptionEditSaveProfile === 'batch-v3' || descriptionEditSaveProfile === 'mixed-v4' || descriptionEditSaveProfile === 'mixed-v5', descriptionMixed: descriptionEditSaveProfile === 'mixed-v4' || descriptionEditSaveProfile === 'mixed-v5' } : {}),
       ...(pictureEditSaveProfile ? { pictureSources: pictureSources! } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}),
       ...(customCurrencyProjection === "exact-save-v2" || customCurrencyProjection === "exact-save-v3" ? { currencySave: true } : {}), ...(customDecimalProjection === "exact-save-v2" || customDecimalProjection === "exact-save-v3" ? { decimalSave: true } : {}),
-      ...(sectionProjection ? { sectionProjection } : {}),
+      ...(sectionProjection ? { sectionProjection } : {}), ...(sectionNames ? { sectionNames } : {}),
       options: { ...(diagramTextComparison ? { diagramTextComparison } : {}), diagramLimits, limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits },
     } : undefined;
     abort();

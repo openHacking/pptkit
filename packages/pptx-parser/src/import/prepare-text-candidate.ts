@@ -1,3 +1,5 @@
+import { SECTION_NS } from "../presentation/sections.js";
+import { bindSectionNames } from "./section-name-bindings.js";
 import { planPropertyCreation } from "../preservation/plan-property-creation.js";
 import { appendPropertyDeclarations } from "../preservation/append-property-declarations.js";
 import { appendXmlRootChild } from "../preservation/append-xml-root-child.js";
@@ -78,7 +80,8 @@ export async function prepareTextCandidate(
       orderClosureBytes += graph.expandedBytes; orderClosureWork += graph.workUnits + graph.relationships.length + 1;
       if (orderClosureBytes > limits.maxSaveValidationBytes || orderClosureWork > limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Chart order relationship scans exceed the shared validation budget.");
     }
-    const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
+    const sectionPart = analysis.sectionNames?.[0]?.binding.source.part;
+    const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
     await checkpoint();
     if (closure.findings.length) return { diagnostics: closure.findings.map(finding => ({
       code: "save-source-closure-incomplete", severity: "error" as const, source: { part: finding.relationshipPart, elementIndex: finding.elementIndex }, message: finding.reason,
@@ -213,6 +216,26 @@ export async function prepareTextCandidate(
       if (replacementBytes > limits.maxPreparedOutputBytes) throw new PptxImportError('save-limit-exceeded', 'Prepared XML payloads exceed maxPreparedOutputBytes.');
       if (existing) existing.bytes = changed; else { const replacement = { name: inventory.entryName, bytes: changed }; replacements.push(replacement); replacementByName.set(replacement.name, replacement); }
     }
+    if (sectionPart) {
+      const inventory = partByName.get(sectionPart), payload = inventory && original.payloads!.get(inventory.entryName);
+      if (!inventory || !payload || replacementByName.has(inventory.entryName)) throw new PptxImportError("save-candidate-invalid", "Bound section source part is unavailable or overlaps another edit.", { part: sectionPart });
+      const requests = analysis.sectionNames!.map(({ binding, value }) => ({
+        elementIndex: binding.source.elementIndex, elementNamespace: SECTION_NS, elementLocal: "section", attributeNamespace: "", attributeLocal: "name",
+        ...(binding.baseline !== undefined ? { expected: binding.baseline } : {}), ...(value !== undefined ? { replacement: value } : {}),
+      }));
+      descriptionValidationBytes += payload.length;
+      if (descriptionValidationBytes >= limits.maxSaveValidationBytes || descriptionValidationWork >= limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Section name verification exceeds the shared validation budget.");
+      try {
+        const changed = await editXmlTextAttributes(payload, requests, { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: sectionPart, maxOutputBytes: limits.maxPreparedOutputBytes, maxEdits: limits.maxSaveChanges, maxWorkUnits: limits.maxSaveValidationWork - descriptionValidationWork });
+        descriptionValidationWork += changed.workUnits;
+        replacementBytes += changed.bytes.length;
+        if (replacementBytes > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Prepared XML payloads exceed maxPreparedOutputBytes.");
+        const replacement = { name: inventory.entryName, bytes: changed.bytes }; replacements.push(replacement); replacementByName.set(replacement.name, replacement);
+      } catch (cause) {
+        if (cause instanceof XmlSourceEditError && cause.code === "xml-edit-unsupported") return { diagnostics: [{ code: "save-section-name-candidate-unsupported", severity: "error", source: { part: sectionPart }, message: cause.message }] };
+        throw cause;
+      }
+    }
     if (analysis.firstSlideNumber) {
       if (analysis.parts.has(analysis.firstSlideNumber.part)) return { diagnostics: [{ code: "save-text-candidate-unsupported", severity: "error", source: { part: analysis.firstSlideNumber.part }, message: "Text and presentation attribute edits sharing one source part are not supported." }] };
       const binding = analysis.firstSlideNumber, inventory = partByName.get(binding.part), payload = inventory && original.payloads!.get(inventory.entryName);
@@ -320,7 +343,7 @@ export async function prepareTextCandidate(
     const chart = await prepareChartValues(original, analysis.chartValues, options, limits, checkpoint, replacementBytes, (analysis.chartLabels ?? []).map(({ binding, value }) => ({ closure: binding.closure, value })), (analysis.chartOrders ?? []).map(({ binding, requested }) => ({ part: binding.part, sources: binding.sources, complete: binding.complete, requested, ...(binding.researchColumnLegend ? { researchColumnLegend: true } : {}) })));
     replacements.push(...chart.replacements);
     if (new Set(replacements.map(item => item.name)).size !== replacements.length) return { diagnostics: [{ code: "save-text-candidate-unsupported", severity: "error", message: "Multiple edit domains cannot replace the same source part." }] };
-    const approvedParts = new Set([...analysis.parts.keys(), ...metadataInsertionsByPart.keys(), ...metadataRemovalsByPart.keys(), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...descriptionsByPart.keys(), ...visibilityByPart.keys(), ...customNamesByPart.keys(), ...customRemovalsByPart.keys(), ...customInsertionsByPart.keys(), ...chart.changedParts]);
+    const approvedParts = new Set([...analysis.parts.keys(), ...metadataInsertionsByPart.keys(), ...metadataRemovalsByPart.keys(), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...descriptionsByPart.keys(), ...visibilityByPart.keys(), ...customNamesByPart.keys(), ...customRemovalsByPart.keys(), ...customInsertionsByPart.keys(), ...chart.changedParts]);
     const output = await replaceArchiveEntries(source, replacements, { ...(options.zipLimits ? { limits: options.zipLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), maxOutputBytes: limits.maxPreparedOutputBytes, additions });
     await checkpoint();
     const validationOptions = { ...options, zipLimits: { ...options.zipLimits, maxInputBytes: Math.max(options.zipLimits?.maxInputBytes ?? source.length, output.length) } };
@@ -374,6 +397,14 @@ export async function prepareTextCandidate(
     }
     const currency = currencySave ? await projectCurrencies(context, checkpoint) : undefined;
     const decimal = decimalSave ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
+    if (sectionPart) {
+      const rebound = new Map((await bindSectionNames(context, inspection, checkpoint)).map(binding => [binding.index, binding]));
+      for (const { binding, value } of analysis.sectionNames!) {
+        await checkpoint();
+        const actual = rebound.get(binding.index);
+        if (!actual || actual.baseline !== value || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.elementIndex !== binding.source.elementIndex || actual.source.part !== binding.source.part) throw new PptxImportError("save-candidate-invalid", "Candidate section name or source identity differs from its binding.", binding.source);
+      }
+    }
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection);
     const rebound: ChartValueBinding[] | undefined = analysis.chartValues.length ? [] : undefined;
     const reboundLabels: ChartLabelBinding[] | undefined = analysis.chartLabels?.length ? [] : undefined;

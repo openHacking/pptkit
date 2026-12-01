@@ -252,6 +252,8 @@ export interface PptxSaveChange {
   readonly chartSeriesName?: { readonly before: string; readonly after: string; readonly seriesIndex: number };
   /** Explicit core metadata string change; values are not inferred from an application or clock. */
   readonly metadata?: { readonly before: string; readonly after: string };
+  /** Bound section rename; a missing side means the name attribute is absent. */
+  readonly sectionName?: { readonly before?: string; readonly after?: string };
   /** Existing presentation numbering change, when both values are present. */
   readonly firstSlideNumber?: { readonly before?: number; readonly after?: number };
 }
@@ -327,6 +329,8 @@ export interface PptxSessionLimits {
   maxLivePlans: number;
 }
 export interface PptxImportOptions extends PptxInspectionOptions {
+  /** Admit source-bound section name changes in collection-v2 content sessions. */
+  sectionNameSaveProfile?: "attribute-v1";
   /** Opt in to an independently identified Core section collection. */
   sectionProjection?: "collection-v1" | "collection-v2";
   /** Exact currency projection; exact-save-v3 combines with exact decimal structural saves. */

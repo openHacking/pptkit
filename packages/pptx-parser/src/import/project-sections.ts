@@ -4,7 +4,7 @@ import type { PptxInspection } from "../types/structure.js";
 type Finding = (feature: string, operation: ImportFinding["operation"], tier: ImportFinding["tier"], source: PptxSourceLocation, reason: string, slideId?: string) => void;
 
 /** Core slide labels do not stand in for a native section collection. */
-export async function projectSections(inspection: PptxInspection, finding: Finding, checkpoint: () => Promise<void>, collectionProjection = false, projectLabels = true) {
+export async function projectSections(inspection: PptxInspection, finding: Finding, checkpoint: () => Promise<void>, collectionProjection = false, projectLabels = true, sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]) {
   const labels = new Map<number, string>(), diagnostics: ImportDiagnostic[] = [];
   const collection = inspection.sectionList;
   if (!collection) return { labels, diagnostics };
@@ -17,6 +17,7 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
     }
     if (position !== inspection.slides.length) exportable = false;
   }
+  const namesByIndex = new Map(sectionNames?.map(binding => [binding.index, binding]));
   for (const [index, section] of collection.sections.entries()) {
     await checkpoint();
     const source: PptxSourceLocation = {
@@ -27,7 +28,12 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
     for (const operation of ["create", "import", "edit", "preview", "export", "no-op-save", "edit-save"] as const) {
       const tier = operation === "no-op-save" ? "preserved" : collectionProjection && (["create", "import", "edit"].includes(operation) || (operation === "export" && exportable)) ? "editable" : "unsupported";
       finding("section.native-collection", operation, tier, source,
-        collectionProjection ? operation === "export" && !exportable ? "Fresh native export requires complete contiguous section membership in presentation order." : "Ordered section names and members map to independent Core identities; source GUIDs and nested extensions remain source-only, and source-preserving section edits are unsupported." : "Native section identity, ordered collection, empty entries and nested extensions remain in the source report/original bytes. Core slide section strings represent labels only.");
+        collectionProjection ? operation === "export" && !exportable ? "Fresh native export requires complete contiguous section membership in presentation order." : "Ordered section names and members map to independent Core identities; source GUIDs and nested extensions remain source-only, and source-preserving structural section edits are unsupported." : "Native section identity, ordered collection, empty entries and nested extensions remain in the source report/original bytes. Core slide section strings represent labels only.");
+    }
+    if (sectionNames) {
+      const binding = namesByIndex.get(index);
+      finding("section.native-name", "edit-save", binding ? "editable" : "unsupported", binding?.source ?? source,
+        binding ? "Only the bound name attribute may be inserted, replaced or removed; the collection structure stays unchanged." : "No direct GUID-bound source name attribute could be established.");
     }
     for (const [memberIndex, member] of section.slides.entries()) {
       await checkpoint();
@@ -59,7 +65,7 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
       code: "section-collection-projection",
       severity: "warning" as const,
       source: { part: collection.part },
-      message: "Native sections map to independent Core identities and members in presentation order; original member order, source GUIDs and nested extensions remain source-only. Fresh export derives GUIDs from Core IDs and requires complete contiguous membership; source-preserving section edits are unsupported.",
+      message: "Native sections map to independent Core identities and members in presentation order; original member order, source GUIDs and nested extensions remain source-only. Fresh export derives GUIDs from Core IDs and requires complete contiguous membership; source-preserving structural section edits are unsupported.",
     } : {
     code: "section-label-projection-only",
     severity: "warning" as const,

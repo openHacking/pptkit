@@ -1,3 +1,4 @@
+import type { SectionNameBinding } from "./section-name-bindings.js";
 import type { CustomDocumentProperty, NormalizedElement, NormalizedPresentation, NormalizedTextParagraph } from "@pptkit/core";
 import type { XmlTextEdit } from "../preservation/xml-text-source.js";
 import { PptxImportError, type ImportDiagnostic, type PptxSaveChange, type PptxSessionLimits } from "../types/import.js";
@@ -30,6 +31,7 @@ export interface TextEditAnalysis {
   readonly chartLabels?: readonly ChartLabelEditProposal[];
   /** Internal candidate only; no public profile authorizes order changes yet. */
   readonly chartOrders?: readonly ChartSeriesOrderProposal[];
+  readonly sectionNames?: readonly { readonly binding: SectionNameBinding; readonly value?: string }[];
   readonly firstSlideNumber?: { readonly part: string; readonly elementIndex: number; readonly namespace: string; readonly expected?: string; readonly value?: number };
   readonly descriptions?: readonly { readonly binding: DrawingDescriptionBinding; readonly value?: string }[];
   readonly customNames?: readonly { readonly binding: CustomPropertyBinding; readonly value: string }[];
@@ -53,7 +55,7 @@ const token = (value: string): string => value.replaceAll("~", "~0").replaceAll(
 export async function analyzeTextEdits(
   baseline: NormalizedPresentation, candidate: NormalizedPresentation,
   bindings: readonly TextRunBinding[], guards: readonly TextEditGuard[],
-  limits: Readonly<PptxSessionLimits>, checkpoint: () => Promise<void>, chartBindings: readonly ChartValueBinding[] = [], firstNumberBinding?: FirstSlideNumberBinding, slideVisibilityBindings: readonly SlideVisibilityBinding[] = [], metadataBindings: readonly CoreMetadataBinding[] = [], customPropertyBindings: readonly CustomPropertyBinding[] = [], chartLabelBindings: readonly ChartLabelBinding[] = [],
+  limits: Readonly<PptxSessionLimits>, checkpoint: () => Promise<void>, chartBindings: readonly ChartValueBinding[] = [], firstNumberBinding?: FirstSlideNumberBinding, slideVisibilityBindings: readonly SlideVisibilityBinding[] = [], metadataBindings: readonly CoreMetadataBinding[] = [], customPropertyBindings: readonly CustomPropertyBinding[] = [], chartLabelBindings: readonly ChartLabelBinding[] = [], sectionBindings: readonly SectionNameBinding[] = [],
 ): Promise<TextEditAnalysis> {
   const maxWork = limits.maxSaveAnalysisWork!, maxChanges = limits.maxSaveChanges!;
   let work = 0;
@@ -127,6 +129,14 @@ export async function analyzeTextEdits(
   for (const [index, slide] of baseline.slides.entries()) { const binding = visibilityById.get(slide.id); if (binding) visibilityPaths.set(`/slides/${index}/hidden`, binding); }
   const slideVisibility: { binding: SlideVisibilityBinding; hidden: boolean }[] = [];
   const changes: PptxSaveChange[] = [], diagnostics: ImportDiagnostic[] = [], proposals = new Map<string, string>();
+  const sectionPaths = new Map<string, SectionNameBinding>(), sectionOwners = new Map<string, SectionNameBinding>();
+  for (const binding of sectionBindings) {
+    await charge(binding.source.part.length + (binding.baseline?.length ?? 0) + 1);
+    const path = `/sections/${binding.index}`;
+    sectionOwners.set(path, binding);
+    sectionPaths.set(`${path}/name`, binding);
+  }
+  const sectionNames: NonNullable<TextEditAnalysis["sectionNames"]>[number][] = [];
   let firstSlideNumber: TextEditAnalysis["firstSlideNumber"];
   const values: { left: unknown; right: unknown; path: string; owner?: { slideId: string; elementId?: string } }[] = [{ left: baseline, right: candidate, path: "" }];
   const addDiagnostic = (diagnostic: ImportDiagnostic) => {
@@ -137,7 +147,7 @@ export async function analyzeTextEdits(
     if (changes.length >= maxChanges) throw new PptxImportError("save-limit-exceeded", "Save changes exceed maxSaveChanges.");
     const chartBinding = chartPaths.get(path);
     const labelBinding = labelPaths.get(path);
-    const visibilityBinding = visibilityPaths.get(path);
+    const visibilityBinding = visibilityPaths.get(path), sectionBinding = sectionPaths.get(path);
     const metadataBinding = metadataPaths.get(path);
     const customBinding = customPaths.get(path), customNameBinding = customNamePaths.get(path);
     const binding = runPaths.get(path), strings = typeof left === "string" && typeof right === "string";
@@ -151,6 +161,7 @@ export async function analyzeTextEdits(
       kind, documentPath: path, ...owner, ...(binding ? { source: binding.source } : {}),
       ...(path === "/firstSlideNumber" && firstNumberBinding ? { source: { part: firstNumberBinding.part, elementIndex: firstNumberBinding.elementIndex, path: "presentation/@firstSlideNum" } } : {}),
       ...(path === "/firstSlideNumber" && firstNumberBinding && (left === undefined || typeof left === "number") && (right === undefined || typeof right === "number") ? { firstSlideNumber: { ...(left !== undefined ? { before: left } : {}), ...(right !== undefined ? { after: right } : {}) } } : {}),
+      ...(sectionBinding ? { source: sectionBinding.source, sectionName: { ...(typeof left === "string" ? { before: left } : {}), ...(typeof right === "string" ? { after: right } : {}) } } : {}),
       ...(customNameBinding ? { source: { part: customNameBinding.part, elementIndex: customNameBinding.propertyElementIndex, path: "Properties/property/@name", sourceObjectId: customNameBinding.sourceObjectId } } : {}),
       ...(customBinding ? { source: { part: customBinding.part, elementIndex: customBinding.valueElementIndex, path: "Properties/property/value", sourceObjectId: customBinding.sourceObjectId } } : {}),
       ...(metadataBinding ? { source: { part: metadataBinding.part, ...(!metadataBinding.insert ? { elementIndex: metadataBinding.elementIndex } : {}), path: `${metadataBinding.extendedRootNamespace ? "Properties" : "coreProperties"}/${metadataBinding.local}` }, ...(typeof left === "string" && typeof right === "string" ? { metadata: { before: left, after: right } } : {}) } : {}),
@@ -161,6 +172,7 @@ export async function analyzeTextEdits(
     };
     changes.push(change);
     if (path === "/firstSlideNumber" && firstNumberBinding && Object.is(left, firstNumberBinding.baseline) && ((right === undefined && firstNumberBinding.allowPresenceChange) || (typeof right === "number" && Number.isSafeInteger(right) && right >= 0 && right <= 9999))) firstSlideNumber = { ...firstNumberBinding, ...(right !== undefined ? { value: right } : {}) };
+    else if (sectionBinding && left === sectionBinding.baseline && (right === undefined || typeof right === "string")) sectionNames.push({ binding: sectionBinding, ...(right !== undefined ? { value: right } : {}) });
     else if (metadataBinding && typeof right === "string" && left === metadataBinding.baseline && (typeof left === "string" || metadataBinding.insert && left === undefined)) metadataEdits.push({ binding: metadataBinding, value: right });
     else if (metadataBinding?.removable && typeof left === "string" && left === metadataBinding.baseline && right === undefined) metadataRemovals.push(metadataBinding);
     else if (metadataBinding?.field === "revision" && typeof left === "number" && String(left) === metadataBinding.baseline && typeof right === "number" && Number.isSafeInteger(right) && right >= 0 && !Object.is(right, -0)) metadataEdits.push({ binding: metadataBinding, value: String(right) });
@@ -199,6 +211,10 @@ export async function analyzeTextEdits(
     if (path === "" && firstNumberBinding?.allowPresenceChange) {
       values.push({ left: l.firstSlideNumber, right: r.firstSlideNumber, path: "/firstSlideNumber" });
       keys = keys.filter(key => key !== "firstSlideNumber"); rightKeys = rightKeys.filter(key => key !== "firstSlideNumber");
+    }
+    if (sectionOwners.has(path)) {
+      values.push({ left: l.name, right: r.name, path: `${path}/name` });
+      keys = keys.filter(key => key !== "name"); rightKeys = rightKeys.filter(key => key !== "name");
     }
     if (path === "/metadata") {
       for (const binding of metadataBindings) if (binding.insert || binding.removable && (r[binding.field] === undefined || binding.field === "keywords" && Array.isArray(r.keywords) && r.keywords.length === 0)) {
@@ -241,6 +257,12 @@ export async function analyzeTextEdits(
       if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
     }
   }
+  const sectionPart = sectionNames[0]?.binding.source.part;
+  if (sectionPart) for (const guard of [...(visibilityGuardIndex.get(undefined) ?? []), ...(visibilityGuardIndex.get(sectionPart) ?? [])]) {
+    await charge(1);
+    if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
+  }
+  for (const { value } of sectionNames) await charge((value?.length ?? 0) + 1);
   for (const { text, binding, changed } of targets.values()) {
     if (!changed) continue;
     const keys = new Set([guardKey(), guardKey(binding.source.part), guardKey(binding.source.part, binding.source.sourceObjectId), guardKey(undefined, binding.source.sourceObjectId)]);
@@ -277,5 +299,5 @@ export async function analyzeTextEdits(
     else visibilityByPart.set(binding.part, current.hidden);
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
-  return { changes, diagnostics, parts, chartValues, ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  return { changes, diagnostics, parts, chartValues, ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

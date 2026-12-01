@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { chromium } from '@playwright/test';
+import { importPptx } from '../packages/pptx-parser/dist/index.js';
+import { importPptxFile, writePptxFile } from '../packages/pptx-parser/dist/node.js';
+import { encodeStructure, structureFixture } from '../packages/pptx-parser/test/structure-fixture.mjs';
+import { readGeneratedZip } from '../tests/support/read-generated-zip.mjs';
+import { withSections } from '../packages/pptx-parser/test/sections-fixture.mjs';
+
+const options = { projection: 'content', sectionProjection: 'collection-v2', sectionNameSaveProfile: 'attribute-v1' };
+const save = async (open, bytes, rounds, options) => {
+  const result = [];
+  for (const name of rounds) {
+    const session = await open(new Uint8Array(bytes), options);
+    try {
+      session.document.setSections(session.document.sections.map((section, index) => index === 1 ? { ...section, name } : section));
+      const prepared = await session.prepareSave({ mode: 'edit' });
+      if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared.report));
+      bytes = Array.from((await session.save(prepared.plan)).bytes);
+      result.push({ bytes, changes: prepared.plan.report.changes, labels: session.document.slides.map(s => s.section ?? null) });
+    } finally { session.dispose(); }
+  }
+  return result;
+};
+
+test('Node, browser ESM and browser global agree across three section name edits and reopens', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const modules = Object.fromEntries(await Promise.all(['core', 'pptx-parser'].flatMap(name => ['index.js', 'global.js'].map(async entry => {
+    const url = `/${name}/${entry}`;
+    return [url, await readFile(`packages/${name}/dist/browser/${entry}`, 'utf8')];
+  }))));
+  await page.route('https://section.test/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' });
+    if (!Object.hasOwn(modules, pathname)) return route.abort();
+    return route.fulfill({ contentType: 'text/javascript', body: modules[pathname] });
+  });
+  await page.goto('https://section.test/');
+  for (const name of ['core', 'pptx-parser']) await page.addScriptTag({ content: modules[`/${name}/global.js`] });
+  const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${save})`);
+  for (const strict of [false, true]) {
+    const args = { bytes: Array.from(encodeStructure(withSections(structureFixture(strict)))), rounds: ['', undefined, '同名 <&🙂'], options };
+    const expected = await save(importPptx, args.bytes, args.rounds, args.options);
+    for (const global of [false, true]) {
+      const actual = await page.evaluate(async ({ args, global, runner }) => {
+        const open = global ? PPTKit.importPptx : (await import('/pptx-parser/index.js')).importPptx;
+        return await runner(open, args.bytes, args.rounds, args.options);
+      }, { args, global, runner });
+      assert.deepEqual(actual, expected);
+    }
+  }
+});
+
+test('file adapter captures and publishes a prepared source section edit', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'pptkit-section-name-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, 'source.pptx'), target = join(directory, 'target.pptx');
+  const bytes = encodeStructure(withSections(structureFixture()));
+  await writeFile(source, bytes);
+  const { session } = await importPptxFile(source, options);
+  t.after(() => session.dispose());
+  session.document.setSections(session.document.sections.map((section, index) => index ? section : { ...section, name: 'Published' }));
+  const prepared = await session.prepareSave({ mode: 'edit' });
+  assert.equal(prepared.status, 'ready');
+  await writePptxFile(session, prepared.plan, target, { mode: 'create' });
+  const reopened = await importPptx(await readFile(target), options);
+  t.after(() => reopened.dispose());
+  assert.equal(reopened.document.sections[0].name, 'Published');
+  assert.deepEqual(await readFile(source), bytes);
+});
+
+test('three native PowerPoint save and reopen rounds keep the section identity and attribute changes', async () => {
+  const seed = 'tests/fixtures/authored-native-sections-powerpoint.pptx';
+  const paths = [seed];
+  for (let i = 1; i <= 3; i++) for (const stage of ['edit', 'office']) paths.push(`tests/fixtures/section-name-save/${stage}-${i}.pptx`);
+  const bytes = await Promise.all(paths.map(path => readFile(path)));
+  assert.deepEqual(bytes.map(value => createHash('sha256').update(value).digest('hex')), [
+    'c9917f74ae175e53bb383442b56536b36d46400d58dd557bba305881cc819189',
+    '73efee76ada106e7ae1044c2e7d6082cb3dddb0fad5fcd8fcfbdfa3700621682',
+    'a6785dba0ee155cedcf735a6daab6fa30d95234b9218a8051d4b2faf6460d0a4',
+    '81bd6479cff694c22dc28119ae79a7eebd5a7e1148776b6ece9782616e7f6b4e',
+    '66cc9f509d4f9b868120df7948735d155e27872a7394751bc99f7bd3b548d771',
+    '46e9bda6ed7807408b5e020c2c0c89b812f4ffe2460f58f9cdf5255a51cf0099',
+    'b3015b0995bfc25749883f5c989b8cb0866fa937ba38519ea1059e512a47efcf',
+  ]);
+  const script = fileURLToPath(new URL('./research/inspect-authored-sections.py', import.meta.url));
+  const inspected = JSON.parse(execFileSync('python3', [script, ...paths], { encoding: 'utf8' }));
+  const parts = bytes.map(readGeneratedZip), main = 'ppt/presentation.xml';
+  const different = (left, right) => [...new Set([...left.keys(), ...right.keys()])].filter(key => !left.get(key)?.equals(right.get(key) ?? Buffer.alloc(0)) || !right.has(key)).sort();
+  const originals = ['Introduction', 'Empty', 'Conclusion'];
+  const renamed = ['PPTKit α & one', 'PPTKit 中文 two', 'PPTKit β three'];
+  const ids = ['{FAB7F38F-4347-8A71-BA1E-92B419C6FFB6}', '{904FEFB3-D01C-82AE-B51E-1AEA66183C25}', '{C2F00318-F053-800A-9AE1-DFF72F376939}'];
+  for (let round = 0; round < 3; round++) {
+    const base = round * 2, edit = base + 1, native = base + 2;
+    const oldLiteral = `<p14:section name="${originals[round]}" id="${ids[round]}"`;
+    const newLiteral = `<p14:section name="${renamed[round].replaceAll('&', '&amp;')}" id="${ids[round]}"`;
+    assert.ok(parts[base].get(main).includes(oldLiteral));
+    assert.equal(parts[edit].get(main).toString(), parts[base].get(main).toString().replace(oldLiteral, newLiteral));
+    assert.deepEqual(different(parts[base], parts[edit]), [main]);
+    assert.deepEqual(different(parts[edit], parts[native]), round ? ['docProps/core.xml'] : ['docProps/app.xml', 'docProps/core.xml']);
+    const expected = ids.map((id, index) => ({ id, name: index <= round ? renamed[index] : originals[index], slides: [[256], [], [257]][index] }));
+    assert.deepEqual(inspected[edit], expected);
+    assert.deepEqual(inspected[native], expected);
+    const session = await importPptx(bytes[base], options);
+    try {
+      session.document.setSections(session.document.sections.map((section, index) => index === round ? { ...section, name: renamed[round] } : section));
+      const plan = await session.prepareSave({ mode: 'edit' });
+      assert.equal(plan.status, 'ready', JSON.stringify(plan.report));
+      const generated = readGeneratedZip((await session.save(plan.plan)).bytes);
+      assert.deepEqual(different(parts[edit], generated), []);
+    } finally { session.dispose(); }
+  }
+});
