@@ -3,14 +3,16 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { chromium } from "@playwright/test";
 import { createPresentation, normalizePresentation } from "../packages/core/dist/index.js";
-import { importPptx, inspectOpcPackage, inspectPptx } from "../packages/pptx-parser/dist/index.js";
+import { importPptx, inspectOpcPackage, inspectPresentationPackage, inspectPptx } from "../packages/pptx-parser/dist/index.js";
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderPresentationToSvg } from "../packages/svg-renderer/dist/index.js";
 import { createContentImportFixture, createImageImportFixture, createReferenceImportFixture, createNotesImportFixture, createTableImportFixture } from "../tests/fixtures/content-import.mjs";
 import { resolveLayout } from "../packages/layout/dist/index.js";
 import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
+import { contentFixture } from "../packages/pptx-parser/test/content-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
 import { createFixture } from "../tests/fixtures/presentations.mjs";
@@ -544,4 +546,77 @@ test("imported reference edits, copied self-links and moved targets reach fresh 
   const original = await importPptx(source.bytes, { projection: "content" });
   assert.deepEqual(resolveLayout(original.document).slides[0].elements[0].start, { x: 60, y: 60 });
   original.dispose(); again.dispose(); s.dispose();
+});
+
+test("dialect admission distinguishes source no-op and fresh Transitional output", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withSections(contentFixture(undefined, strict));
+    const bytes = encodeStructure(fixture), dialect = strict ? "strict" : "transitional";
+    assert.equal((await inspectPresentationPackage(bytes)).dialect, dialect);
+    assert.equal((await inspectPptx(bytes)).dialect, dialect);
+    for (const projection of ["structure", "content"]) {
+      const session = await importPptx(bytes, { projection, sectionProjection: "collection-v2" });
+      try {
+        assert.deepEqual(session.document.sections.map(section => section.name), ["Opening", "Empty", "Closing"]);
+        assert.equal(session.document.slides[0].hidden, true);
+        assert.equal(session.document.slides[0].elements.length, projection === "content" ? 1 : 0);
+        const plan = await session.prepareSave({ mode: "no-op" });
+        assert.equal(plan.status, "ready");
+        assert.equal(plan.plan.report.assurance, "original-bytes");
+        assert.ok(Buffer.from((await session.save(plan.plan)).bytes).equals(bytes));
+        if (projection === "content") {
+          const output = (await generatePptx(session.document)).bytes;
+          const reopened = await importPptx(output, { projection, sectionProjection: "collection-v2" });
+          try {
+            assert.equal(reopened.report.inspection.dialect, "transitional");
+            assert.equal(reopened.document.slides[0].elements.length, 1);
+            assert.deepEqual(reopened.document.sections.map(section => section.name), ["Opening", "Empty", "Closing"]);
+          } finally { reopened.dispose(); }
+        }
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("browser and Node report the same opposite-dialect relationship refusal", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const name of ["core", "pptx-parser"]) await page.addScriptTag({ content: await readFile(`packages/${name}/dist/browser/global.js`, "utf8") });
+  const cases = [];
+  for (const strict of [false, true]) {
+    const fixture = structureFixture(strict), opposite = structureFixture(!strict);
+    const part = "deck/_rels/z.xml.rels", valid = encodeStructure(fixture);
+    fixture.parts[part] = fixture.parts[part].replace(fixture.R, opposite.R);
+    cases.push({ valid: Array.from(valid), invalid: Array.from(encodeStructure(fixture)) });
+  }
+  const capture = async (entries, config) => {
+    const results = [];
+    for (const { valid, invalid } of entries) {
+      const accepted = await config.inspect(Uint8Array.from(valid));
+      const session = await config.open(Uint8Array.from(valid), { projection: "structure" });
+      try {
+        const plan = await session.prepareSave({ mode: "no-op" });
+        if (plan.status !== "ready") throw new Error("Positive no-op control failed.");
+        results.push({ dialect: accepted.dialect, copy: Array.from((await session.save(plan.plan)).bytes) });
+      } finally { session.dispose(); }
+      try {
+        const rejected = await config.open(Uint8Array.from(invalid), { projection: "structure" });
+        rejected.dispose();
+        throw new Error("Unexpected mixed-dialect import.");
+      } catch (error) {
+        if (error.code !== "import-invalid-package") throw error;
+        results.push({ code: error.code, source: error.source, causeCode: error.cause?.code });
+      }
+    }
+    return results;
+  };
+  const expected = await capture(cases, { inspect: inspectPptx, open: importPptx });
+  await page.addScriptTag({ content: `globalThis.captureDialect = ${capture.toString()};` });
+  const actual = await page.evaluate(entries => captureDialect(entries, { inspect: PPTKit.inspectPptx, open: PPTKit.importPptx }), cases);
+  assert.deepEqual(actual, expected);
+  for (let index = 0; index < cases.length; index++) {
+    assert.deepEqual(expected[index * 2].copy, cases[index].valid);
+    assert.deepEqual(expected[index * 2 + 1], { code: "import-invalid-package", source: { part: "/deck/_rels/z.xml.rels" }, causeCode: "presentation-invalid" });
+  }
 });

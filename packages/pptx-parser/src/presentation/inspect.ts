@@ -3,9 +3,13 @@ import { PackageInspectionError } from "../types/archive.js";
 import type { OpcInspectionOptions, OpcPackageInspection } from "../types/opc.js";
 import type { PresentationDialect, PresentationFileKind, PresentationPackageInspection } from "../types/presentation.js";
 
+export const OFFICE_RELATIONSHIP_NAMESPACES: Readonly<Record<PresentationDialect, string>> = {
+  transitional: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+  strict: "http://purl.oclc.org/ooxml/officeDocument/relationships",
+};
 const ENTRY_RELATIONSHIPS = new Map<string, PresentationDialect>([
-  ["http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "transitional"],
-  ["http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument", "strict"],
+  [`${OFFICE_RELATIONSHIP_NAMESPACES.transitional}/officeDocument`, "transitional"],
+  [`${OFFICE_RELATIONSHIP_NAMESPACES.strict}/officeDocument`, "strict"],
 ]);
 export const ROOT_NAMESPACES: Readonly<Record<PresentationDialect, string>> = {
   transitional: "http://schemas.openxmlformats.org/presentationml/2006/main",

@@ -121,7 +121,7 @@ Parser owns the [MCE processor](../api/markup-compatibility.md) between bounded 
 
 ## Structural presentation reader
 
-[inspectPptx](../api/pptx-inspection.md) adds source ordering, exact EMU sizes and typed structural references. A private optional-retention OPC source reader produces bounded trees in the original parse pass; public envelope APIs still return inventory only. Structural readers index relationships by source and identity, cache effective MCE roots, and report unresolved inheritance without fabricating defaults. The reader does not create a Core document or attach preservation state. Trees and payloads remain private to Parser; no dependency direction changes.
+[inspectPptx](../api/pptx-inspection.md) adds source ordering, exact EMU sizes and typed structural references. For interpreted relationship roles and direct effective PresentationML children, the reader checks the selected source dialect. See the [presentation dialect matrix](../api/presentation-dialects.md). A private optional-retention OPC source reader produces bounded trees in the original parse pass; public envelope APIs still return inventory only. Structural readers index relationships by source and identity, cache effective MCE roots, and report unresolved inheritance without fabricating defaults. The reader does not create a Core document or attach preservation state. Trees and payloads remain private to Parser; no dependency direction changes.
 
 ## Document metadata reader
 

@@ -188,3 +188,63 @@ test("hundreds of slides share cyclic layout/master topology without duplicating
   assert.equal(result.slides.filter((slide) => slide.hidden).length, 125);
   assert.equal(result.layouts.length, 1); assert.equal(result.slideMasters.length, 1); assert.deepEqual(result.findings, []);
 });
+
+test("structural reads distinguish opposite-dialect roles from absent and extension relationships", async () => {
+  for (const strict of [false, true]) {
+    const opposite = structureFixture(!strict);
+    const part = "deck/_rels/z.xml.rels";
+    for (const withMatching of [false, true]) {
+      const f = structureFixture(strict);
+      const wrong = opposite.rel("wrong", "slideLayout", "layout.xml");
+      f.parts[part] = relationships(withMatching ? [f.rel("layout", "slideLayout", "layout.xml"), wrong] : [wrong]);
+      await assert.rejects(inspectPptx(encodeStructure(f)), error => {
+        assert.equal(error.code, "presentation-invalid");
+        assert.equal(error.entry, "/" + part);
+        assert.match(error.message, /Relationship wrong.*slideLayout role/);
+        return true;
+      });
+    }
+    const f = structureFixture(strict);
+    f.parts[part] = relationships([{ ...f.rel("ignored", "slideLayout", "layout.xml"), Type: "urn:extension/slideLayout" }]);
+    const result = await inspectPptx(encodeStructure(f));
+    assert.equal(result.slides[0].layoutPart, undefined);
+    assert.ok(result.findings.some(f => f.part === "/deck/z.xml" && f.code === "missing-inheritance"));
+    assert.ok(result.package.relationships.some(r => r.id === "ignored" && r.type === "urn:extension/slideLayout"));
+  }
+});
+
+test("opposite-dialect structural children reject while inactive alternatives stay in source", async () => {
+  for (const strict of [false, true]) {
+    const f = structureFixture(strict), opposite = structureFixture(!strict);
+    const bad = `<other:sldIdLst xmlns:other="${opposite.P}"/>`;
+    const original = f.parts[MAIN];
+    f.parts[MAIN] = original.replace("</p:presentation>", bad + "</p:presentation>");
+    await assert.rejects(inspectPptx(encodeStructure(f)), error => {
+      assert.equal(error.code, "presentation-invalid");
+      assert.equal(error.entry, "/" + MAIN);
+      assert.match(error.message, /Direct sldIdLst.*PresentationML namespace/);
+      return true;
+    });
+    f.parts[MAIN] = original.replace("</p:presentation>",
+      '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unsupported">' +
+      `<mc:Choice Requires="x">${bad}</mc:Choice><mc:Fallback/></mc:AlternateContent></p:presentation>`);
+    const ok = await inspectPptx(encodeStructure(f));
+    assert.equal(ok.slides.length, 2);
+    assert.equal(ok.markupCompatibility[0].report.decisions[0].action, "alternate-content");
+  }
+});
+
+test("both structural dialects enforce the namespace of explicit relationship targets", async () => {
+  for (const strict of [false, true]) {
+    const f = structureFixture(strict), opposite = structureFixture(!strict);
+    f.parts["deck/_rels/main.data.rels"] = relationships([
+      f.rel("m", "slideMaster", "master.xml"), f.rel("a", "slide", "a.xml"), opposite.rel("z", "slide", "z.xml"),
+    ]);
+    await assert.rejects(inspectPptx(encodeStructure(f)), { code: "presentation-invalid", entry: "/" + MAIN, message: /Unexpected relationship type for slide/ });
+    f.parts["deck/_rels/main.data.rels"] = relationships([
+      f.rel("m", "slideMaster", "master.xml"), f.rel("a", "slide", "a.xml"), f.rel("z", "slide", "z.xml"),
+    ]);
+    f.parts["deck/z.xml"] = opposite.p("sld");
+    await assert.rejects(inspectPptx(encodeStructure(f)), { code: "presentation-invalid", entry: "/deck/z.xml", message: /root in the presentation dialect/ });
+  }
+});

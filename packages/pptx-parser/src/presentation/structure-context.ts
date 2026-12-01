@@ -1,6 +1,6 @@
 import { readOpcSource } from "../opc/read-package.js";
 import { readMetadata } from "../metadata/read-metadata.js";
-import { identifyPresentation, ROOT_NAMESPACES } from "./inspect.js";
+import { identifyPresentation, OFFICE_RELATIONSHIP_NAMESPACES, ROOT_NAMESPACES } from "./inspect.js";
 import { captureConfiguration, expandedKey, MCE } from "../compatibility/configuration.js";
 import { processCompatibility } from "../compatibility/process.js";
 import type { OpcRelationshipInfo } from "../types/opc.js";
@@ -19,7 +19,9 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
   const signal = options?.signal;
   const source = await readOpcSource(bytes, options, true, retainPayloads), entry = identifyPresentation(source.inspection, false);
   const p = ROOT_NAMESPACES[entry.dialect];
-  const r = entry.dialect === "strict" ? "http://purl.oclc.org/ooxml/officeDocument/relationships" : "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const otherDialect = entry.dialect === "strict" ? "transitional" : "strict";
+  const r = OFFICE_RELATIONSHIP_NAMESPACES[entry.dialect], otherR = OFFICE_RELATIONSHIP_NAMESPACES[otherDialect];
+  const otherP = ROOT_NAMESPACES[otherDialect];
   const drawing = entry.dialect === "strict" ? "http://purl.oclc.org/ooxml/drawingml" : "http://schemas.openxmlformats.org/drawingml/2006";
   const a = `${drawing}/main`;
   const configuration = captureConfiguration({ understoodNamespaces: [p, r, a, ...["chart", "diagram", "picture", "lockedCanvas", "compatibility"].map((name) => `${drawing}/${name}`)], extensionElements: [p, a, `${drawing}/chart`].map(namespaceUri => ({ namespaceUri, local: "ext" })) });
@@ -32,6 +34,14 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
   const abort = (): void => { if (signal?.aborted) throw new PackageInspectionError("operation-aborted", "Presentation structure inspection was aborted."); };
   let work = 0;
   const checkpoint = async (): Promise<void> => { abort(); if (++work % 64 === 0) { await new Promise<void>((resolve) => setTimeout(resolve, 0)); abort(); } };
+  const checkStructuralChildren = async (tree: XmlElement, part: string): Promise<XmlElement> => {
+    if (tree.namespaceUri !== p) return tree;
+    for (const child of tree.children) {
+      await checkpoint();
+      if (child.kind === "element" && child.namespaceUri === otherP) invalidStructure(`Direct ${child.local} child of ${tree.local} uses the ${otherDialect} PresentationML namespace in a ${entry.dialect} part.`, part);
+    }
+    return tree;
+  };
   const root = async (part: string, local: string, type?: string, namespaceUri = p): Promise<XmlElement> => {
     await checkpoint();
     const inventory = parts.get(part);
@@ -41,13 +51,13 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
       const original = source.xml.get(part);
       if (!original) invalidStructure(`Expected XML for ${local} part.`, part);
       pending = (async () => {
-        if (!inventory.xml?.namespaceUris.includes(MCE)) return original!;
+        if (!inventory.xml?.namespaceUris.includes(MCE)) return checkStructuralChildren(original!, part);
         const main = part === entry.mainPart;
         const projected = await processCompatibility(original!, main ? sectionConfiguration : configuration, part, signal, main ? (node, parent, grandparent) => grandparent?.namespaceUri === p && grandparent.local === "presentation" && parent?.namespaceUri === p && parent.local === "extLst" && isSectionExtension(node, p) : undefined);
         const roots = projected.nodes.filter((node): node is XmlElement => node.kind === "element");
         if (roots.length !== 1 || projected.nodes.some((node) => (node.kind === "text" || node.kind === "cdata") && !/^[\t\r\n ]*$/.test(node.value))) invalidStructure("Presentation part must project to one root.", part);
         origins.set(part, projected.origins); reports.push({ part, report: projected.report });
-        return roots[0]!;
+        return checkStructuralChildren(roots[0]!, part);
       })();
       effective.set(part, pending);
     }
@@ -56,7 +66,15 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
     if (tree.local !== local || tree.namespaceUri !== namespaceUri) invalidStructure(`Expected ${local} root in the presentation dialect.`, part);
     return tree;
   };
-  const relationships = (part: string, type: string): OpcRelationshipInfo[] => [...(bySource.get(part)?.values() ?? [])].filter((relation) => relation.type === `${r}/${type}`);
+  const relationships = (part: string, type: string): OpcRelationshipInfo[] => {
+    const expected = `${r}/${type}`, opposite = `${otherR}/${type}`;
+    const matches: OpcRelationshipInfo[] = [];
+    for (const relation of bySource.get(part)?.values() ?? []) {
+      if (relation.type === opposite) invalidStructure(`Relationship ${relation.id} has ${otherDialect} type for the ${type} role in a ${entry.dialect} package.`, relation.relationshipPart);
+      if (relation.type === expected) matches.push(relation);
+    }
+    return matches;
+  };
   const target = (relation: OpcRelationshipInfo, type: string): string => {
     if (relation.type !== `${r}/${type}` || relation.targetMode !== "Internal" || relation.fragment !== undefined || !relation.targetPart) invalidStructure(`Expected an internal whole-part ${type} relationship.`, relation.source);
     return relation.targetPart!;

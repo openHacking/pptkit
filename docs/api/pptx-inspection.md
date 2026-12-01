@@ -1,5 +1,7 @@
 # PPTX structural inspection
 
+The [dialect matrix](presentation-dialects.md) describes located structural errors for mixed namespace/relationship roles and how each projection handles an admitted dialect.
+
 `inspectPptx(bytes, options?)` is an experimental structural reader in `@pptkit/pptx-parser`, available from root/browser/global entries. It reads actual PresentationML ordering, dimensions, source identities, structural relationships, document metadata and native section membership. It does not create a Core document, import drawing content or create a preservation-save session.
 
 ## Result
