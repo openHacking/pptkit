@@ -16,7 +16,7 @@ import { resolveLayout } from "../packages/layout/dist/index.js";
 import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
-import { contentFixture } from "../packages/pptx-parser/test/content-fixture.mjs";
+import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -734,6 +734,40 @@ test("Chromium's raw DOM verifies MCE drawing origin indices and inactive-source
         innerDeclared: !selectChoice,
       })));
       assert.deepEqual(result.saved, Array.from(bytes));
+    } finally { node.dispose(); }
+  }
+});
+
+test("omitted group descendants report the selected MCE drawing at its raw XML index", async t => {
+  const alternate = '<mc:AlternateContent><mc:Choice Requires="future">' + shape({ id: "4" }) +
+    '</mc:Choice><mc:Fallback>' + shape({ id: "5" }) + '</mc:Fallback></mc:AlternateContent>';
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const name of ["core", "pptx-parser"]) {
+    await page.addScriptTag({ content: await readFile(`packages/${name}/dist/browser/global.js`, "utf8") });
+  }
+  for (const strict of [false, true]) {
+    const fixture = contentFixture(group(alternate).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"'), strict);
+    const raw = fixture.parts[slidePart].replace("<p:sld ", `<p:sld xmlns:mc="${mceNamespace}" xmlns:future="urn:future" `);
+    fixture.parts[slidePart] = raw;
+    const bytes = encodeStructure(fixture);
+    const node = await importPptx(bytes, { projection: "content" });
+    try {
+      const actual = await page.evaluate(async ({ bytes, raw, p, mc }) => {
+        const document = new DOMParser().parseFromString(raw, "application/xml");
+        const fallback = document.getElementsByTagNameNS(mc, "Fallback")[0];
+        const selected = fallback.getElementsByTagNameNS(p, "sp")[0];
+        const rawIndex = Array.from(document.getElementsByTagName("*")).indexOf(selected) + 1;
+        const session = await PPTKit.importPptx(Uint8Array.from(bytes), { projection: "content" });
+        try {
+          return { rawIndex, findings: session.report.findings.filter(f => f.feature === "drawing.sp") };
+        } finally { session.dispose(); }
+      }, { bytes: Array.from(bytes), raw, p: fixture.P, mc: mceNamespace });
+      assert.deepEqual(actual.findings, node.report.findings.filter(f => f.feature === "drawing.sp"));
+      assert.equal(actual.findings.length, 7);
+      assert.ok(actual.findings.every(f => f.source.sourceObjectId === "5" && f.source.elementIndex === actual.rawIndex &&
+        f.source.path.endsWith("/p:grpSp[1]/p:sp[1]") && f.elementId === undefined));
     } finally { node.dispose(); }
   }
 });

@@ -3267,3 +3267,9 @@ The [OPC package profile](../api/opc-inspection.md) resolves encoded default ext
 ## Package inspection resource budgets — IMP-02.2
 
 ZIP, XML and OPC capture their declared budgets before work, with `RangeError` for unknown names and misplaced layer keys. Tests verify one read per option accessor, captured cancellation, exact declared bounds and typed over-limit results for compressed bytes, expanded bytes, entries, XML depth/text, aggregate XML and relationships. A successful concurrent inspection and same-input retry match the untouched baseline. Chromium checks misspelled budgets, external DTD refusal and retry with zero network requests. See the [layered budget contract](../api/opc-inspection.md#result-budgets-and-failure-behavior).
+
+## Drawing findings inside omitted groups — IMP-04.4
+
+The [content projection](../api/content-import.md#partial-semantics-and-provenance) now reports each recognized descendant of an omitted group with its own source location and seven operation assessments. No-op save is preserved, while the six other operations are unsupported. Node verifies nested omission, part/path/source ID, raw indices, continued projection of supported siblings, and exact no-op bytes. Chromium independently verifies the MCE-selected descendant's raw XML index in both dialects and compares all seven findings with Node.
+
+The review checked missing descendants, duplicate findings for directly omitted drawings, fabricated Core IDs, and accidental traversal of opaque or inactive markup. The nested fixture distinguishes these cases and retains the existing duplicate native-ID rejection test. Broader object and property reports remain under IMP-04.4.

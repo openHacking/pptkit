@@ -3,7 +3,7 @@ import test from "node:test";
 import { importPptx, PptxImportError } from "../dist/index.js";
 import { normalizePresentation, validatePresentation } from "@pptkit/core";
 import { encodeStructure } from "./structure-fixture.mjs";
-import { contentFixture, bytes, shape, body, transform } from "./content-fixture.mjs";
+import { contentFixture, bytes, shape, body, group, transform } from "./content-fixture.mjs";
 
 const open = (input = bytes(), extra = {}) => importPptx(input, { projection: "content", ...extra });
 const errorCode = code => e => e instanceof PptxImportError && e.code === code;
@@ -62,9 +62,6 @@ test("painted text frames remain shapes with editable rich text rather than drop
   const [e] = elements(s); assert.equal(e.type, "shape"); assert.equal(e.text.plainText, " A & B "); assert.equal(e.style.fill.color, "FF0000"); s.dispose();
 });
 
-function group(children, id = 3, origin = 5) {
-  return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="5400000">${'<a:off x="1270000" y="2540000"/><a:ext cx="2540000" cy="1270000"/>'}<a:chOff x="${origin * 12700}" y="${origin * 12700}"/><a:chExt cx="1270000" cy="635000"/></a:xfrm></p:grpSpPr>${children}</p:grpSp>`;
-}
 test("nested groups rebase child origins once while retaining scale and local rotations", async () => {
   const s = await open(bytes(group(group(shape(), 4, 2))));
   const [outer] = elements(s), inner = outer.children[0], child = inner.children[0];
@@ -187,6 +184,38 @@ test("duplicate IDs in an omitted group still reject, while opaque extension ide
   await assert.rejects(open(bytes(missingGeometry)), errorCode("import-invalid-package"));
   const s = await open(bytes(shape({ props: '<a:extLst><a:ext uri="urn:opaque"><p:sp><p:nvSpPr><p:cNvPr id="2"/></p:nvSpPr></p:sp></a:ext></a:extLst>' })));
   assert.equal(elements(s).length, 1); assert.ok(unhandled(s).some(f => f.source.path.includes("extLst"))); s.dispose();
+});
+
+test("content reports each drawing inside an omitted group with its own identity and operations", async () => {
+  const opaque = `<p:constructor>${shape({ id: "99" })}</p:constructor>`;
+  const omitted = group(group(shape({ id: "5" }) + opaque, 4)).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"');
+  const input = bytes(omitted + group(shape({ id: "7", preset: "cloud" }) + shape({ id: "8" }), 6));
+  const session = await open(input);
+  try {
+    assert.deepEqual(elements(session).map(element => [element.id, element.children.map(child => child.id)]),
+      [["source-slide-300-object-6", ["source-slide-300-object-8"]]]);
+    const findings = session.report.findings;
+    for (const [id, feature, path, rawIndex] of [
+      ["4", "drawing.grpSp", "/p:sld[1]/p:cSld[1]/p:spTree[1]/p:grpSp[1]/p:grpSp[1]", 20],
+      ["5", "drawing.sp", "/p:sld[1]/p:cSld[1]/p:spTree[1]/p:grpSp[1]/p:grpSp[1]/p:sp[1]", 31],
+    ]) {
+      const object = findings.filter(f => f.feature === feature && f.source.sourceObjectId === id);
+      assert.deepEqual(object.map(f => [f.operation, f.tier]), [
+        ["create", "unsupported"], ["import", "unsupported"], ["edit", "unsupported"], ["preview", "unsupported"],
+        ["export", "unsupported"], ["no-op-save", "preserved"], ["edit-save", "unsupported"],
+      ]);
+      for (const item of object) {
+        assert.deepEqual(item.source, { part: "/deck/z.xml", path, sourceObjectId: id, elementIndex: rawIndex });
+        assert.equal(item.elementId, undefined);
+        assert.equal(item.reason, `Containing group at ${path.slice(0, path.lastIndexOf("/"))} has no projected coordinate space.`);
+      }
+    }
+    assert.equal(findings.filter(f => f.feature === "drawing.sp" && f.source.sourceObjectId === "7").length, 7);
+    assert.equal(findings.some(f => f.source.sourceObjectId === "99"), false);
+    const plan = await session.prepareSave({ mode: "no-op" });
+    assert.equal(plan.status, "ready");
+    assert.deepEqual(Buffer.from((await session.save(plan.plan)).bytes), Buffer.from(input));
+  } finally { session.dispose(); }
 });
 
 test("projection getters are captured once and unsupported links remain located without fetching", async () => {

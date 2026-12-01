@@ -40,6 +40,13 @@ import { projectMasterPictures } from "./project-master-pictures.js";
 import type { MasterOwner } from "./project-structure.js";
 
 const shapes: Readonly<Record<string, ShapeKind>> = { rect: "rect", roundRect: "roundRect", ellipse: "ellipse", triangle: "triangle", diamond: "diamond", rightArrow: "arrow", chevron: "chevron", parallelogram: "parallelogram" };
+const drawingIdentityContainers: ReadonlyMap<string, string> = new Map([
+  ["grpSp", "nvGrpSpPr"],
+  ["sp", "nvSpPr"],
+  ["pic", "nvPicPr"],
+  ["cxnSp", "nvCxnSpPr"],
+  ["graphicFrame", "nvGraphicFramePr"],
+]);
 
 export async function projectContent(document: ManagedPresentationDocument, base: ImportReport, context: Awaited<ReturnType<typeof structureContext>>, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, options: OpcInspectionOptions, bindings?: TextRunBinding[], profile?: PptxImportOptions["editSaveProfile"], diagramPreviewMode?: PptxImportOptions["diagramPreview"], chartBindings?: ChartValueBinding[], textFontProfile?: PptxImportOptions["textFontProfile"], notesTextProfile?: PptxImportOptions["notesTextProfile"], masterOwners?: readonly MasterOwner[], masterShapes = false, masterText = false, masterTextTheme = false, masterPaintTheme = false, backgrounds = false, backgroundMatrix = false, backgroundGradient = false, shapeGradient = false, slideShapeGradient = false, shapePattern = false, shapeShadow = false, pictureSources?: ImportedPictureSource[], fieldTextProfile?: PptxImportOptions["fieldTextProfile"], descriptionBindings?: DrawingDescriptionBinding[], descriptionAllowPresenceChange = false, drawingName = false, descriptionAndName = false, decorativeEnabled = false, decorativeOnly = false, chartSparseWrites = false, chartV3Writes = false, chartLabelBindings?: ChartLabelBinding[], chartSeriesNames = false, chartOrderBindings?: ChartSeriesOrderBinding[], researchColumnLegend = false, mediaPreviewMode?: PptxImportOptions["mediaPreview"], audioSourceProfile?: PptxImportOptions["audioSourceProfile"], audioProjection?: PptxImportOptions["audioProjection"], videoSourceProfile?: PptxImportOptions["videoSourceProfile"], videoProjection?: PptxImportOptions["videoProjection"]): Promise<ImportReport> {
   const includeTextOwners = profile === "text-runs-v2" || profile === "text-runs-v3";
@@ -116,20 +123,25 @@ export async function projectContent(document: ManagedPresentationDocument, base
     }) : undefined;
     const projectedBackground = backgrounds && common ? r.one(common, r.p, "bg") : undefined;
     const projectedBackgroundPath = projectedBackground ? pathByNode.get(projectedBackground) : undefined;
-    const drawingNodes = tree ? [tree] : [];
+    const drawingNodes: { node: XmlElement; parentGroupPath: string | undefined }[] = tree ? [{ node: tree, parentGroupPath: undefined }] : [];
+    const nestedDrawings: { node: XmlElement; parentGroupPath: string; sourceObjectId: string | undefined }[] = [];
     while (drawingNodes.length) {
       await checkpoint();
-      const node = drawingNodes.pop()!;
+      const { node, parentGroupPath } = drawingNodes.pop()!;
       if (node.namespaceUri !== r.p) continue;
-      const container = { spTree: "nvGrpSpPr", grpSp: "nvGrpSpPr", sp: "nvSpPr", pic: "nvPicPr", cxnSp: "nvCxnSpPr", graphicFrame: "nvGraphicFramePr" }[node.local];
+      const container = node === tree ? "nvGrpSpPr" : drawingIdentityContainers.get(node.local);
       if (!container) continue;
       const nv = r.one(node, r.p, container), cnv = nv ? r.one(nv, r.p, "cNvPr") : undefined;
-      if (cnv) {
-        const sourceId = drawingIdentity(cnv);
-        if (audio && node.local === "pic") await audio.inspect(part, slide.id, String(sourceId), nv ? r.one(nv, r.p, "nvPr") : undefined, pathByNode);
-        if (video && node.local === "pic") await video.inspect(part, slide.id, String(sourceId), node, pathByNode);
+      const sourceObjectId = cnv ? String(drawingIdentity(cnv)) : undefined;
+      if (sourceObjectId !== undefined && node.local === "pic") {
+        if (audio) await audio.inspect(part, slide.id, sourceObjectId, nv ? r.one(nv, r.p, "nvPr") : undefined, pathByNode);
+        if (video) await video.inspect(part, slide.id, sourceObjectId, node, pathByNode);
       }
-      if (node.local === "spTree" || node.local === "grpSp") for (const child of children(node).reverse()) drawingNodes.push(child);
+      if (parentGroupPath !== undefined) nestedDrawings.push({ node, parentGroupPath, sourceObjectId });
+      if (node === tree || node.local === "grpSp") {
+        const groupPath = node === tree ? undefined : pathByNode.get(node)!;
+        for (const child of children(node).reverse()) drawingNodes.push({ node: child, parentGroupPath: groupPath });
+      }
     }
     const capabilities = (feature: string, source: PptxSourceLocation, reason: string, mapped: boolean, id?: string, preview?: ImportFinding["tier"]) => {
       for (const operation of ["create", "import", "edit", "preview", "export", "no-op-save", "edit-save"] as const) {
@@ -177,7 +189,7 @@ export async function projectContent(document: ManagedPresentationDocument, base
       await checkpoint();
       const path = pathByNode.get(node)!;
       if (node.namespaceUri !== r.p) return undefined;
-      const container = { sp: "nvSpPr", grpSp: "nvGrpSpPr", pic: "nvPicPr", cxnSp: "nvCxnSpPr", graphicFrame: "nvGraphicFramePr" }[node.local];
+      const container = drawingIdentityContainers.get(node.local);
       if (!container) return undefined;
       const meta = metadata(node, container);
       const at = { part, path, sourceObjectId: String(meta.sourceId) };
@@ -524,6 +536,16 @@ export async function projectContent(document: ManagedPresentationDocument, base
         if (compatible) for (const [index, input] of mediaInputs.entries()) input.playbackStart = audioMain[index]!.start;
       }
       for (const input of inputs) slide.addElement(input);
+    }
+    for (const { node, parentGroupPath, sourceObjectId } of nestedDrawings) {
+      await checkpoint();
+      const path = pathByNode.get(node)!;
+      if (owners.has(path)) continue;
+      const { elementIndex } = await context.sourceElement(part, node);
+      const identity = sourceObjectId === undefined ? {} : { sourceObjectId };
+      owners.set(path, identity);
+      capabilities(`drawing.${node.local}`, { part, path, elementIndex, ...identity },
+        `Containing group at ${parentGroupPath} has no projected coordinate space.`, false);
     }
     await r.audit(root, pathByNode.get(root)!, (path, reason) => {
       // The background-specific audit already records mapped and unsupported fields.

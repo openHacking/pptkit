@@ -75,6 +75,8 @@ For each mapped object, `identities` records its Core ID, source part, numeric d
 
 Each object has seven operation findings. The `mapped-fields` feature marks only the interpreted subset editable for creation/import/edit/preview/fresh export. No-op is preserved and edit-save is unsupported. Unknown object/property features have distinct unsupported findings, with preserved no-op status. A part-level unsupported entry means the part has no **complete** mapping; it does not negate separately reported mapped fields. Reports retain the source inspection’s MCE decisions. Effective paths and raw drawing indices are available through the [MCE object provenance contract](import-session.md#mce-object-provenance).
 
+When a slide-local group cannot be projected, each recognized drawing in its effective group tree receives its own seven operation findings. The findings include the source part, effective path, one-based raw drawing index and numeric drawing ID when present. The reason identifies the containing group, and `elementId` is absent. All operations are unsupported except original-byte no-op save, which is preserved. Inactive MCE branches and opaque subtrees remain outside the drawing inventory.
+
 The reader audits consumed source nodes and attributes. Uninterpreted subtrees are reported at their root; unimplemented attributes on interpreted nodes are reported individually. Nested findings inherit their owning object's source/Core identity when available. Reports are frozen, detached and bounded by `maxReportFindings`; source XML budgets cover all input branches, and cancellation checkpoints cover projection/audit work.
 
 ## Save boundary
