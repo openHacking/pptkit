@@ -222,6 +222,9 @@ importers:
       '@pptkit/media-inspection':
         specifier: workspace:*
         version: link:../media-inspection
+      '@pptkit/pptx-exporter':
+        specifier: workspace:*
+        version: link:../pptx-exporter
       fflate:
         specifier: ^0.8.3
         version: 0.8.3

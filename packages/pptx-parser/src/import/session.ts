@@ -16,6 +16,7 @@ import type { OpcInspectionOptions } from "../types/opc.js";
 import { analyzeChartOrders, captureChartSeriesOrderRequests } from "./analyze-chart-order.js";
 import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
 import { rebuildDiagnostics } from "./rebuild-diagnostics.js";
+import { prepareRebuildCandidate } from "./prepare-rebuild-candidate.js";
 
 interface Slot { bytes?: Uint8Array; snapshot?: NormalizedPresentation; disposed: boolean; size: number }
 interface EditState { readonly sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]; readonly sectionProjection?: "collection-v1" | "collection-v2"; readonly decimalSave?: boolean; readonly currencySave?: boolean; readonly allowCoreRemovals?: boolean; readonly allowCoreStringRemovals?: boolean; readonly allowCoreInsertions?: boolean; readonly allowCustomInsertions?: boolean; readonly customInsertionSource?: CustomPropertyInsertionSource; readonly allowCustomRemovals?: boolean; readonly customPropertyBindings?: readonly CustomPropertyBinding[]; readonly metadataBindings?: readonly CoreMetadataBinding[]; readonly slideVisibilityBindings?: readonly SlideVisibilityBinding[]; readonly descriptionBindings?: readonly DrawingDescriptionBinding[]; readonly descriptionBatch?: boolean; readonly descriptionMixed?: boolean; readonly firstNumberBinding?: FirstSlideNumberBinding; readonly pictureSources?: readonly ImportedPictureSource[]; readonly chartBindings?: readonly ChartValueBinding[]; readonly chartLabelBindings?: readonly import("./chart-label-bindings.js").ChartLabelBinding[]; readonly chartOrderBindings?: readonly ChartSeriesOrderBinding[]; readonly bindings: readonly TextRunBinding[]; readonly guards: readonly TextEditGuard[]; readonly options: PptxInspectionOptions; readonly diagramPreview?: "cache"; readonly textFontProfile?: "script-families-v1" | "script-families-v2" | "script-families-v3"; readonly notesTextProfile?: "master-style-v1"; readonly fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1" }
@@ -60,6 +61,22 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
   const release = (slot: Slot) => {
     if (active.delete(slot)) retainedBytes -= slot.size;
     slot.disposed = true; delete slot.bytes; delete slot.snapshot;
+  };
+  const reserve = (size: number): Slot => {
+    if (size > limits.maxPreparedOutputBytes || retainedBytes + size > limits.maxRetainedOutputBytes || active.size >= limits.maxLivePlans) throw new PptxImportError("save-limit-exceeded", "Prepared output exceeds the per-plan, retained-output or live-plan budget.");
+    const slot: Slot = { size, disposed: false };
+    active.add(slot);
+    retainedBytes += size;
+    return slot;
+  };
+  const publishPlan = (slot: Slot, bytes: Uint8Array, candidate: NormalizedPresentation, report: PptxSaveReport): PptxSavePreparation => {
+    retainedBytes -= slot.size - bytes.length;
+    slot.size = bytes.length;
+    slot.bytes = bytes;
+    slot.snapshot = candidate;
+    const plan = Object.freeze({ report, byteLength: bytes.length, dispose: () => release(slot), toJSON: notSerializable }) as unknown as PptxSavePlan;
+    ownership.set(plan, slot);
+    return Object.freeze({ status: "ready", plan });
   };
   const blocked = (mode: PptxSaveMode, code: string, message: string, details: readonly ImportDiagnostic[] = []): PptxSavePreparation => freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], diagnostics: [{ code, severity: "error", message }, ...details] } });
   const invalidDocument = (mode: PptxSaveMode, error: PptxImportError): PptxSavePreparation => {
@@ -128,6 +145,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
         operations.add(operation);
         const unsubscribe = subscribeAbort(signal, operation);
         let steps = 0;
+        let slot: Slot | undefined, ready = false;
         try {
           const evidence = await rebuildDiagnostics(report, limits, async () => {
             abort(operation.signal);
@@ -135,13 +153,40 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           }, source!, { ...inspectionOptions, signal: operation.signal });
           abort(operation.signal);
           const diagnostic: ImportDiagnostic = { code: "save-mode-unsupported", severity: "error", message: "Rebuild requires a verified candidate and a complete loss inventory." };
-          return freezeReport({ status: "blocked", report: { ...evidence, mode, assurance: "none", losses: [], diagnostics: [diagnostic, ...evidence.diagnostics] } });
+          const declined = (extra?: ImportDiagnostic): PptxSavePreparation => {
+            if (extra && evidence.diagnostics.length + 2 > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.", extra.source);
+            return freezeReport({
+              status: "blocked", report: { ...evidence, mode, assurance: "none", losses: [], diagnostics: [diagnostic, ...evidence.diagnostics, ...(extra ? [extra] : [])] },
+            });
+          };
+          const drawings = report.slideDrawingCoverage;
+          if (report.projection !== "content" || !drawings || drawings.some(slide => slide.status === "missing-tree" ||
+            slide.recognizedDrawings !== slide.projectedDrawings || slide.unclassifiedRoots.length)) return declined();
+          if (!sameState(candidate, baseline)) return declined({
+            code: "rebuild-document-changed", severity: "error", message: "This rebuild profile requires the original Core projection before candidate verification.",
+          });
+          if (candidate.assets.some(asset => asset.source.type !== "bytes")) return declined({
+            code: "rebuild-asset-unavailable", severity: "error", message: "Rebuild generation requires embedded asset bytes.",
+          });
+          if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild preparation.");
+          abort(operation.signal);
+          slot = reserve(limits.maxPreparedOutputBytes);
+          const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits);
+          abort(operation.signal);
+          if ("diagnostic" in prepared) return declined(prepared.diagnostic);
+          if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild output preparation.");
+          abort(operation.signal);
+          const result = publishPlan(slot, prepared.bytes, candidate, freezeReport({ ...evidence, mode, assurance: "semantic-rebuild", losses: prepared.losses }));
+          ready = true;
+          return result;
         } catch (error) {
           live();
+          if (error instanceof PptxImportError && error.code === "save-invalid-document") return invalidDocument(mode, error);
           throw error;
         } finally {
           operations.delete(operation);
           unsubscribe();
+          if (slot && !ready) release(slot);
         }
       }
       if (mode === "edit" && !editState) return blocked(mode, "save-mode-unsupported", "Edit requires an explicit content preservation profile.");
@@ -190,8 +235,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
       // Edit reservations cover the full per-plan output budget before analysis
       // and candidate work. Ready plans shrink to their actual encoded size.
       const size = mode === "edit" ? limits.maxPreparedOutputBytes : source!.length;
-      if (size > limits.maxPreparedOutputBytes || retainedBytes + size > limits.maxRetainedOutputBytes || active.size >= limits.maxLivePlans) throw new PptxImportError("save-limit-exceeded", "Prepared output exceeds the per-plan, retained-output or live-plan budget.");
-      const slot: Slot = { size, disposed: false }; active.add(slot); retainedBytes += size;
+      const slot = reserve(size);
       const operation = new AbortController(), callerSignal = signal;
       let unsubscribe = () => {};
       let ready = false;
@@ -261,7 +305,6 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
               }
               throw error;
             }
-            retainedBytes -= slot.size - bytes.length; slot.size = bytes.length;
             saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes, diagnostics: [] });
           } else {
           let mapped: Awaited<ReturnType<typeof analyzeChartOrders>> | undefined;
@@ -348,7 +391,6 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           abort(signal);
           if ("diagnostics" in prepared) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes: analysis.changes, diagnostics: prepared.diagnostics } });
           bytes = prepared.bytes;
-          retainedBytes -= slot.size - bytes.length; slot.size = bytes.length;
           saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes: analysis.changes, diagnostics: [] });
           }
         } else {
@@ -361,10 +403,9 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
         }
         if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during output preparation.");
         abort(signal);
-        slot.bytes = bytes; slot.snapshot = candidate;
-        const plan = Object.freeze({ report: saveReport, byteLength: bytes.length, dispose: () => release(slot), toJSON: notSerializable }) as unknown as PptxSavePlan;
-        ownership.set(plan, slot); ready = true;
-        return Object.freeze({ status: "ready", plan });
+        const result = publishPlan(slot, bytes, candidate, saveReport);
+        ready = true;
+        return result;
       } catch (e) {
         live();
         if (e instanceof PptxImportError && e.code === "save-invalid-document") return invalidDocument(mode, e);

@@ -15,6 +15,9 @@
     },
     {
       "path": "../media-inspection"
+    },
+    {
+      "path": "../pptx-exporter"
     }
   ]
 }

@@ -17,6 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
+import { rebuildFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -798,5 +799,33 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
       ]);
     } finally { node.dispose(); }
   }
+  assert.deepEqual(requests, []);
+});
+
+test("standalone Chromium rebuilds a verified package only with its plan's exact consent", async t => {
+  const { source, candidate } = await rebuildFixture();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const requests = [];
+  page.on("request", request => requests.push(request.url()));
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async source => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content" });
+    try {
+      const a = await session.prepareSave({ mode: "rebuild" }), b = await session.prepareSave({ mode: "rebuild" });
+      if (a.status !== "ready" || b.status !== "ready") throw Error("Expected two verified candidates.");
+      const acceptLossIds = a.plan.report.losses.map(loss => loss.id);
+      let mismatched;
+      try { await session.save(b.plan, { acceptLossIds }); } catch (error) { mismatched = error.code; }
+      const saved = await session.save(a.plan, { acceptLossIds });
+      return { mismatched, bytes: Array.from(saved.bytes), losses: saved.report.losses.map(loss => [loss.feature, loss.source.part]) };
+    } finally { session.dispose(); }
+  }, Array.from(source));
+  assert.deepEqual(actual, {
+    mismatched: "save-loss-consent-mismatch",
+    bytes: Array.from(candidate),
+    losses: [["rebuild.isolated-part", "/orphan/vendor.xml"], ["rebuild.package-serialization", "/"]],
+  });
   assert.deepEqual(requests, []);
 });

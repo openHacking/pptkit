@@ -3303,3 +3303,9 @@ Review checked that reused IDs do not cross parts, resolved targets remain disti
 Blocked rebuild reports now use the original OPC relationship reader for dependency closure. Observed owner and ID pairs seed the traversal. Node tests cover inactive chart alternatives, a shared workbook, a cycle, and a separate incoming owner. Chromium compares both presentation dialects with Node when an active external media relationship has an inactive internal alternative, with zero network requests.
 
 Review checked that sibling relationships do not expand the closure, inactive declarations remain discoverable, shared and cyclic parts are counted once, missing or unclassified relationship declarations can make coverage incomplete, and a byte-budget failure leaves a no-op plan usable. The result attributes raw references already observed in the import report. Candidate output and complete source-object accounting remain under IMP-09.6.1.
+
+## Verified rebuild candidates and plan-specific loss consent — IMP-09.6
+
+The [initial rebuild profile](../api/import-session.md#save-workflow) generates a candidate through the public Exporter and compares it independently against the source. Node and standalone Chromium verify a shape deck plus an isolated XML part. The plan enumerates the exact omitted part and the serialization difference. Node also verifies a byte-identical result without losses and publishes a loss-bearing plan through the file adapter.
+
+Review checked that altered retained markup blocks preparation, incomplete coverage blocks omission, consent from another plan cannot be reused, stale state blocks access to prepared bytes, and validation failure releases the slot. Edited projections and sources that require other differences still block. Full object-by-object attribution remains under IMP-09.6.
