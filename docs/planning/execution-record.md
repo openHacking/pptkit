@@ -3273,3 +3273,9 @@ ZIP, XML and OPC capture their declared budgets before work, with `RangeError` f
 The [content projection](../api/content-import.md#partial-semantics-and-provenance) now reports each recognized descendant of an omitted group with its own source location and seven operation assessments. No-op save is preserved, while the six other operations are unsupported. Node verifies nested omission, part/path/source ID, raw indices, continued projection of supported siblings, and exact no-op bytes. Chromium independently verifies the MCE-selected descendant's raw XML index in both dialects and compares all seven findings with Node.
 
 The review checked missing descendants, duplicate findings for directly omitted drawings, fabricated Core IDs, and accidental traversal of opaque or inactive markup. The nested fixture distinguishes these cases and retains the existing duplicate native-ID rejection test. Broader object and property reports remain under IMP-04.4.
+
+## Effective slide drawing coverage — IMP-04.4
+
+The [content report](../api/content-import.md#partial-semantics-and-provenance) adds an ordered observation for each slide. An empty drawing tree, a missing tree, and a tree with only unclassified children have distinct states. A recognized drawing remains counted even when its group cannot produce a Core object. Unclassified child roots carry effective source locations and do not cause their descendants to be counted as known drawings.
+
+The Node matrix exercises all four states, unclassified children inside both mapped and omitted groups, an empty deck, structure projection, and frozen report arrays. The Chromium regression covers an explicit empty tree beside an effective MCE branch inside an omitted group in both dialects. Review checked that synthetic roots, inactive branches and opaque nested markup do not inflate the drawing count and that omitted drawings cannot appear as empty.

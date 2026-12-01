@@ -146,7 +146,23 @@ export interface ImportedChartSeriesOrderSource {
   readonly reason?: string;
   readonly series: readonly { readonly seriesIndex: number; readonly sourceId: number }[];
 }
+/** Observations of the effective slide-local drawing tree, in source slide order. */
+export interface ImportSlideDrawingCoverage {
+  readonly slideId: string;
+  /** The tree when present, otherwise its closest effective ancestor. */
+  readonly source: PptxSourceLocation;
+  /** Whether the effective tree contains recognized drawings or only unclassified roots. */
+  readonly status: "empty" | "present" | "unclassified" | "missing-tree";
+  /** Recognized drawing nodes, including descendants of omitted groups. */
+  readonly recognizedDrawings: number;
+  /** Recognized nodes with a projected Core object, including approximations. */
+  readonly projectedDrawings: number;
+  /** Effective drawing-tree children whose subtrees were not classified as drawings. */
+  readonly unclassifiedRoots: readonly PptxSourceLocation[];
+}
 export interface ImportReport {
+  /** Content projection only. Scope is slide-local drawings, not other slide content. */
+  readonly slideDrawingCoverage?: readonly ImportSlideDrawingCoverage[];
   /** Source correspondence for explicitly projected Core sections; never save authority. */
   readonly sectionSources?: readonly { readonly id: string; readonly source: PptxSourceLocation }[];
   /** Explicit number/date cache projection; not permission to edit source fields. */

@@ -77,6 +77,10 @@ Each object has seven operation findings. The `mapped-fields` feature marks only
 
 When a slide-local group cannot be projected, each recognized drawing in its effective group tree receives its own seven operation findings. The findings include the source part, effective path, one-based raw drawing index and numeric drawing ID when present. The reason identifies the containing group, and `elementId` is absent. All operations are unsupported except original-byte no-op save, which is preserved. Inactive MCE branches and opaque subtrees remain outside the drawing inventory.
 
+The content report's `slideDrawingCoverage` lists each source slide in presentation order. It includes the effective drawing tree's location, counts of recognized and projected drawings including nested objects, and the locations of unclassified children of the drawing tree or of groups. `present` means the tree contains at least one recognized drawing, even if the projection contains zero objects. A tree with only unclassified children is `unclassified`. An existing tree with neither is `empty`. `missing-tree` points to the closest effective ancestor when the drawing tree is absent. An empty deck has an empty list, and structure projection omits the field.
+
+This counts each recognized source drawing once. A projected SmartArt cache counts as one projected drawing, including when it produces multiple Core elements. The status describes the slide-local drawing tree after MCE processing. Backgrounds, inherited artwork, inactive MCE branches and content within opaque subtrees are outside its scope. Use the separate findings for field-level fidelity and operation support.
+
 The reader audits consumed source nodes and attributes. Uninterpreted subtrees are reported at their root; unimplemented attributes on interpreted nodes are reported individually. Nested findings inherit their owning object's source/Core identity when available. Reports are frozen, detached and bounded by `maxReportFindings`; source XML budgets cover all input branches, and cancellation checkpoints cover projection/audit work.
 
 ## Save boundary

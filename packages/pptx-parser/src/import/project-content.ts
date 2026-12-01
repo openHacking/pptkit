@@ -34,7 +34,7 @@ import { diagramPreview } from "./diagram-preview.js";
 import type { ChartValueBinding } from "./chart-value-bindings.js";
 import type { ChartLabelBinding } from "./chart-label-bindings.js";
 import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
-import type { ImportedDiagramPreview } from "../types/import.js";
+import type { ImportedDiagramPreview, ImportSlideDrawingCoverage } from "../types/import.js";
 import { artworkPaintReader } from "./artwork-paint-reader.js";
 import { projectMasterPictures } from "./project-master-pictures.js";
 import type { MasterOwner } from "./project-structure.js";
@@ -52,6 +52,7 @@ export async function projectContent(document: ManagedPresentationDocument, base
   const includeTextOwners = profile === "text-runs-v2" || profile === "text-runs-v3";
   const report = structuredClone(base);
   const diagramPreviews: ImportedDiagramPreview[] = [];
+  const slideDrawingCoverage: ImportSlideDrawingCoverage[] = [];
   const audio = audioSourceProfile || audioProjection ? audioSources(context, limits, checkpoint) : undefined;
   const video = videoSourceProfile || videoProjection ? videoSources(context, limits, checkpoint) : undefined;
   let previewWork = 0;
@@ -125,12 +126,18 @@ export async function projectContent(document: ManagedPresentationDocument, base
     const projectedBackgroundPath = projectedBackground ? pathByNode.get(projectedBackground) : undefined;
     const drawingNodes: { node: XmlElement; parentGroupPath: string | undefined }[] = tree ? [{ node: tree, parentGroupPath: undefined }] : [];
     const nestedDrawings: { node: XmlElement; parentGroupPath: string; sourceObjectId: string | undefined }[] = [];
+    const unclassifiedRoots: PptxSourceLocation[] = [];
+    let recognizedDrawings = 0;
     while (drawingNodes.length) {
       await checkpoint();
       const { node, parentGroupPath } = drawingNodes.pop()!;
-      if (node.namespaceUri !== r.p) continue;
       const container = node === tree ? "nvGrpSpPr" : drawingIdentityContainers.get(node.local);
-      if (!container) continue;
+      if (node.namespaceUri !== r.p || !container) {
+        const elementIndex = context.compatibilityElementIndex(part, node);
+        unclassifiedRoots.push({ part, path: pathByNode.get(node)!, ...(elementIndex === undefined ? {} : { elementIndex }) });
+        continue;
+      }
+      if (node !== tree) recognizedDrawings++;
       const nv = r.one(node, r.p, container), cnv = nv ? r.one(nv, r.p, "cNvPr") : undefined;
       const sourceObjectId = cnv ? String(drawingIdentity(cnv)) : undefined;
       if (sourceObjectId !== undefined && node.local === "pic") {
@@ -140,7 +147,11 @@ export async function projectContent(document: ManagedPresentationDocument, base
       if (parentGroupPath !== undefined) nestedDrawings.push({ node, parentGroupPath, sourceObjectId });
       if (node === tree || node.local === "grpSp") {
         const groupPath = node === tree ? undefined : pathByNode.get(node)!;
-        for (const child of children(node).reverse()) drawingNodes.push({ node: child, parentGroupPath: groupPath });
+        for (const child of children(node).reverse()) {
+          if (child.namespaceUri !== r.p || (child.local !== "nvGrpSpPr" && child.local !== "grpSpPr")) {
+            drawingNodes.push({ node: child, parentGroupPath: groupPath });
+          }
+        }
       }
     }
     const capabilities = (feature: string, source: PptxSourceLocation, reason: string, mapped: boolean, id?: string, preview?: ImportFinding["tier"]) => {
@@ -537,6 +548,18 @@ export async function projectContent(document: ManagedPresentationDocument, base
       }
       for (const input of inputs) slide.addElement(input);
     }
+    const coverageSource = tree ?? common ?? root;
+    const coverageElementIndex = context.compatibilityElementIndex(part, coverageSource);
+    let coverageStatus: ImportSlideDrawingCoverage["status"] = "missing-tree";
+    if (tree) coverageStatus = recognizedDrawings ? "present" : unclassifiedRoots.length ? "unclassified" : "empty";
+    slideDrawingCoverage.push({
+      slideId: slide.id,
+      source: { part, path: pathByNode.get(coverageSource)!, ...(coverageElementIndex === undefined ? {} : { elementIndex: coverageElementIndex }) },
+      status: coverageStatus,
+      recognizedDrawings,
+      projectedDrawings: drawings.size,
+      unclassifiedRoots,
+    });
     for (const { node, parentGroupPath, sourceObjectId } of nestedDrawings) {
       await checkpoint();
       const path = pathByNode.get(node)!;
@@ -589,5 +612,5 @@ export async function projectContent(document: ManagedPresentationDocument, base
   const chartLabels = chartLabelBindings?.filter(binding => binding.categoryIndex !== undefined).map(binding => ({ ...labelSource(binding), categoryIndex: binding.categoryIndex! }));
   const chartSeriesNamesReport = chartSeriesNames ? chartLabelBindings?.filter(binding => binding.seriesIndex !== undefined).map(binding => ({ ...labelSource(binding), seriesIndex: binding.seriesIndex! })) : undefined;
   const chartSeriesOrders = chartOrderBindings?.map(binding => ({ slideId: binding.slideId, elementId: binding.elementId, source: { part: binding.part }, status: binding.complete ? "bound" as const : "unmapped" as const, ...(!binding.complete ? { reason: binding.localDependencyReason ?? "Series source identity or dependency coverage is incomplete." } : {}), series: binding.complete ? [...binding.sources].sort((a, b) => a.order - b.order).map((source, seriesIndex) => ({ seriesIndex, sourceId: source.identity })) : [] }));
-  return freezeReport({ ...report, ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
+  return freezeReport({ ...report, ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", slideDrawingCoverage, ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
 }

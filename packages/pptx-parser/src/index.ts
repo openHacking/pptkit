@@ -88,7 +88,7 @@ export async function importPptx(bytes: Uint8Array, options: PptxImportOptions):
 export type { PptxTransitionInfo } from "./types/structure.js";
 export type { PptxDiagramInfo, PptxDiagramComponentInfo, PptxDiagramComponentRole } from "./types/smartart.js";
 export type { PptxDiagramCacheReference, PptxDiagramCacheInfo, PptxDiagramCacheCandidate, PptxDiagramImageRelationship, PptxDiagramResourceInfo, PptxDiagramResourceInventory } from "./types/smartart.js";
-export type { ImportedDiagramPreview } from "./types/import.js";
+export type { ImportedDiagramPreview, ImportSlideDrawingCoverage } from "./types/import.js";
 export type { PptxDiagramModelReference, PptxDiagramTextParagraph, PptxDiagramPointInfo, PptxDiagramConnectionInfo, PptxDiagramModelFinding, PptxDiagramDataModelInfo } from "./types/smartart.js";
 export type { PptxInspectionOptions, PptxDiagramInspectionLimits } from "./types/structure.js";
 export { DEFAULT_DIAGRAM_LIMITS } from "./presentation/diagram-limits.js";

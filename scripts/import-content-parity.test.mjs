@@ -749,6 +749,7 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
   }
   for (const strict of [false, true]) {
     const fixture = contentFixture(group(alternate).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"'), strict);
+    fixture.parts["deck/a.xml"] = fixture.p("sld", "<p:cSld><p:spTree/></p:cSld>");
     const raw = fixture.parts[slidePart].replace("<p:sld ", `<p:sld xmlns:mc="${mceNamespace}" xmlns:future="urn:future" `);
     fixture.parts[slidePart] = raw;
     const bytes = encodeStructure(fixture);
@@ -761,13 +762,18 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
         const rawIndex = Array.from(document.getElementsByTagName("*")).indexOf(selected) + 1;
         const session = await PPTKit.importPptx(Uint8Array.from(bytes), { projection: "content" });
         try {
-          return { rawIndex, findings: session.report.findings.filter(f => f.feature === "drawing.sp") };
+          return { rawIndex, findings: session.report.findings.filter(f => f.feature === "drawing.sp"), coverage: session.report.slideDrawingCoverage };
         } finally { session.dispose(); }
       }, { bytes: Array.from(bytes), raw, p: fixture.P, mc: mceNamespace });
       assert.deepEqual(actual.findings, node.report.findings.filter(f => f.feature === "drawing.sp"));
       assert.equal(actual.findings.length, 7);
       assert.ok(actual.findings.every(f => f.source.sourceObjectId === "5" && f.source.elementIndex === actual.rawIndex &&
         f.source.path.endsWith("/p:grpSp[1]/p:sp[1]") && f.elementId === undefined));
+      assert.deepEqual(actual.coverage, node.report.slideDrawingCoverage);
+      assert.deepEqual(actual.coverage.map(slide => [slide.status, slide.recognizedDrawings, slide.projectedDrawings, slide.unclassifiedRoots.length]), [
+        ["present", 2, 0, 0],
+        ["empty", 0, 0, 0],
+      ]);
     } finally { node.dispose(); }
   }
 });

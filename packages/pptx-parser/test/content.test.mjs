@@ -218,6 +218,37 @@ test("content reports each drawing inside an omitted group with its own identity
   } finally { session.dispose(); }
 });
 
+test("content distinguishes empty, omitted, unclassified and missing slide drawing trees", async () => {
+  const treePath = "/p:sld[1]/p:cSld[1]/p:spTree[1]";
+  const unknown = `<future:object xmlns:future="urn:future">${shape({ id: "9" })}</future:object>`;
+  const omitted = group(shape({ id: "4" }) + unknown).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"');
+  for (const [content, status, recognizedDrawings, projectedDrawings, unknownPaths] of [
+    ["", "empty", 0, 0, []],
+    [omitted, "present", 2, 0, [`${treePath}/p:grpSp[1]/future:object[1]`]],
+    [unknown, "unclassified", 0, 0, [`${treePath}/future:object[1]`]],
+    [group(unknown + shape()), "present", 2, 2, [`${treePath}/p:grpSp[1]/future:object[1]`]],
+  ]) {
+    const session = await open(bytes(content));
+    try {
+      assert.deepEqual(session.report.slideDrawingCoverage, [
+        { slideId: "source-slide-300", source: { part: "/deck/z.xml", path: treePath }, status, recognizedDrawings, projectedDrawings,
+          unclassifiedRoots: unknownPaths.map(path => ({ part: "/deck/z.xml", path })) },
+        { slideId: "source-slide-256", source: { part: "/deck/a.xml", path: "/p:sld[1]/p:cSld[1]" }, status: "missing-tree",
+          recognizedDrawings: 0, projectedDrawings: 0, unclassifiedRoots: [] },
+      ]);
+      assert.ok(Object.isFrozen(session.report.slideDrawingCoverage[0].unclassifiedRoots));
+    } finally { session.dispose(); }
+  }
+  const structure = await open(bytes(omitted), { projection: "structure" });
+  try { assert.equal(Object.hasOwn(structure.report, "slideDrawingCoverage"), false); }
+  finally { structure.dispose(); }
+  const emptyDeck = contentFixture();
+  emptyDeck.parts["deck/main.data"] = emptyDeck.parts["deck/main.data"].replace(/<p:sldIdLst>.*?<\/p:sldIdLst>/, "");
+  const session = await open(encodeStructure(emptyDeck));
+  try { assert.deepEqual(session.report.slideDrawingCoverage, []); }
+  finally { session.dispose(); }
+});
+
 test("projection getters are captured once and unsupported links remain located without fetching", async () => {
   let reads = 0;
   const f = contentFixture(shape({ nv: 'title="future"', props: 'non-schema character content', text: body('<a:p><a:r><a:rPr><a:hlinkClick r:id="missing"/></a:rPr><a:t>Link text</a:t></a:r></a:p>') }));
