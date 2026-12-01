@@ -3297,3 +3297,9 @@ Tests cover a mapped drawing with an unknown effect, a source-only video declara
 Rebuild diagnostics now resolve observed relationship IDs against the owning part's effective OPC relationships. Unsupported charts expose the slide-to-chart edge and existing chart observations expose the workbook edge. Media declarations expose direct links and recognized Office 2010 embedded references. Node covers internal targets, external targets and a same-ID declaration on the wrong slide. Both Chromium dialect cases compare blocked reports with Node and observe zero requests for the external media target.
 
 Review checked that reused IDs do not cross parts, resolved targets remain distinct from unresolved references, paired media declarations are both examined, and reporting external URIs does not retrieve them. Candidate losses and complete raw-source closure attribution remain under IMP-09.6.1.
+
+## Raw relationship dependencies in rebuild preparation — IMP-09.6.1
+
+Blocked rebuild reports now use the original OPC relationship reader for dependency closure. Observed owner and ID pairs seed the traversal. Node tests cover inactive chart alternatives, a shared workbook, a cycle, and a separate incoming owner. Chromium compares both presentation dialects with Node when an active external media relationship has an inactive internal alternative, with zero network requests.
+
+Review checked that sibling relationships do not expand the closure, inactive declarations remain discoverable, shared and cyclic parts are counted once, missing or unclassified relationship declarations can make coverage incomplete, and a byte-budget failure leaves a no-op plan usable. The result attributes raw references already observed in the import report. Candidate output and complete source-object accounting remain under IMP-09.6.1.

@@ -19,7 +19,6 @@ import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/me
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
-import { relationships } from "../packages/pptx-parser/test/opc-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
 import { createFixture } from "../tests/fixtures/presentations.mjs";
 
@@ -753,10 +752,11 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
   for (const strict of [false, true]) {
     const media = '<p:pic><p:nvPicPr><p:cNvPr id="6" name="Media"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="media"/></p:nvPr></p:nvPicPr></p:pic>';
     const fixture = contentFixture(group(alternate).replace('<a:chExt cx="1270000"', '<a:chExt cx="0"') + media, strict);
-    fixture.parts["deck/_rels/z.xml.rels"] = relationships([
-      fixture.rel("layout", "slideLayout", "layout.xml"),
-      { ...fixture.rel("media", "video", "https://example.invalid/source.mp4"), TargetMode: "External" },
-    ]);
+    fixture.parts["deck/_rels/z.xml.rels"] = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:mc="${mceNamespace}" xmlns:v="urn:future">
+      <Relationship Id="layout" Type="${fixture.R}/slideLayout" Target="layout.xml"/>
+      <mc:AlternateContent><mc:Choice Requires="v"><Relationship Id="media" Type="${fixture.R}/video" Target="theme.xml"/></mc:Choice>
+      <mc:Fallback><Relationship Id="media" Type="${fixture.R}/video" Target="https://example.invalid/source.mp4" TargetMode="External"/></mc:Fallback></mc:AlternateContent>
+    </Relationships>`;
     fixture.parts["deck/a.xml"] = fixture.p("sld", "<p:cSld><p:spTree/></p:cSld>");
     const raw = fixture.parts[slidePart].replace("<p:sld ", `<p:sld xmlns:mc="${mceNamespace}" xmlns:future="urn:future" `);
     fixture.parts[slidePart] = raw;
@@ -790,6 +790,12 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
       const reference = actual.rebuild.report.diagnostics.find(item => item.source?.relationshipId === "media");
       assert.equal(reference.sourceRelationship.relationship.target, "https://example.invalid/source.mp4");
       assert.equal(reference.sourceRelationship.relationship.targetMode, "External");
+      const closure = actual.rebuild.report.rebuildSourceClosure;
+      assert.deepEqual(closure.roots, ["/deck/theme.xml"]);
+      assert.deepEqual(closure.relationships.map(edge => [edge.targetPart, edge.targetMode, edge.matchesEffectiveRelationship]), [
+        ["/deck/theme.xml", "Internal", false],
+        [undefined, "External", true],
+      ]);
     } finally { node.dispose(); }
   }
   assert.deepEqual(requests, []);

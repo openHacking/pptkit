@@ -227,6 +227,48 @@ test("rebuild links an omitted chart and its workbook to their respective source
     assert.equal(book.source.sourceObjectId, "2");
     assert.equal(book.sourceRelationship.relationship.relationshipPart, "/deck/_rels/chart.xml.rels");
     assert.equal(book.sourceRelationship.relationship.targetPart, "/deck/book.xlsx");
+    assert.deepEqual(prepared.report.rebuildSourceClosure.roots, ["/deck/book.xlsx", "/deck/chart.xml"]);
+  } finally { session.dispose(); }
+});
+
+test("rebuild follows exact source relationships across alternate branches, shared targets and cycles", async () => {
+  const f = chartFixture({ xml: chartXml({ family: "scatter", external: true }), book: workbook() });
+  f.parts["deck/alternate-chart.xml"] = f.parts["deck/chart.xml"];
+  f.types["deck/alternate-chart.xml"] = f.types["deck/chart.xml"];
+  const rel = (id, type, target) => `<Relationship Id="${id}" Type="${f.R}/${type}" Target="${target}"/>`;
+  f.parts["deck/_rels/z.xml.rels"] = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:future">
+    ${rel("layout", "slideLayout", "layout.xml")}
+    <mc:AlternateContent><mc:Choice Requires="v">${rel("chart", "chart", "alternate-chart.xml")}</mc:Choice><mc:Fallback>${rel("chart", "chart", "chart.xml")}</mc:Fallback></mc:AlternateContent>
+  </Relationships>`;
+  f.parts["deck/_rels/alternate-chart.xml.rels"] = relationships([f.rel("book", "package", "book.xlsx")]);
+  f.parts["deck/_rels/book.xlsx.rels"] = relationships([f.rel("back", "chart", "chart.xml")]);
+  f.parts["deck/_rels/a.xml.rels"] = relationships([f.rel("layout", "slideLayout", "layout.xml"), f.rel("book", "package", "book.xlsx")]);
+  const session = await open(encodeChart(f));
+  try {
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    const closure = prepared.report.rebuildSourceClosure;
+    assert.deepEqual(closure.roots, ["/deck/alternate-chart.xml", "/deck/book.xlsx", "/deck/chart.xml"]);
+    assert.deepEqual(closure.relationships.filter(edge => edge.source === "/deck/z.xml").map(edge => [edge.id, edge.targetPart, edge.matchesEffectiveRelationship]), [
+      ["chart", "/deck/alternate-chart.xml", false],
+      ["chart", "/deck/chart.xml", true],
+    ]);
+    assert.equal(closure.parts.filter(part => part.name === "/deck/book.xlsx").length, 1);
+    assert.ok(closure.relationships.some(edge => edge.source === "/deck/book.xlsx" && edge.targetPart === "/deck/chart.xml"));
+    assert.ok(closure.incomingRelationships.some(edge => edge.source === "/deck/a.xml" && edge.targetPart === "/deck/book.xlsx"));
+    assert.equal(closure.parts.some(part => part.name === "/deck/layout.xml"), false);
+    assert.ok(closure.parts.some(part => part.name === "/deck/_rels/z.xml.rels"));
+    assert.deepEqual(closure.coverage, { outgoingComplete: true, incomingComplete: true });
+    assert.deepEqual(prepared.report.losses, []);
+  } finally { session.dispose(); }
+});
+
+test("rebuild raw relationship inspection respects the save byte budget", async () => {
+  const input = chartBytes({ xml: chartXml({ family: "scatter" }) });
+  const session = await open(input, { sessionLimits: { maxSaveValidationBytes: input.length - 1, maxLivePlans: 1 } });
+  try {
+    const noOp = await session.prepareSave({ mode: "no-op" });
+    await assert.rejects(session.prepareSave({ mode: "rebuild" }), { code: "save-limit-exceeded" });
+    assert.deepEqual(Buffer.from((await session.save(noOp.plan)).bytes), Buffer.from(input));
   } finally { session.dispose(); }
 });
 

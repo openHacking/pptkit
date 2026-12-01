@@ -131,6 +131,8 @@ test("rebuild resolves media relationship IDs only in their source part", async 
       assert.equal(relationship.targetPart, undefined);
       assert.ok(prepared.report.diagnostics.some(item => item.source?.path.endsWith("/p14:media[1]/@r:embed") &&
         item.source.relationshipId === "embedded" && item.sourceRelationship.status === "missing"));
+      assert.equal(prepared.report.rebuildSourceClosure.coverage.outgoingComplete, false);
+      assert.deepEqual(prepared.report.rebuildSourceClosure.roots, []);
       assert.deepEqual(prepared.report.losses, []);
     } finally { session.dispose(); }
   }

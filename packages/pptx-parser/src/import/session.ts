@@ -12,6 +12,7 @@ import { PackageInspectionError } from "../types/archive.js";
 import type { ChartValueBinding } from "./chart-value-bindings.js";
 import type { TextRunBinding } from "./text-run-bindings.js";
 import type { PptxInspectionOptions } from "../types/structure.js";
+import type { OpcInspectionOptions } from "../types/opc.js";
 import { analyzeChartOrders, captureChartSeriesOrderRequests } from "./analyze-chart-order.js";
 import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
 import { rebuildDiagnostics } from "./rebuild-diagnostics.js";
@@ -31,7 +32,7 @@ export function assertSaveLossConsent(losses: readonly Pick<SaveLoss, "id">[], a
   }
 }
 
-export function createSession(document: ManagedPresentationDocument, report: ImportReport, source: Uint8Array | undefined, limits: Readonly<Required<PptxSessionLimits>>, editState?: EditState): ImportedPresentation {
+export function createSession(document: ManagedPresentationDocument, report: ImportReport, source: Uint8Array | undefined, limits: Readonly<Required<PptxSessionLimits>>, inspectionOptions: OpcInspectionOptions, editState?: EditState): ImportedPresentation {
   const currentSnapshot = () => snapshot(document, limits.maxSnapshotValues);
   const sameState = (a: unknown, b: unknown) => equalState(a, b, limits.maxSnapshotValues);
   let baseline: NormalizedPresentation | undefined = currentSnapshot(), disposed = false, retainedBytes = 0;
@@ -123,13 +124,25 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
       catch (e) { if (e instanceof PptxImportError && e.code === "save-invalid-document") return invalidDocument(mode, e); throw e; }
       abort(signal);
       if (mode === "rebuild") {
+        const operation = new AbortController();
+        operations.add(operation);
+        const unsubscribe = subscribeAbort(signal, operation);
         let steps = 0;
-        const diagnostics = await rebuildDiagnostics(report, limits, async () => {
-          abort(signal);
-          if (++steps % 64 === 0) await yieldToCaller(signal);
-        });
-        abort(signal);
-        return blocked(mode, "save-mode-unsupported", "Rebuild requires a verified candidate and a complete loss inventory.", diagnostics);
+        try {
+          const evidence = await rebuildDiagnostics(report, limits, async () => {
+            abort(operation.signal);
+            if (++steps % 64 === 0) await yieldToCaller(operation.signal);
+          }, source!, { ...inspectionOptions, signal: operation.signal });
+          abort(operation.signal);
+          const diagnostic: ImportDiagnostic = { code: "save-mode-unsupported", severity: "error", message: "Rebuild requires a verified candidate and a complete loss inventory." };
+          return freezeReport({ status: "blocked", report: { ...evidence, mode, assurance: "none", losses: [], diagnostics: [diagnostic, ...evidence.diagnostics] } });
+        } catch (error) {
+          live();
+          throw error;
+        } finally {
+          operations.delete(operation);
+          unsubscribe();
+        }
       }
       if (mode === "edit" && !editState) return blocked(mode, "save-mode-unsupported", "Edit requires an explicit content preservation profile.");
       if (mode === "no-op" && !sameState(candidate, baseline)) return blocked(mode, "save-document-changed", "No-op save requires the normalized document to equal its imported baseline.");

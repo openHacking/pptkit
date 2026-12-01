@@ -78,3 +78,13 @@ export interface OpcClosureInspection {
   readonly effectiveRelationshipCount: number;
   readonly workUnits: number;
 }
+
+export interface OpcClosureRelationshipSeed {
+  readonly part: string;
+  readonly relationshipId: string;
+}
+
+/** Original declarations and dependency footprint selected by exact owner/ID references. */
+export interface OpcRelationshipClosureInspection extends OpcClosureInspection {
+  readonly seeds: readonly OpcClosureRelationshipSeed[];
+}

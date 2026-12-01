@@ -4,6 +4,7 @@ import type { PptxInspectionOptions } from "./structure.js";
 import type { PptxPlaceholderInheritance, PptxTextStyleInheritance, PptxTableStyleInheritance } from "./inheritance.js";
 import type { PptxSourceLocation } from "./source.js";
 import type { OpcRelationshipInfo } from "./opc.js";
+import type { OpcRelationshipClosureInspection } from "./closure.js";
 export type { PptxSourceLocation } from "./source.js";
 
 export type ImportOperation = "create" | "import" | "edit" | "preview" | "export" | "no-op-save" | "edit-save";
@@ -296,6 +297,8 @@ export interface PptxSaveReport {
   /** Blocked reports have no output assurance. */
   readonly assurance: "none" | "original-bytes" | "scoped-preservation" | "semantic-rebuild";
   readonly changes?: readonly PptxSaveChange[];
+  /** Raw relationship evidence during rebuild preparation for explicitly observed references. */
+  readonly rebuildSourceClosure?: OpcRelationshipClosureInspection;
 }
 declare const planIdentity: unique symbol;
 export interface PptxSavePlan {

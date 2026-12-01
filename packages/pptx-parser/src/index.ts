@@ -37,7 +37,7 @@ export { comparePackages as compareOpcPackages } from "./comparison/compare-pack
 
 export { DEFAULT_CLOSURE_LIMITS } from "./preservation/inspect-closure.js";
 export { inspectClosure as inspectOpcClosure } from "./preservation/inspect-closure.js";
-export type { OpcClosureLimits, OpcClosureOptions, OpcSourceRelationship, OpcClosureFinding, OpcClosurePart, OpcClosureInspection } from "./types/closure.js";
+export type { OpcClosureLimits, OpcClosureOptions, OpcSourceRelationship, OpcClosureFinding, OpcClosurePart, OpcClosureInspection, OpcClosureRelationshipSeed, OpcRelationshipClosureInspection } from "./types/closure.js";
 
 export type { PresentationDialect, PresentationFileKind, PresentationPackageInspection } from "./types/presentation.js";
 import { readPresentationPackage } from "./presentation/inspect.js";
