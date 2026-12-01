@@ -819,13 +819,27 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
       let mismatched;
       try { await session.save(b.plan, { acceptLossIds }); } catch (error) { mismatched = error.code; }
       const saved = await session.save(a.plan, { acceptLossIds });
-      return { mismatched, bytes: Array.from(saved.bytes), losses: saved.report.losses.map(loss => [loss.feature, loss.source.part]) };
+      const [slide] = session.document.slides;
+      const [shape] = slide.elements;
+      slide.replaceElement(shape.id, { ...shape, box: { ...shape.box, x: 17, y: 24 } });
+      session.document.setMetadata({ ...session.document.metadata, title: "Browser edit" });
+      const edit = await session.prepareSave({ mode: "rebuild" });
+      if (edit.status !== "ready") throw Error(JSON.stringify(edit.report));
+      const edited = await session.save(edit.plan, { acceptLossIds: edit.plan.report.losses.map(loss => loss.id) });
+      const reopened = await PPTKit.importPptx(edited.bytes, { projection: "content" });
+      try {
+        return {
+          mismatched, bytes: Array.from(saved.bytes), losses: saved.report.losses.map(loss => [loss.feature, loss.source.part]),
+          edit: { title: reopened.document.metadata.title, box: reopened.document.slides[0].elements[0].box },
+        };
+      } finally { reopened.dispose(); }
     } finally { session.dispose(); }
   }, Array.from(source));
   assert.deepEqual(actual, {
     mismatched: "save-loss-consent-mismatch",
     bytes: Array.from(candidate),
     losses: [["rebuild.isolated-part", "/orphan/vendor.xml"], ["rebuild.package-serialization", "/"]],
+    edit: { title: "Browser edit", box: { x: 17, y: 24, width: 120, height: 80 } },
   });
   assert.deepEqual(requests, []);
 });

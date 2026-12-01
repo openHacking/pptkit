@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { importPptx, compareOpcPackages } from "../dist/index.js";
 import { writePptxFile } from "../dist/node.js";
+import { normalizePresentation } from "@pptkit/core";
+import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { rebuildFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
@@ -32,7 +34,7 @@ test("rebuild issues a verified candidate and requires exact consent for the iso
     await assert.rejects(session.save(second.plan, { acceptLossIds: ids }), { code: "save-loss-consent-mismatch" });
     session.document.addSlide({ id: "new" });
     await assert.rejects(session.save(prepared.plan, { acceptLossIds: ids }), { code: "save-snapshot-stale" });
-    assert.equal((await session.prepareSave({ mode: "rebuild" })).report.diagnostics.at(-1).code, "rebuild-document-changed");
+    assert.equal((await session.prepareSave({ mode: "rebuild" })).report.diagnostics.at(-1).code, "rebuild-candidate-unverified");
     session.document.removeSlide("new");
     const output = await session.save(prepared.plan, { acceptLossIds: ids.reverse() });
     assert.deepEqual(output.bytes, candidate);
@@ -41,6 +43,32 @@ test("rebuild issues a verified candidate and requires exact consent for the iso
     assert.deepEqual((await session.save(prepared.plan, { acceptLossIds: ids })).bytes, candidate);
     const noOp = await session.prepareSave({ mode: "no-op" });
     assert.deepEqual(Buffer.from((await session.save(noOp.plan)).bytes), Buffer.from(source));
+  } finally { session.dispose(); }
+});
+
+test("edited rebuild verifies the source baseline and reopens with every requested field and identity", async () => {
+  const { source } = await rebuildFixture();
+  const session = await open(source);
+  try {
+    const [slide] = session.document.slides;
+    const [shape] = slide.elements;
+    slide.replaceElement(shape.id, { ...shape, box: { x: 17, y: 24, width: 123, height: 81 } });
+    session.document.setMetadata({ ...session.document.metadata, title: "Edited presentation α" });
+    const expected = normalizePresentation(session.document);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report));
+    assert.deepEqual(prepared.plan.report.losses.map(item => item.feature), ["rebuild.isolated-part", "rebuild.package-serialization"]);
+    const ids = prepared.plan.report.losses.map(item => item.id);
+    const saved = await session.save(prepared.plan, { acceptLossIds: ids });
+    const parts = readGeneratedZip(saved.bytes);
+    const slideXml = parts.get("ppt/slides/slide1.xml").toString();
+    assert.match(slideXml, /<a:off x="215900" y="304800"\/><a:ext cx="1562100" cy="1028700"\/>/);
+    assert.equal(parts.has("orphan/vendor.xml"), false);
+    const reopened = await open(saved.bytes);
+    try {
+      assert.deepEqual(normalizePresentation(reopened.document), expected);
+    } finally { reopened.dispose(); }
+    assert.equal((await session.prepareSave({ mode: "no-op" })).status, "blocked");
   } finally { session.dispose(); }
 });
 
@@ -82,7 +110,13 @@ test("rebuild blocks changed retained XML and releases capacity after candidate 
     assert.equal(prepared.status, "blocked");
     assert.equal(prepared.report.diagnostics.at(-1).source.part, "/" + slide);
     assert.deepEqual(prepared.report.losses, []);
-    assert.equal((await session.prepareSave({ mode: "no-op" })).status, "ready");
+    const noOp = await session.prepareSave({ mode: "no-op" });
+    assert.equal(noOp.status, "ready");
+    noOp.plan.dispose();
+    session.document.setMetadata({ ...session.document.metadata, title: "Edited despite extra XML" });
+    const edited = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edited.status, "blocked");
+    assert.equal(edited.report.diagnostics.at(-1).source.part, "/" + slide);
   } finally { session.dispose(); }
   const limited = await open(source, { maxSaveValidationBytes: 1, maxLivePlans: 1 });
   try {

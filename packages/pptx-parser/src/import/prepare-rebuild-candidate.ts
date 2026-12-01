@@ -1,70 +1,123 @@
-import type { PresentationDocument } from "@pptkit/core";
+import type { NormalizedPresentation, PresentationDocument } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { comparePackages } from "../comparison/compare-packages.js";
 import { inspectClosure } from "../preservation/inspect-closure.js";
+import { snapshotOptions } from "../opc/read-package.js";
+import { asciiKey } from "../opc/names.js";
+import { structureContext } from "../presentation/structure-context.js";
 import { PackageInspectionError } from "../types/archive.js";
 import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
 import type { OpcInspectionOptions } from "../types/opc.js";
+import { readImportStructure } from "./read-import-structure.js";
+import { projectContent } from "./project-content.js";
+import { projectStructure } from "./project-structure.js";
+import { equalState, snapshot } from "./state.js";
 
 type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[] } | { diagnostic: ImportDiagnostic };
 
-/** Admit output only after comparing it with the untouched imported source. */
+/** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
   document: PresentationDocument,
   source: Uint8Array,
   report: ImportReport,
   options: OpcInspectionOptions,
   limits: Required<PptxSessionLimits>,
+  edit?: { baseline: NormalizedPresentation; requested: NormalizedPresentation },
 ): Promise<PreparedRebuild> {
   const blocked = (message: string, sourceLocation?: ImportDiagnostic["source"]): PreparedRebuild => ({
     diagnostic: { code: "rebuild-candidate-unverified", severity: "error", message, ...(sourceLocation ? { source: sourceLocation } : {}) },
   });
-  let generated: Awaited<ReturnType<typeof generatePptx>>;
+  const generate = async (projection: PresentationDocument): Promise<Uint8Array | undefined> => {
+    let result: Awaited<ReturnType<typeof generatePptx>>;
+    try {
+      result = await generatePptx(projection, {
+        ...(options.signal ? { signal: options.signal } : {}),
+        maxAssetBytes: limits.maxPreparedOutputBytes,
+        resolveAsset: ({ source }) => {
+          if (source.type !== "bytes" || source.value.length > Math.ceil(limits.maxPreparedOutputBytes / 3) * 4) return undefined;
+          const bytes = Uint8Array.from(atob(source.value), character => character.charCodeAt(0));
+          return { bytes };
+        },
+      });
+    } catch {
+      if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild generation was aborted.");
+      return undefined;
+    }
+    if (result.bytes.length > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Rebuilt output exceeds maxPreparedOutputBytes.");
+    return result.warnings.length ? undefined : result.bytes;
+  };
+  const bytes = await generate(document);
+  if (!bytes) return blocked("Exporter could not serialize the projection without warnings.");
+  let validationBytes = 0, validationWork = 0;
+  const remainingBytes = () => {
+    const remaining = limits.maxSaveValidationBytes - validationBytes;
+    if (remaining <= 0) throw new PptxImportError("save-limit-exceeded", "Rebuild verification exceeds maxSaveValidationBytes.");
+    return remaining;
+  };
+  const remainingWork = () => {
+    const remaining = limits.maxSaveValidationWork - validationWork;
+    if (remaining <= 0) throw new PptxImportError("save-limit-exceeded", "Rebuild verification exceeds maxSaveValidationWork.");
+    return remaining;
+  };
+  const captured = snapshotOptions(options);
+  const project = async (input: Uint8Array) => {
+    const projectOptions = { ...options, zipLimits: { ...captured.zipLimits, maxExpandedBytes: Math.min(captured.zipLimits.maxExpandedBytes, remainingBytes()) } };
+    const context = await structureContext(input, projectOptions, true);
+    const inspection = await readImportStructure(context);
+    validationBytes += inspection.package.archive.expandedBytes;
+    let steps = 0;
+    const checkpoint = async () => {
+      if (++validationWork > limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Rebuild projection exceeds maxSaveValidationWork.");
+      if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild projection was aborted.");
+      if (++steps % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    };
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint);
+    await projectContent(projection.document, projection.report, context, limits, checkpoint, projectOptions);
+    return { document: projection.document, parts: inspection.package.parts };
+  };
   try {
-    generated = await generatePptx(document, {
-      ...(options.signal ? { signal: options.signal } : {}),
-      maxAssetBytes: limits.maxPreparedOutputBytes,
-      resolveAsset: ({ source }) => {
-        if (source.type !== "bytes" || source.value.length > Math.ceil(limits.maxPreparedOutputBytes / 3) * 4) return undefined;
-        const bytes = Uint8Array.from(atob(source.value), character => character.charCodeAt(0));
-        return { bytes };
-      },
-    });
-  } catch (cause) {
-    if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild generation was aborted.");
-    return blocked("Exporter could not serialize the source projection.");
-  }
-  if (generated.warnings.length) return blocked("Exporter reported changes whose effect on retained source content has not been verified.");
-  const bytes = generated.bytes;
-  if (bytes.length > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Rebuilt output exceeds maxPreparedOutputBytes.");
-  try {
-    const comparison = await comparePackages(source, bytes, {
+    let sourceCandidate = bytes;
+    if (edit) {
+      const original = await project(source);
+      if (!equalState(edit.baseline, snapshot(original.document, limits.maxSnapshotValues), limits.maxSnapshotValues)) return blocked("The source baseline requires projection options outside edited rebuild verification.");
+      const originalBytes = await generate(original.document);
+      if (!originalBytes) return blocked("Exporter could not reproduce the source baseline without warnings.");
+      sourceCandidate = originalBytes;
+    }
+    const comparison = await comparePackages(source, sourceCandidate, {
       ...options,
       profile: "opc-xml-v1",
       comparisonLimits: {
         maxDifferences: limits.maxSaveChanges,
-        maxTotalExpandedBytes: limits.maxSaveValidationBytes,
-        maxWorkUnits: limits.maxSaveValidationWork,
+        maxTotalExpandedBytes: remainingBytes(),
+        maxWorkUnits: remainingWork(),
       },
     });
     if (comparison.truncated) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exceeds maxSaveChanges.");
     const changed = comparison.differences.find(difference => difference.code !== "part-removed");
     if (changed) return blocked("A retained package part or relationship differs from the source projection.", { part: changed.part });
     const removed = comparison.differences.map(difference => difference.part);
-    let validationWork = comparison.workUnits;
+    validationBytes += comparison.before.expandedBytes + comparison.after.expandedBytes;
+    validationWork += comparison.workUnits;
     if (removed.length) {
       const selected = new Set(removed);
       if (report.inspection.package.parts.some(part => selected.has(part.name) && part.relationshipPart)) {
         return blocked("Rebuild would remove a source relationship set.");
       }
-      const remainingWork = limits.maxSaveValidationWork - validationWork;
-      if (remainingWork <= 0) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exhausted maxSaveValidationWork.");
       const closure = await inspectClosure(source, { ...options, roots: removed, closureLimits: {
-        maxWorkUnits: remainingWork, maxClosureExpandedBytes: limits.maxSaveValidationBytes, maxFindings: limits.maxSaveChanges,
+        maxWorkUnits: remainingWork(), maxClosureExpandedBytes: remainingBytes(), maxFindings: limits.maxSaveChanges,
       } });
       validationWork += closure.workUnits;
+      validationBytes += closure.expandedBytes;
       if (!closure.coverage.outgoingComplete || !closure.coverage.incomingComplete || closure.relationships.length || closure.incomingRelationships.length) {
         return blocked("An omitted source part has relationships or incomplete original relationship coverage.");
+      }
+    }
+    if (edit) {
+      const reopened = await project(bytes), removedKeys = new Set(removed.map(asciiKey));
+      if (reopened.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
+      if (!equalState(edit.requested, snapshot(reopened.document, limits.maxSnapshotValues), limits.maxSnapshotValues)) {
+        return blocked("The reopened candidate does not reproduce the requested Core state.");
       }
     }
     const losses: Omit<SaveLoss, "id">[] = removed.map(part => ({
@@ -86,6 +139,11 @@ export async function prepareRebuildCandidate(
     const nonce = losses.length ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, "0")).join("") : "";
     return { bytes, losses: losses.map((loss, index) => ({ ...loss, id: `rebuild-${nonce}-${index + 1}` })) };
   } catch (cause) {
+    if (cause instanceof PptxImportError) {
+      if (cause.code === "import-limit-exceeded") throw new PptxImportError("save-limit-exceeded", cause.message, cause.source, { cause });
+      if (cause.code.startsWith("import-")) return blocked("A verification import could not reproduce the projection.", cause.source);
+      throw cause;
+    }
     if (!(cause instanceof PackageInspectionError)) throw cause;
     const code = cause.code === "operation-aborted" ? "operation-aborted" : cause.code.endsWith("limit-exceeded") ? "save-limit-exceeded" : "save-candidate-invalid";
     throw new PptxImportError(code, cause.message, cause.entry ? { part: cause.entry } : undefined, { cause });

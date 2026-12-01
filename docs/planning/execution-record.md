@@ -3309,3 +3309,9 @@ Review checked that sibling relationships do not expand the closure, inactive de
 The [initial rebuild profile](../api/import-session.md#save-workflow) generates a candidate through the public Exporter and compares it independently against the source. Node and standalone Chromium verify a shape deck plus an isolated XML part. The plan enumerates the exact omitted part and the serialization difference. Node also verifies a byte-identical result without losses and publishes a loss-bearing plan through the file adapter.
 
 Review checked that altered retained markup blocks preparation, incomplete coverage blocks omission, consent from another plan cannot be reused, stale state blocks access to prepared bytes, and validation failure releases the slot. Edited projections and sources that require other differences still block. Full object-by-object attribution remains under IMP-09.6.
+
+## Reopening edited rebuild candidates — IMP-09.6
+
+Edited [rebuild preparation](../api/import-session.md#save-workflow) independently imports and reproduces the original source baseline, then reopens the newly generated output and compares its full normalized Core state with the requested edit. Node verifies changed shape coordinates against exact DrawingML EMUs and checks that the edited metadata and drawing IDs survive reopening. Three chart rebuild rounds also verify reordered and deleted series, changed categories, the chart cache and the embedded workbook. Standalone Chromium verifies edited metadata and geometry while retaining the plan's isolated-part and serialization consent.
+
+Review checked that edits cannot bypass source comparison, reassigned Core IDs block delivery, isolated source names cannot be reused in the edited output, and reconstruction, comparison and reopening share verification budgets. Broader source projection options and complete object-by-object loss reporting remain under IMP-09.6.

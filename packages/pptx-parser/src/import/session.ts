@@ -162,16 +162,14 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           const drawings = report.slideDrawingCoverage;
           if (report.projection !== "content" || !drawings || drawings.some(slide => slide.status === "missing-tree" ||
             slide.recognizedDrawings !== slide.projectedDrawings || slide.unclassifiedRoots.length)) return declined();
-          if (!sameState(candidate, baseline)) return declined({
-            code: "rebuild-document-changed", severity: "error", message: "This rebuild profile requires the original Core projection before candidate verification.",
-          });
+          const edit = sameState(candidate, baseline) ? undefined : { baseline: baseline!, requested: candidate };
           if (candidate.assets.some(asset => asset.source.type !== "bytes")) return declined({
             code: "rebuild-asset-unavailable", severity: "error", message: "Rebuild generation requires embedded asset bytes.",
           });
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild preparation.");
           abort(operation.signal);
           slot = reserve(limits.maxPreparedOutputBytes);
-          const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits);
+          const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits, edit);
           abort(operation.signal);
           if ("diagnostic" in prepared) return declined(prepared.diagnostic);
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild output preparation.");

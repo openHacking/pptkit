@@ -231,9 +231,9 @@ test("Xstring chart names and categories encode XML-forbidden controls and retai
 });
 
 test("edited chart series deletion/reorder and category updates rebuild clean data over three rounds", async () => {
-  let generated = await generatePptx(createChartImportFixture(createPresentation));
+  let bytes = (await generatePptx(createChartImportFixture(createPresentation))).bytes;
   for (let round = 0; round < 3; round++) {
-    const s = await importPptx(generated.bytes, { projection: "content" }), slide = s.document.slides[0];
+    const s = await importPptx(bytes, { projection: "content" }), slide = s.document.slides[0];
     const plan = await s.prepareSave({ mode: "no-op" });
     const old = slide.elements[0], next = structuredClone(old);
     next.categories = round % 2 ? ["B", "A"] : ["A", "B"];
@@ -242,14 +242,17 @@ test("edited chart series deletion/reorder and category updates rebuild clean da
     slide.removeElement(old.id); slide.insertElement(0, next);
     await assert.rejects(s.save(plan.plan), e => e.code === "save-snapshot-stale");
     assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
-    assert.equal((await s.prepareSave({ mode: "rebuild" })).status, "blocked");
-    generated = await generatePptx(s.document); assert.deepEqual(generated.warnings, []);
-    const parts = readGeneratedZip(generated.bytes); verifyData(parts, slide.elements);
+    const rebuilt = await s.prepareSave({ mode: "rebuild" });
+    assert.equal(rebuilt.status, "ready", JSON.stringify(rebuilt.report));
+    assert.deepEqual(rebuilt.plan.report.losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+    const saved = await s.save(rebuilt.plan, { acceptLossIds: rebuilt.plan.report.losses.map(loss => loss.id) });
+    bytes = saved.bytes;
+    const parts = readGeneratedZip(bytes); verifyData(parts, slide.elements);
     for (const [name, bytes] of parts) {
       if (name.endsWith(".xml")) assert.doesNotMatch(bytes.toString(), /DELETE-ME/);
       if (name.endsWith(".xlsx")) for (const value of readGeneratedZip(bytes).values()) assert.doesNotMatch(value.toString(), /DELETE-ME/);
     }
-    const again = await importPptx(generated.bytes, { projection: "content" });
+    const again = await importPptx(bytes, { projection: "content" });
     assert.deepEqual(again.document.slides[0].elements[0].series.map(s => [s.name, s.values]), next.series.map(s => [s.name, s.values]));
     again.dispose(); s.dispose();
   }
