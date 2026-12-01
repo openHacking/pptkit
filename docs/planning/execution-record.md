@@ -3251,3 +3251,7 @@ The opt-in [section name attribute profile](../api/section-name-save.md) pairs w
 ## Presentation dialect admission — IMP-02.3.1
 
 The [dialect matrix](../api/presentation-dialects.md) documents entry, structure, content, no-op and fresh output. Mixed implicit structural relationships now report their raw relationship part instead of appearing as missing inheritance. Effective root children in the opposite PresentationML namespace also produce a located error. Both directions cover a matching-plus-wrong relationship, genuine absence, inactive MCE choices, extension URIs, typed explicit references and wrong target roots. A public fixture per dialect verifies the supported content and section names after fresh Transitional export, and Chromium global agrees with Node on exact no-op and mixed-relationship refusal.
+
+## Presentation file-kind policy — IMP-02.3.3
+
+The [six-kind policy](../api/presentation-file-kinds.md) now applies at import admission after effective-root validation. A recognized inspection-only kind yields a located refusal before slide semantics checks, while a wrong root yields an invalid-package error. Node tests cover the six entry types in both dialects, mislabeled paths, and ordinary Transitional fresh output. A Chromium regression verifies the slideshow refusal and exact ordinary-presentation byte copies. OPC content-type conflict coverage confirms that an ambiguous declaration fails before kind selection.

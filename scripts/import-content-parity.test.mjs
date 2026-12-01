@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chromium } from "@playwright/test";
 import { createPresentation, normalizePresentation } from "../packages/core/dist/index.js";
 import { importPptx, inspectOpcPackage, inspectPresentationPackage, inspectPptx } from "../packages/pptx-parser/dist/index.js";
+import { importPptxFile, writePptxFile } from "../packages/pptx-parser/dist/node.js";
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderPresentationToSvg } from "../packages/svg-renderer/dist/index.js";
 import { createContentImportFixture, createImageImportFixture, createReferenceImportFixture, createNotesImportFixture, createTableImportFixture } from "../tests/fixtures/content-import.mjs";
 import { resolveLayout } from "../packages/layout/dist/index.js";
 import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
+import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture } from "../packages/pptx-parser/test/content-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -619,4 +623,55 @@ test("browser and Node report the same opposite-dialect relationship refusal", a
     assert.deepEqual(expected[index * 2].copy, cases[index].valid);
     assert.deepEqual(expected[index * 2 + 1], { code: "import-invalid-package", source: { part: "/deck/_rels/z.xml.rels" }, causeCode: "presentation-invalid" });
   }
+});
+
+test("filenames do not select the import or output kind in Node or Chromium", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "pptkit-file-kind-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const presentation = (await generatePptx(createFixture("text", createPresentation))).bytes;
+  const fixture = metadataFixture();
+  fixture.metadataTypes["deck/main.data"] = "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml";
+  const slideshow = encodeMetadata(fixture);
+  const misleadingPresentation = join(directory, "ordinary.potm"), misleadingSlideshow = join(directory, "show.pptx");
+  await Promise.all([writeFile(misleadingPresentation, presentation), writeFile(misleadingSlideshow, slideshow)]);
+  const options = { projection: "content" };
+  await assert.rejects(importPptxFile(misleadingSlideshow, options), { code: "import-unsupported", message: /\.ppsm content type/ });
+  const { session } = await importPptxFile(misleadingPresentation, options);
+  try {
+    assert.equal(session.report.inspection.suggestedExtension, "pptx");
+    const prepared = await session.prepareSave({ mode: "no-op" });
+    assert.equal(prepared.status, "ready");
+    const target = join(directory, "copy.data");
+    await writePptxFile(session, prepared.plan, target, { mode: "create" });
+    assert.ok((await readFile(target)).equals(presentation));
+    const fresh = await generatePptx(session.document);
+    const output = await inspectPresentationPackage(fresh.bytes);
+    assert.deepEqual([output.kind, output.macroEnabled, output.suggestedExtension, output.dialect], ["presentation", false, "pptx", "transitional"]);
+  } finally { session.dispose(); }
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const name of ["core", "pptx-parser"]) await page.addScriptTag({ content: await readFile(`packages/${name}/dist/browser/global.js`, "utf8") });
+  const result = await page.evaluate(async ({ presentation, slideshow, options }) => {
+    const bytes = Uint8Array.from(slideshow);
+    const inspection = await PPTKit.inspectPresentationPackage(bytes);
+    let rejected;
+    try {
+      const session = await PPTKit.importPptx(bytes, options);
+      session.dispose();
+    } catch (error) { rejected = { code: error.code, source: error.source }; }
+    const session = await PPTKit.importPptx(Uint8Array.from(presentation), options);
+    try {
+      const prepared = await session.prepareSave({ mode: "no-op" });
+      if (prepared.status !== "ready") throw new Error("Browser presentation no-op blocked.");
+      return { kind: inspection.kind, macroEnabled: inspection.macroEnabled, rejected, copy: Array.from((await session.save(prepared.plan)).bytes) };
+    } finally { session.dispose(); }
+  }, { presentation: Array.from(presentation), slideshow: Array.from(slideshow), options });
+  assert.deepEqual(result, {
+    kind: "slideshow",
+    macroEnabled: true,
+    rejected: { code: "import-unsupported", source: { part: "/deck/main.data", relationshipId: "office" } },
+    copy: Array.from(presentation),
+  });
 });

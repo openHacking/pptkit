@@ -6,7 +6,7 @@ import { XmlSourceEditError } from "../preservation/xml-text-source.js";
 import { snapshotOptions } from "../opc/read-package.js";
 import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
 import { bindSectionNames } from "./section-name-bindings.js";
-import { readStructureFromContext } from "../presentation/read-structure.js";
+import { readImportStructure } from "./read-import-structure.js";
 import { structureContext } from "../presentation/structure-context.js";
 import { PackageInspectionError } from "../types/archive.js";
 import { PptxImportError, type ImportedPictureSource, type ImportedSlideVisibilitySource, type ImportedCoreMetadataSource, type ImportedPresentation, type PptxImportOptions, type PptxSessionLimits } from "../types/import.js";
@@ -123,7 +123,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
   const source = copyByteView(bytes);
   try {
     const context = await structureContext(source, { ...(diagramTextComparison ? { diagramTextComparison } : {}), diagramLimits, limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...(signal ? { signal } : {}) }, mode === "content");
-    const inspection = await readStructureFromContext(context);
+    const inspection = await readImportStructure(context);
     let work = 0;
     const checkpoint = async () => { abort(); if (++work % 64 === 0) { await new Promise<void>((resolve) => setTimeout(resolve, 0)); abort(); } };
     const currency = customCurrencyProjection ? await projectCurrencies(context, checkpoint) : undefined;

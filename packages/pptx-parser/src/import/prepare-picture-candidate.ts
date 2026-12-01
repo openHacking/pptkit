@@ -6,7 +6,7 @@ import { appendImageRelationship } from "../preservation/append-image-relationsh
 import { replaceXmlRelationshipId } from "../preservation/replace-xml-relationship-id.js";
 import { replaceArchiveEntries } from "../preservation/replace-archive-entries.js";
 import { structureContext } from "../presentation/structure-context.js";
-import { readStructureFromContext } from "../presentation/read-structure.js";
+import { readImportStructure } from "./read-import-structure.js";
 import { attribute } from "../presentation/structure-xml.js";
 import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
 import { rasterMetadata } from "./image-metadata.js";
@@ -93,7 +93,7 @@ export async function preparePictureCandidate(source: Uint8Array, binding: Impor
   const media = verified.inspection.parts.find(item => item.name === part);
   if (!next || next.type !== `${context.r}/image` || next.targetPart !== part || next.targetMode !== "Internal" || media?.contentType !== mimeType) throw new PptxImportError("save-candidate-invalid", "Picture candidate relationship or media type is incorrect.", { part });
   const project = async (current: Awaited<ReturnType<typeof structureContext>>, inspectionOptions: PptxInspectionOptions) => {
-    const inspection = await readStructureFromContext(current), projection = await projectStructure(inspection, savedLimits.maxReportFindings, check, undefined, false, undefined, undefined, sectionProjection), pictureSources: ImportedPictureSource[] = [];
+    const inspection = await readImportStructure(current), projection = await projectStructure(inspection, savedLimits.maxReportFindings, check, undefined, false, undefined, undefined, sectionProjection), pictureSources: ImportedPictureSource[] = [];
     await projectContent(projection.document, projection.report, current, savedLimits, check, inspectionOptions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, false, false, false, false, false, false, false, false, false, false, pictureSources);
     return { document: snapshot(projection.document, savedLimits.maxSnapshotValues), pictureSources };
   };

@@ -113,7 +113,7 @@ A private optional ordered tree supports future content-type/relationship reader
 
 ## Presentation entry identification
 
-Parser owns [PresentationML entry inspection](../api/presentation-inspection.md) above the OPC layer. It consumes one detached inventory, resolves the root officeDocument relationship and checks the main type/root dialect. It does not add private trees, source handles or OOXML to Core. Classification is distinct from schema validation, MCE processing and semantic import; unknown descendant markup remains uninterpreted.
+Parser owns [PresentationML entry inspection](../api/presentation-inspection.md) above the OPC layer. It consumes one detached inventory, resolves the root officeDocument relationship and checks the main type/root dialect. It does not add private trees, source handles or OOXML to Core. Import validates the effective main root and applies the [file-kind policy](../api/presentation-file-kinds.md) before walking slide semantics. Classification is distinct from schema validation, MCE processing and semantic import; unknown descendant markup remains uninterpreted.
 
 ## MCE processing ownership
 

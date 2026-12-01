@@ -1,6 +1,6 @@
 # Strict and Transitional presentation admission
 
-Parser chooses the source dialect from the package's effective officeDocument relationship. The relationship URI fixes the expected PresentationML and DrawingML namespaces, and the structural reader applies the selected dialect to the effective document. The import and save profiles then determine which operations are available.
+Parser chooses the source dialect from the package's effective officeDocument relationship. The relationship URI fixes the expected PresentationML and DrawingML namespaces, and the structural reader applies the selected dialect to the effective document. The [file-kind policy](presentation-file-kinds.md) covers the six main content types. The import and save profiles then determine which operations are available.
 
 | Operation or source feature | Transitional | Strict |
 | --- | --- | --- |

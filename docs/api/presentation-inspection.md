@@ -1,6 +1,6 @@
 # Presentation package inspection
 
-For structural and content admission, original-byte save and fresh export, see the [dialect matrix](presentation-dialects.md).
+The [file-kind policy](presentation-file-kinds.md) covers session admission and output formats. The [dialect matrix](presentation-dialects.md) covers structural and semantic profiles.
 
 `inspectPresentationPackage(bytes, options?)` is an experimental Node/browser API in `@pptkit/pptx-parser`. It identifies a PresentationML package entry point after the complete [OPC inspection profile](opc-inspection.md) succeeds. It does not import slides, validate the PresentationML schema, process MCE, execute macros or establish round-trip fidelity.
 

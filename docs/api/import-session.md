@@ -1,6 +1,6 @@
 # Import projections and source-preserving sessions
 
-The [dialect matrix](presentation-dialects.md) lists the admitted source profiles and describes the dialect of fresh output.
+The [file-kind policy](presentation-file-kinds.md) explains session admission. The [dialect matrix](presentation-dialects.md) lists the source profiles and describes the dialect of fresh output.
 
 `importPptx(bytes, { projection: "structure", ...options })` is experimental and available through the Parser root, `/browser` and global browser bundle. The projection option is required. It creates a valid Core document containing source dimensions (12700 EMU per point), ordered slides and hidden flags, plus title/author/subject/description/language/company strings when present. Aggregate keyword text maps to one Core keyword entry without splitting on punctuation; revision maps only for canonical decimal lexicals (`0` or an unsigned integer without leading zeros) within JavaScript's safe integer range. Signs, surrounding whitespace, leading zeros and unsafe values remain source-reported without conversion. Native section member names map to slide labels as described below. Source numeric slide IDs map deterministically to `source-slide-ID`; a separate report records the main part, relationship IDs and source slide identities. Separate sessions can have identical Core IDs without sharing preservation state.
 

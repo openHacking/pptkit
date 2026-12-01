@@ -10,7 +10,6 @@ import { contentReader } from "./content-reader.js";
 export interface MasterOwner { kind: "master" | "layout" | "slide"; id: string; name: string; part: string; masterId?: string; layoutPart?: string; showMasterShapes?: boolean }
 export async function projectStructure(inspection: PptxInspection, maxFindings: number, checkpoint: () => Promise<void>, context?: Awaited<ReturnType<typeof structureContext>>, backgrounds = false, currencyProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], decimalProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], sectionProjection?: "collection-v1" | "collection-v2", sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]) {
   const source = { part: inspection.mainPart, relationshipId: inspection.mainRelationshipId };
-  if (inspection.kind !== "presentation" || inspection.macroEnabled) throw new PptxImportError("import-unsupported", "This import profile accepts non-macro presentation documents only, not templates or slideshows.", source);
   for (const part of inspection.package.parts) {
     await checkpoint();
     const type = part.contentType.toLowerCase();

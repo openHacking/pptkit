@@ -14,7 +14,7 @@ import { editXmlNumericAttribute, editXmlTextAttributes } from "../preservation/
 import { replaceArchiveEntries } from "../preservation/replace-archive-entries.js";
 import { comparePackages } from "../comparison/compare-packages.js";
 import { structureContext } from "../presentation/structure-context.js";
-import { readStructureFromContext } from "../presentation/read-structure.js";
+import { readImportStructure } from "./read-import-structure.js";
 import { PackageInspectionError } from "../types/archive.js";
 import { PptxImportError, type ImportDiagnostic, type PptxSessionLimits, type PptxImportOptions } from "../types/import.js";
 import type { PptxInspectionOptions } from "../types/structure.js";
@@ -361,7 +361,7 @@ export async function prepareTextCandidate(
     }
     // Reproject the actual candidate without creating another session or an
     // import->session cycle. The full mapped Core state must equal the plan.
-    const context = await structureContext(output, validationOptions, true), inspection = await readStructureFromContext(context);
+    const context = await structureContext(output, validationOptions, true), inspection = await readImportStructure(context);
     if (creating) {
       const relation = context.findRelationship("/", creating.create!.relationshipId), actual = context.payload(creating.part), expectedBytes = additions.find(item => item.name === creating.part.slice(1))?.bytes;
       const relPayload = context.payload("/_rels/.rels").bytes;
