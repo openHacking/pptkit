@@ -3327,3 +3327,9 @@ Rebuild uses the native connector profile when it needs to retain an attachment.
 [Rebuild preparation](../api/import-session.md#save-workflow) matches assets through the references in paired drawings, then checks their full normalized records and reports reassigned IDs. Node and standalone Chromium reorder two slides with PNG and GIF assets, reopen the output, and verify that both slides still reference the shared image. Chromium observes zero network requests.
 
 Review checked that encounter order can change asset IDs, a correct mapping still fails when the bytes change, redirecting one shared reference fails the one-to-one check, and preparation leaves the requested document's registry intact.
+
+## Per-effect rebuild losses for ordinary slide shapes — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) can identify a simple RGB glow and a soft edge as separate omissions on the same source shape. Node checks the raw source locations, independently compares the candidate, and repeats verification after a metadata edit. Standalone Chromium compares the report and saved bytes with Node and rejects consent missing one effect.
+
+Review checked that ordinary OPC comparison still reports the source XML difference, no-op saves retain the exact source, an unrelated retained change still blocks with a raw XML position, and foreign attributes, comments and unsupported effects are excluded. Stable loss keys reconcile repeated reports while each plan requires its own consent IDs.

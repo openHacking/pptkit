@@ -281,6 +281,8 @@ export interface PptxSaveChange {
 }
 export interface SaveLoss {
   readonly id: string;
+  /** Stable rebuild loss key for display and reconciliation. Consent uses the plan-specific id. */
+  readonly key?: string;
   readonly feature: string;
   readonly source?: PptxSourceLocation;
   readonly slideId?: string;

@@ -16,6 +16,16 @@ export async function rebuildFixture() {
   return { source, candidate, parts, types };
 }
 
+export async function rebuildShapeEffectFixture() {
+  const { candidate, parts, types } = await rebuildFixture();
+  const slide = "ppt/slides/slide1.xml";
+  const base = parts.get(slide).toString();
+  const packWithEffects = (effects, retainedXml = base) => pack(Object.fromEntries(new Map(parts).set(slide,
+    retainedXml.replace("</p:spPr>", `<a:effectLst>${effects}</a:effectLst></p:spPr>`))), types);
+  const effects = '<a:glow rad="12700"><a:srgbClr val="DC3E61"/></a:glow><a:softEdge rad="25400"/>';
+  return { source: packWithEffects(effects), candidate, base, effects, packWithEffects };
+}
+
 export async function rebuildAssetFixture() {
   const document = createPresentation();
   const shared = document.registerAsset({ id: "source-image-1", kind: "image", mimeType: "image/png", source: { type: "bytes", value: png } });

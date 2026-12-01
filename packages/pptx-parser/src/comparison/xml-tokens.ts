@@ -1,10 +1,10 @@
-import type { XmlDocument, XmlNode } from "../xml/read-xml.js";
+import type { XmlDocument, XmlElement, XmlNode } from "../xml/read-xml.js";
 
 export interface XmlComparisonToken { readonly value: string; readonly path: string }
 const order = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 
 /** Conservative source-tree tokens. Prefixes and namespace declarations remain significant. */
-export function* xmlTokens(document: XmlDocument): Generator<XmlComparisonToken> {
+export function* xmlTokens(document: XmlDocument, omit?: ReadonlyMap<XmlElement, number>): Generator<XmlComparisonToken> {
   yield { value: JSON.stringify(["declaration", document.standalone ?? null]), path: "$declaration/standalone" };
   const stack = [{ children: document.children as readonly XmlNode[], index: 0, parent: 0 }];
   let elements = 0;
@@ -16,10 +16,14 @@ export function* xmlTokens(document: XmlDocument): Generator<XmlComparisonToken>
       continue;
     }
     const node = frame.children[frame.index++]!, path = `$element[${frame.parent}]/child[${frame.index}]`;
+    const omittedSize = node.kind === "element" ? omit?.get(node) : undefined;
+    if (omittedSize !== undefined) { elements += omittedSize; continue; }
     if (node.kind === "text" || node.kind === "cdata") {
       const chunks = [node.value];
       while (frame.index < frame.children.length) {
         const next = frame.children[frame.index]!;
+        const skipped = next.kind === "element" ? omit?.get(next) : undefined;
+        if (skipped !== undefined) { frame.index++; elements += skipped; continue; }
         if (next.kind !== "text" && next.kind !== "cdata") break;
         frame.index++; chunks.push(next.value);
       }

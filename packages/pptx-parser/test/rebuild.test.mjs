@@ -9,7 +9,7 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
@@ -72,6 +72,74 @@ test("edited rebuild verifies the source baseline and reopens with every request
     } finally { reopened.dispose(); }
     assert.equal((await session.prepareSave({ mode: "no-op" })).status, "blocked");
   } finally { session.dispose(); }
+});
+
+test("rebuild inventories explicit source shape effects and verifies all remaining XML", async () => {
+  const { source, candidate } = await rebuildShapeEffectFixture();
+  const slide = "/ppt/slides/slide1.xml";
+  const compared = await compareOpcPackages(source, candidate, { profile: "opc-xml-v1" });
+  assert.ok(compared.differences.some(item => item.code === "xml-changed" && item.part === slide));
+  const session = await open(source);
+  try {
+    const noOp = await session.prepareSave({ mode: "no-op" });
+    assert.equal(noOp.status, "ready");
+    assert.deepEqual(Buffer.from((await session.save(noOp.plan)).bytes), Buffer.from(source));
+    noOp.plan.dispose();
+    const first = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(first.status, "ready", JSON.stringify(first.report?.diagnostics.at(-1)));
+    const losses = first.plan.report.losses;
+    const path = "/p:sld[1]/p:cSld[1]/p:spTree[1]/p:sp[1]/p:spPr[1]/a:effectLst[1]";
+    assert.deepEqual(losses.map(({ feature, source }) => [feature, source]), [
+      ["rebuild.isolated-part", { part: "/orphan/vendor.xml" }],
+      ["rebuild.shape-effect.glow", { part: slide, path: path + "/a:glow[1]", sourceObjectId: "2" }],
+      ["rebuild.shape-effect.softEdge", { part: slide, path: path + "/a:softEdge[1]", sourceObjectId: "2" }],
+      ["rebuild.package-serialization", { part: "/" }],
+    ]);
+    assert.equal(new Set(losses.map(loss => loss.key)).size, losses.length);
+    await assert.rejects(session.save(first.plan, { acceptLossIds: losses.map(loss => loss.key) }), { code: "save-loss-consent-mismatch" });
+    await assert.rejects(session.save(first.plan, { acceptLossIds: losses.filter(loss => !loss.feature.endsWith("glow")).map(loss => loss.id) }),
+      { code: "save-loss-consent-mismatch" });
+    const saved = await session.save(first.plan, { acceptLossIds: losses.map(loss => loss.id) });
+    assert.deepEqual(saved.bytes, candidate);
+
+    session.document.setMetadata({ ...session.document.metadata, title: "Edited with effect consent" });
+    const edited = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edited.status, "ready", JSON.stringify(edited.report?.diagnostics.at(-1)));
+    const newLosses = edited.plan.report.losses;
+    assert.deepEqual(newLosses.map(loss => loss.key), losses.map(loss => loss.key));
+    await assert.rejects(session.save(edited.plan, { acceptLossIds: losses.map(loss => loss.id) }), { code: "save-loss-consent-mismatch" });
+    const editedOutput = await session.save(edited.plan, { acceptLossIds: newLosses.map(loss => loss.id) });
+    assert.doesNotMatch(readGeneratedZip(editedOutput.bytes).get(slide.slice(1)).toString(), /<a:(?:glow|softEdge)\b/);
+    const reopened = await open(editedOutput.bytes);
+    try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+    finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild blocks unproven changes even next to otherwise admissible effects", async () => {
+  const { base, effects, packWithEffects } = await rebuildShapeEffectFixture();
+  for (const [name, source] of [
+    ["foreign attribute", packWithEffects(effects.replace('rad="12700"', 'r:embed="rId1" rad="12700"'))],
+    ["effect-tree comment", packWithEffects(effects.replace("</a:glow>", "<!--opaque--></a:glow>"))],
+    ["extra effect", packWithEffects(effects + "<a:innerShdw/>")],
+    ["unmapped shape attribute", packWithEffects(effects, base.replace("<p:spPr>", '<p:spPr bwMode="gray">'))],
+    ["other XML", packWithEffects(effects, base.replace("</p:sld>", '<p:extLst><p:ext uri="urn:retained"/></p:extLst></p:sld>'))],
+  ]) {
+    const session = await open(source);
+    try {
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "blocked", name);
+      assert.deepEqual(prepared.report.losses, [], name);
+      assert.equal(prepared.report.diagnostics.at(-1).source.part, "/ppt/slides/slide1.xml", name);
+      assert.ok(prepared.report.diagnostics.at(-1).source.path, name);
+      if (name === "other XML") {
+        const xml = readGeneratedZip(source).get("ppt/slides/slide1.xml").toString();
+        const beforeExtension = xml.slice(0, xml.indexOf("<p:extLst>"));
+        const extensionIndex = Array.from(beforeExtension.matchAll(/<[a-z][\w:-]*(?=[\s/>])/gi)).length + 1;
+        assert.equal(prepared.report.diagnostics.at(-1).source.path, `$element[${extensionIndex}]`);
+      }
+    } finally { session.dispose(); }
+  }
 });
 
 test("structural rebuild maps slide and drawing IDs while preserving slide links and attached connectors", async () => {

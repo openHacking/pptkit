@@ -4,6 +4,7 @@ import { PackageInspectionError } from "../types/archive.js";
 import type { OpcPartInfo, OpcRelationshipInfo } from "../types/opc.js";
 import type { OpcComparisonLimits, OpcComparisonOptions, OpcPackageComparison, OpcPackageDifference } from "../types/comparison.js";
 import { xmlTokens } from "./xml-tokens.js";
+import type { XmlDocument, XmlElement } from "../xml/read-xml.js";
 
 export const DEFAULT_COMPARISON_LIMITS: Readonly<OpcComparisonLimits> = Object.freeze({
   maxTotalExpandedBytes: 128 * 1024 * 1024,
@@ -16,6 +17,19 @@ type Source = Awaited<ReturnType<typeof readOpcSource>>;
 
 /** Independent source/package comparison: never imports a Core document or uses Exporter. */
 export async function comparePackages(beforeInput: Uint8Array, afterInput: Uint8Array, options: OpcComparisonOptions = {}): Promise<OpcPackageComparison> {
+  return comparePackagesWithXmlOmissions(beforeInput, afterInput, options);
+}
+
+export type SourceXmlOmissionPolicy = (part: string, document: XmlDocument, work: (units: number) => Promise<void>) => Promise<{
+  /** Raw element count per omitted subtree, including the root, to retain source positions. */
+  readonly omit: ReadonlyMap<XmlElement, number>;
+  accept(): void;
+} | undefined>;
+
+/** Internal comparison with a save policy. Public comparison always checks the complete source. */
+export async function comparePackagesWithXmlOmissions(
+  beforeInput: Uint8Array, afterInput: Uint8Array, options: OpcComparisonOptions, omissions?: SourceXmlOmissionPolicy,
+): Promise<OpcPackageComparison> {
   const inspectionOptions = snapshotOptions(options);
   const profile = options.profile ?? "opc-payload-v1";
   if (profile !== "opc-payload-v1" && profile !== "opc-xml-v1") throw new TypeError("Invalid OPC comparison profile");
@@ -61,6 +75,15 @@ export async function comparePackages(beforeInput: Uint8Array, afterInput: Uint8
     [TYPES, { entryName: "[Content_Types].xml", contentType: "application/xml" }],
     ...source.inspection.parts.map((part) => [part.name, part] as const),
   ]);
+  const firstXmlDifference = async (left: XmlDocument, right: XmlDocument, omit?: ReadonlyMap<XmlElement, number>) => {
+    const a = xmlTokens(left, omit), b = xmlTokens(right);
+    while (true) {
+      const x = a.next(), y = b.next();
+      await work((x.value?.value.length ?? 0) + (y.value?.value.length ?? 0) + 1);
+      if (x.done && y.done) return undefined;
+      if (x.done || y.done || x.value.value !== y.value.value) return x.value?.path ?? y.value!.path;
+    }
+  };
   const beforeParts = parts(before), afterParts = parts(after);
   for (const name of [...new Set([...beforeParts.keys(), ...afterParts.keys()])].sort(order)) {
     await work(name.length + 1);
@@ -71,14 +94,16 @@ export async function comparePackages(beforeInput: Uint8Array, afterInput: Uint8
     if (left.contentType !== right.contentType) add({ code: "content-type-changed", part: name });
     const leftXml = before.xmlDocuments.get(name), rightXml = after.xmlDocuments.get(name);
     if (profile === "opc-xml-v1" && leftXml && rightXml) {
-      const a = xmlTokens(leftXml), b = xmlTokens(rightXml);
-      while (true) {
-        const x = a.next(), y = b.next();
-        await work((x.value?.value.length ?? 0) + (y.value?.value.length ?? 0) + 1);
-        if (x.done && y.done) break;
-        if (x.done || y.done || x.value.value !== y.value.value) {
-          add({ code: "xml-changed", part: name, path: x.value?.path ?? y.value!.path }); break;
+      const path = await firstXmlDifference(leftXml, rightXml);
+      if (path !== undefined) {
+        const proposed = await omissions?.(name, leftXml, work);
+        if (!proposed) {
+          add({ code: "xml-changed", part: name, path });
+          continue;
         }
+        const retainedDifference = await firstXmlDifference(leftXml, rightXml, proposed.omit);
+        if (retainedDifference === undefined) proposed.accept();
+        else add({ code: "xml-changed", part: name, path: retainedDifference });
       }
     } else {
       const a = before.payloads!.get(left.entryName)!, b = after.payloads!.get(right.entryName)!;

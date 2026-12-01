@@ -1,6 +1,6 @@
 import type { NormalizedPresentation, PresentationDocument } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
-import { comparePackages } from "../comparison/compare-packages.js";
+import { comparePackagesWithXmlOmissions } from "../comparison/compare-packages.js";
 import { inspectClosure } from "../preservation/inspect-closure.js";
 import { snapshotOptions } from "../opc/read-package.js";
 import { asciiKey } from "../opc/names.js";
@@ -11,6 +11,7 @@ import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent } from "./project-content.js";
 import { projectStructure } from "./project-structure.js";
+import { shapeEffectOmissions } from "./rebuild-shape-effect-losses.js";
 import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
@@ -99,7 +100,8 @@ export async function prepareRebuildCandidate(
       if (!originalBytes) return blocked("Exporter could not reproduce the source baseline without warnings.");
       sourceCandidate = originalBytes;
     }
-    const comparison = await comparePackages(source, sourceCandidate, {
+    const effectLosses: Omit<SaveLoss, "id">[] = [];
+    const comparison = await comparePackagesWithXmlOmissions(source, sourceCandidate, {
       ...options,
       profile: "opc-xml-v1",
       comparisonLimits: {
@@ -107,10 +109,17 @@ export async function prepareRebuildCandidate(
         maxTotalExpandedBytes: remainingBytes(),
         maxWorkUnits: remainingWork(),
       },
-    });
+    }, shapeEffectOmissions(report.inspection, loss => {
+      if (effectLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
+      effectLosses.push(loss);
+    }));
     if (comparison.truncated) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exceeds maxSaveChanges.");
     const changed = comparison.differences.find(difference => difference.code !== "part-removed");
-    if (changed) return blocked("A retained package part or relationship differs from the source projection.", { part: changed.part });
+    if (changed) return blocked("A retained package part or relationship differs from the source projection.", {
+      part: changed.part,
+      ...(changed.path === undefined ? {} : { path: changed.path }),
+      ...(changed.relationshipId === undefined ? {} : { relationshipId: changed.relationshipId }),
+    });
     const removed = comparison.differences.map(difference => difference.part);
     validationBytes += comparison.before.expandedBytes + comparison.after.expandedBytes;
     validationWork += comparison.workUnits;
@@ -137,11 +146,11 @@ export async function prepareRebuildCandidate(
         return blocked("The reopened candidate does not reproduce the requested Core state.");
       }
     }
-    const losses: Omit<SaveLoss, "id">[] = removed.map(part => ({
+    const losses: Omit<SaveLoss, "id">[] = removed.map<Omit<SaveLoss, "id">>(part => ({
       feature: "rebuild.isolated-part", source: { part },
       reason: "The source part has no original OPC relationships and no counterpart in the rebuilt package.",
       impact: "The part payload will be omitted.",
-    }));
+    })).concat(effectLosses);
     if (source.length === bytes.length && source.length > limits.maxSaveValidationWork - validationWork) {
       throw new PptxImportError("save-limit-exceeded", "Rebuild byte comparison exceeds maxSaveValidationWork.");
     }
@@ -154,7 +163,11 @@ export async function prepareRebuildCandidate(
     }
     if (losses.length > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
     const nonce = losses.length ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, "0")).join("") : "";
-    return { bytes, losses: losses.map((loss, index) => ({ ...loss, id: `rebuild-${nonce}-${index + 1}` })), ...(identities?.length ? { identities } : {}) };
+    return { bytes, losses: losses.map((loss, index) => ({
+      ...loss,
+      key: JSON.stringify(["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
+      id: `rebuild-${nonce}-${index + 1}`,
+    })), ...(identities?.length ? { identities } : {}) };
   } catch (cause) {
     if (cause instanceof PptxImportError) {
       if (cause.code === "import-limit-exceeded") throw new PptxImportError("save-limit-exceeded", cause.message, cause.source, { cause });
