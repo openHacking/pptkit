@@ -38,6 +38,8 @@ Source bytes, limits, signal identity and capability configuration are captured 
 
 The internal projection retains expanded names and source namespace declarations; removing wrappers can remove lexical declaration sites. It must not be serialized directly as namespace-correct XML. Future preservation saves must retain source bytes and reconcile edits independently. No source tree or payload escapes through this API.
 
+A content import can correlate mapped drawing and notes-body identities with these decisions using a raw element index in the same part. See the [MCE object provenance contract](import-session.md#mce-object-provenance).
+
 ## Errors and package integration
 
 `PackageInspectionError` adds `mce-invalid` for malformed supported constructs and `mce-unsupported` for unsupported MCE policy or consumer capability mismatches. `entry` is the supplied `partName`; XML failures retain their existing source locations. MCE failures currently identify the part and reason, without byte/line coordinates. XML/budget/cancellation errors retain their lower-layer codes.

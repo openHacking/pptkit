@@ -2,7 +2,7 @@ import { readOpcSource } from "../opc/read-package.js";
 import { readMetadata } from "../metadata/read-metadata.js";
 import { identifyPresentation, OFFICE_RELATIONSHIP_NAMESPACES, ROOT_NAMESPACES } from "./inspect.js";
 import { captureConfiguration, expandedKey, MCE } from "../compatibility/configuration.js";
-import { processCompatibility } from "../compatibility/process.js";
+import { processCompatibility, type CompatibilityOrigin } from "../compatibility/process.js";
 import type { OpcRelationshipInfo } from "../types/opc.js";
 import type { MarkupCompatibilityReport } from "../types/compatibility.js";
 import type { XmlElement } from "../xml/read-xml.js";
@@ -30,7 +30,7 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
   const bySource = new Map<string, Map<string, OpcRelationshipInfo>>();
   for (const relation of source.inspection.relationships) { let map = bySource.get(relation.source); if (!map) { map = new Map(); bySource.set(relation.source, map); } map.set(relation.id, relation); }
   const reports: { part: string; report: MarkupCompatibilityReport }[] = [], effective = new Map<string, Promise<XmlElement>>();
-  const origins = new Map<string, WeakMap<XmlElement, XmlElement>>(), rawIndices = new Map<string, Promise<WeakMap<XmlElement, { elementIndex: number; parent?: XmlElement }>>>();
+  const origins = new Map<string, WeakMap<XmlElement, CompatibilityOrigin>>(), rawIndices = new Map<string, Promise<WeakMap<XmlElement, { elementIndex: number; parent?: XmlElement }>>>();
   const abort = (): void => { if (signal?.aborted) throw new PackageInspectionError("operation-aborted", "Presentation structure inspection was aborted."); };
   let work = 0;
   const checkpoint = async (): Promise<void> => { abort(); if (++work % 64 === 0) { await new Promise<void>((resolve) => setTimeout(resolve, 0)); abort(); } };
@@ -122,11 +122,13 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
     }
     let indices: WeakMap<XmlElement, { elementIndex: number; parent?: XmlElement }>;
     try { indices = await pending; } catch (error) { if (rawIndices.get(part) === pending) rawIndices.delete(part); throw error; }
-    const raw = origins.get(part)?.get(node) ?? node, identity = indices.get(raw);
-    if (!identity) invalidStructure("Effective XML node has no verified source identity.", part);
-    return { node: raw, ...identity! };
+    const origin = origins.get(part)?.get(node), raw = origin?.node ?? node;
+    const identity = indices.get(raw);
+    if (!identity || (origin && origin.elementIndex !== identity.elementIndex)) invalidStructure("Effective XML node has no verified source identity.", part);
+    return { node: raw, ...identity };
   };
+  const compatibilityElementIndex = (part: string, node: XmlElement): number | undefined => origins.get(part)?.get(node)?.elementIndex;
   const inspected = await readMetadata(source, entry.dialect === "strict", checkpoint, signal);
   reports.push(...inspected.reports);
-  return { entry, p, r, a, root, sourceElement, rawXml: source.xml, reference, relationship, findRelationship, payload, optionalTarget, relationships, target, reports, checkpoint, abort, metadata: inspected.metadata, customMetadataRoot: inspected.customRoot, diagramLimits, diagramTextComparison };
+  return { entry, p, r, a, root, sourceElement, compatibilityElementIndex, rawXml: source.xml, reference, relationship, findRelationship, payload, optionalTarget, relationships, target, reports, checkpoint, abort, metadata: inspected.metadata, customMetadataRoot: inspected.customRoot, diagramLimits, diagramTextComparison };
 }

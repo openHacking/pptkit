@@ -474,7 +474,8 @@ export async function projectContent(document: ManagedPresentationDocument, base
       }
       drawings.set(meta.sourceId, { input, scope });
       owners.set(path, { id, sourceObjectId: at.sourceObjectId });
-      identities.push({ kind: "element", id, source: at });
+      const elementIndex = context.compatibilityElementIndex(part, node);
+      identities.push({ kind: "element", id, source: elementIndex === undefined ? at : { ...at, elementIndex } });
       if (meta.decorativeSource) finding("drawing.decorative", "import", "editable", { ...at, path: pathByNode.get(meta.decorativeSource)! }, "Explicit decorative metadata is projected; source edit-save and application behavior require separate verification.", slide.id, id);
       reportPlaceholder(id);
       if (!localGeometry && inheritedGeometry) finding("drawing.placeholder-dimensions", "import", "editable", at, "Offset and extent use property-level slide/layout/master provenance in placeholderInheritance. This creates local Core geometry; dynamic template binding and source edit-save are not implemented.", slide.id, id);

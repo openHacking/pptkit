@@ -117,7 +117,7 @@ Parser owns [PresentationML entry inspection](../api/presentation-inspection.md)
 
 ## MCE processing ownership
 
-Parser owns the [MCE processor](../api/markup-compatibility.md) between bounded XML reading and format-specific interpretation. Consumer namespace capabilities and application-defined extension islands are explicit configuration. Iterative processing keeps source trees intact, reports source element identities and returns a private expanded-name projection; it is not an XML serializer or preservation store. OPC relationships use a fixed configuration and expose decisions alongside effective edges. Source XML budgets include every branch, while relationship budgets count effective edges. Core/Layout/Exporter gain no MCE dependency; no capability is inferred from input namespace declarations.
+Parser owns the [MCE processor](../api/markup-compatibility.md) between bounded XML reading and format-specific interpretation. Consumer namespace capabilities and application-defined extension islands are explicit configuration. Iterative processing keeps source trees intact, reports source element identities and returns a private expanded-name projection; it is not an XML serializer or preservation store. The effective drawing identities in the [import report](../api/import-session.md#mce-object-provenance) reuse the processor’s raw preorder indices. Writer bindings also verify raw ancestry against the retained source. OPC relationships use a fixed configuration and expose decisions alongside effective edges. Source XML budgets include every branch, while relationship budgets count effective edges. Core/Layout/Exporter gain no MCE dependency; no capability is inferred from input namespace declarations.
 
 ## Structural presentation reader
 

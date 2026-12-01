@@ -77,7 +77,8 @@ export async function contentNotes(
       if (!click.action) diagnostics.push({ code: "notes-click-action-unmapped", severity: "warning", source, slideId, message: click.reason });
       return click.action;
     }, false, await styleInheritance?.(r, paths, at, ph), recordRun, fieldTextProfile)).content;
-    identity = { kind: "notes", id: slideId, source: at };
+    const elementIndex = context.compatibilityElementIndex(part, candidate.node);
+    identity = { kind: "notes", id: slideId, source: elementIndex === undefined ? at : { ...at, elementIndex } };
     capabilities("notes.body.mapped-fields", at, notesTextProfile ? "Direct notes-body paragraphs, runs and supported clicks map with the explicit bounded notes-master text profile. Notes-page geometry and other placeholders are not projected; scalar-save permissions remain separate. Slide SVG does not render speaker notes." : "Direct notes-body paragraphs, runs and supported clicks map to Core speaker notes. Notes-page geometry, other placeholders, master/theme inheritance and edit-save are not mapped. Slide SVG does not render speaker notes.", "editable");
     capabilities("notes.inheritance-and-defaults", at, notesTextProfile ? "Supported notesStyle, type-matched body-placeholder list defaults and local text properties resolve under the independent notes theme. Unsupported or absent values still use reported Core projection defaults; full notes-page appearance is not certified." : "Notes master/theme/list-style inheritance is unresolved. Omitted styles use Core projection defaults, not inferred source appearance.", "fallback");
   } else if (bodies.length > 0) {

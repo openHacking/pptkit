@@ -17,9 +17,13 @@ interface Metadata {
   ignoredAttributes: Set<XmlAttribute>;
 }
 type ScopeMap = Map<string, string>;
+export interface CompatibilityOrigin {
+  readonly node: XmlElement;
+  readonly elementIndex: number;
+}
 
 /** Private semantic projection; source trees are never mutated or serialized for preservation. */
-export async function processCompatibility(root: XmlElement, configuration: CompatibilityConfiguration, part?: string, signal?: AbortSignal, interpretExtension?: (node: XmlElement, applicationParent?: XmlElement, applicationGrandparent?: XmlElement) => boolean): Promise<{ nodes: XmlNode[]; report: MarkupCompatibilityReport; origins: WeakMap<XmlElement, XmlElement> }> {
+export async function processCompatibility(root: XmlElement, configuration: CompatibilityConfiguration, part?: string, signal?: AbortSignal, interpretExtension?: (node: XmlElement, applicationParent?: XmlElement, applicationGrandparent?: XmlElement) => boolean): Promise<{ nodes: XmlNode[]; report: MarkupCompatibilityReport; origins: WeakMap<XmlElement, CompatibilityOrigin> }> {
   const { understood, extensions } = configuration;
   const metadata = new Map<XmlElement, Metadata>();
   const namespaces: ScopeMap = new Map([["xml", XML]]), ignorable: ScopeMap = new Map(), process: ScopeMap = new Map();
@@ -109,7 +113,7 @@ export async function processCompatibility(root: XmlElement, configuration: Comp
     const applicationParent = transparent ? frame.applicationParent : node, applicationGrandparent = transparent ? frame.applicationGrandparent : frame.applicationParent;
     for (let i = node.children.length - 1; i >= 0; i--) { const child = node.children[i]!; if (child.kind === "element") scanning.push({ node: child, parent: node, ...(applicationParent ? { applicationParent } : {}), ...(applicationGrandparent ? { applicationGrandparent } : {}), opaque }); }
   }
-  const nodes: XmlNode[] = [], decisions: MarkupCompatibilityDecision[] = [], origins = new WeakMap<XmlElement, XmlElement>();
+  const nodes: XmlNode[] = [], decisions: MarkupCompatibilityDecision[] = [], origins = new WeakMap<XmlElement, CompatibilityOrigin>();
   type OutputFrame = { node: XmlNode; output: XmlNode[]; opaque?: boolean };
   const outputStack: OutputFrame[] = [{ node: root, output: nodes }];
   const requireUnderstood = (info: Metadata): void => { for (const uri of info.must) if (!understood.has(uri)) mismatch(`MustUnderstand namespace is not understood: ${uri}`); };
@@ -122,7 +126,7 @@ export async function processCompatibility(root: XmlElement, configuration: Comp
     const decision = (action: MarkupCompatibilityDecision["action"], extra = {}): void => { decisions.push({ elementIndex: info.index, name: named(node), action, ...extra }); };
     if (info.opaque || opaque) {
       const copy: XmlElement = { ...node, attributes: node.attributes.map((attribute) => ({ ...attribute })), children: [] };
-      origins.set(copy, node);
+      origins.set(copy, { node, elementIndex: info.index });
       output.push(copy); enqueue(node.children, copy.children, true);
       if (!opaque) decision("opaque-extension");
       continue;
@@ -151,7 +155,7 @@ export async function processCompatibility(root: XmlElement, configuration: Comp
       attributes.push({ ...attribute });
     }
     const copy: XmlElement = { ...node, attributes, children: [] };
-    origins.set(copy, node);
+    origins.set(copy, { node, elementIndex: info.index });
     output.push(copy); enqueue(node.children, copy.children);
   }
   const summary = { roots: nodes.filter((node): node is XmlElement => node.kind === "element").map(named), elements: 0, attributes: 0, textCharacters: 0 };

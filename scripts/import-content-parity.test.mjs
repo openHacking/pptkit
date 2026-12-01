@@ -17,6 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture } from "../packages/pptx-parser/test/content-fixture.mjs";
+import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
 import { createFixture } from "../tests/fixtures/presentations.mjs";
@@ -674,4 +675,65 @@ test("filenames do not select the import or output kind in Node or Chromium", as
     rejected: { code: "import-unsupported", source: { part: "/deck/main.data", relationshipId: "office" } },
     copy: Array.from(presentation),
   });
+});
+
+test("Chromium's raw DOM verifies MCE drawing origin indices and inactive-source retention", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const name of ["core", "pptx-parser"]) {
+    await page.addScriptTag({ content: await readFile(`packages/${name}/dist/browser/global.js`, "utf8") });
+  }
+  const projection = "content";
+  const originReports = report => report.identities.filter(identity => identity.kind === "element" || identity.kind === "notes");
+  for (const strict of [false, true]) for (const selectChoice of [true, false]) {
+    const fixture = mceDrawingFixture(strict, selectChoice), bytes = encodeStructure(fixture);
+    const node = await importPptx(bytes, { projection });
+    try {
+      const expected = originReports(node.report);
+      const result = await page.evaluate(async ({ bytes, raw, p, a, mc, selectChoice }) => {
+        const session = await PPTKit.importPptx(Uint8Array.from(bytes), { projection: "content" });
+        try {
+          const identities = session.report.identities.filter(identity => identity.kind === "element" || identity.kind === "notes");
+          const checks = identities.map(({ source }) => {
+            const doc = new DOMParser().parseFromString(raw[source.part], "application/xml");
+            if (doc.querySelector("parsererror")) throw new Error("Independent source DOM is invalid.");
+            const elements = Array.from(doc.getElementsByTagName("*"));
+            const owner = elements[source.elementIndex - 1];
+            const named = (node, name) => Array.from(node.children).find(child => child.namespaceURI === p && child.localName === name);
+            const alternate = doc.getElementsByTagNameNS(mc, "AlternateContent")[0];
+            const selected = Array.from(alternate.children).find(branch => branch.localName === (selectChoice ? "Choice" : "Fallback"));
+            const other = Array.from(alternate.children).find(branch => branch !== selected);
+            const report = session.report.inspection.markupCompatibility.find(entry => entry.part === source.part).report;
+            const decisions = report.decisions;
+            const opaque = decisions.find(decision => decision.action === "opaque-extension");
+            const inactive = new Set(Array.from(other.getElementsByTagName("*")).map(element => elements.indexOf(element) + 1));
+            return {
+              shapeId: named(named(owner, "nvSpPr"), "cNvPr").getAttribute("id"),
+              text: named(owner, "txBody").getElementsByTagNameNS(a, "t")[0].textContent,
+              selected: selected.contains(owner),
+              selectedBranchReported: decisions.find(decision => decision.action === "alternate-content").selectedElementIndex === elements.indexOf(selected) + 1,
+              inactiveUnvisited: decisions.every(decision => !inactive.has(decision.elementIndex)),
+              opaqueContainsSentinel: elements[opaque.elementIndex - 1].textContent.includes("Opaque sentinel"),
+              innerDeclared: decisions.some(decision => decision.action === "unwrapped-element" && elements[decision.elementIndex - 1].namespaceURI === "urn:inner"),
+            };
+          });
+          const plan = await session.prepareSave({ mode: "no-op" });
+          if (plan.status !== "ready") throw new Error("MCE original-byte preparation blocked.");
+          return { identities, checks, saved: Array.from((await session.save(plan.plan)).bytes) };
+        } finally { session.dispose(); }
+      }, { bytes: Array.from(bytes), raw: { ["/" + slidePart]: fixture.parts[slidePart], ["/" + notesPart]: fixture.parts[notesPart] }, p: fixture.P, a: fixture.A, mc: mceNamespace, selectChoice });
+      assert.deepEqual(result.identities, expected);
+      assert.deepEqual(result.checks, expected.map(({ source }) => ({
+        shapeId: source.sourceObjectId,
+        text: source.sourceObjectId === "3" ? "Outer scope restored" : selectChoice ? "Choice" : "Fallback",
+        selected: source.sourceObjectId !== "3",
+        selectedBranchReported: true,
+        inactiveUnvisited: true,
+        opaqueContainsSentinel: true,
+        innerDeclared: !selectChoice,
+      })));
+      assert.deepEqual(result.saved, Array.from(bytes));
+    } finally { node.dispose(); }
+  }
 });

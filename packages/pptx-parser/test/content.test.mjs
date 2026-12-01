@@ -199,3 +199,42 @@ test("projection getters are captured once and unsupported links remain located 
   assert.ok(unhandled(s).some(f => f.source.path.endsWith("/@title")));
   assert.equal(elements(s)[0].text.plainText, "Link text"); s.dispose();
 });
+
+test("MCE drawing and notes identities distinguish the raw Choice and Fallback owners", async () => {
+  const { mceDrawingFixture, slidePart, notesPart } = await import("./mce-drawing-fixture.mjs");
+  for (const strict of [false, true]) {
+    const selections = [];
+    for (const selectChoice of [true, false]) {
+      const fixture = mceDrawingFixture(strict, selectChoice), input = encodeStructure(fixture);
+      const session = await open(input, { editSaveProfile: "text-runs-v2" });
+      try {
+        const expectedText = selectChoice ? "Choice" : "Fallback";
+        const slide = session.document.slides[0];
+        assert.deepEqual(elements(session).map(element => element.plainText), [expectedText, "Outer scope restored"]);
+        assert.equal(slide.notes[0].runs[0].text, expectedText);
+        const identities = session.report.identities.filter(identity => identity.kind === "element" || identity.kind === "notes");
+        assert.equal(identities.length, 3);
+        for (const part of [slidePart, notesPart]) {
+          const manifest = session.report.inspection.markupCompatibility.find(item => item.part === "/" + part);
+          const { decisions } = manifest.report;
+          const alternate = decisions.find(decision => decision.action === "alternate-content");
+          const selected = identities.find(identity => identity.source.part === "/" + part && identity.source.sourceObjectId === "2");
+          assert.equal(selected.source.elementIndex, alternate.selectedElementIndex + (selectChoice ? 2 : 3));
+          assert.ok(decisions.some(decision => decision.action === "opaque-extension" && decision.elementIndex > selected.source.elementIndex));
+          assert.equal(decisions.filter(decision => decision.action === "unwrapped-element").length, (selectChoice ? 1 : 2) + (part === slidePart ? 1 : 0));
+          assert.ok(Object.isFrozen(selected.source));
+        }
+        const noteOwner = identities.find(identity => identity.kind === "notes");
+        assert.deepEqual(session.report.notesTextRuns.map(run => run.status), ["bound", "unmapped"]);
+        assert.ok(session.report.notesTextRuns[0].source.elementIndex > noteOwner.source.elementIndex);
+        assert.equal(session.report.notesTextRuns[1].source.elementIndex, undefined);
+        selections.push(identities);
+        const prepared = await session.prepareSave({ mode: "no-op" });
+        assert.equal(prepared.status, "ready");
+        assert.ok(Buffer.from((await session.save(prepared.plan)).bytes).equals(input));
+      } finally { session.dispose(); }
+    }
+    assert.deepEqual(selections[0].map(({ id, source }) => [id, source.path]), selections[1].map(({ id, source }) => [id, source.path]));
+    assert.notEqual(selections[0][0].source.elementIndex, selections[1][0].source.elementIndex);
+  }
+});

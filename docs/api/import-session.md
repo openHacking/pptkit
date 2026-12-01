@@ -45,6 +45,14 @@ Unknown parts, embedded objects and external relationships are retained in the o
 
 Reports and nested records are deeply frozen. OOXML trees, decoded payload maps and source byte buffers are not public getters. Source paths describe the reported structure; Core validation paths use `documentPath` and never fabricate OOXML provenance for newly authored objects. Normal inspection APIs remain detached mutable JavaScript inventories; their readonly TypeScript contract is unchanged.
 
+## MCE object provenance
+
+For a mapped slide-local drawing or direct speaker-notes body in an MCE-processed XML part, its `identities` entry uses `source.path` for the effective tree and `source.elementIndex` for the original owning element. The raw index is one-based within `source.part` and counts every element in preorder, including inactive choices, unwrapped containers and opaque descendants. The drawing owner and its text runs have separate source locations. Shared master/layout artwork has its own raw drawing locations under the artwork profiles.
+
+Match the part with `inspection.markupCompatibility` to read the original `AlternateContent`, selected branch, unwrapped element and opaque island indices. A Choice and a Fallback can produce the same Core ID and effective path while using different raw indices. Unselected alternatives contribute to the raw numbering and are retained in the original-byte save. The selection decision identifies the active branch. Interpret each index within its captured package part.
+
+Node and Chromium verify identical provenance in Strict and Transitional fixtures with competing drawing IDs, nested namespace rebinding, scoped unwrapping and opaque extension content. An independent raw DOM resolves the indices back to the selected shapes in the slide and notes parts. This is a read-side source location contract. Save eligibility is determined by the selected preservation profile and candidate validation. [Consumer regression](../../scripts/import-content-parity.test.mjs).
+
 ## Save workflow
 
 | Request | Current behavior |

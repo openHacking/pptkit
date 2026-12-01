@@ -17,6 +17,7 @@ export async function bindTextRuns(
   checkpoint: () => Promise<void>,
 ): Promise<TextRunBinding[]> {
   const result: TextRunBinding[] = [];
+  const { elementIndex: _ownerElementIndex, ...owner } = source;
   for (const run of runs) {
     await checkpoint();
     const raw = run.node ? await context.sourceElement(source.part, run.node) : undefined;
@@ -27,7 +28,7 @@ export async function bindTextRuns(
     const rawParagraph = rawRun?.parent?.namespaceUri === context.a && rawRun.parent.local === "p" ? await context.sourceElement(source.part, rawRun.parent) : undefined;
     result.push({
       ...target, paragraphIndex: run.paragraphIndex, runIndex: run.runIndex,
-      source: { ...source, ...(raw ? { elementIndex: raw.elementIndex } : {}) }, baselineText: run.text, namespaceUri: context.a,
+      source: { ...owner, ...(raw ? { elementIndex: raw.elementIndex } : {}) }, baselineText: run.text, namespaceUri: context.a,
       ...(raw ? { sourceElementIndex: raw.elementIndex } : {}),
       ...(rawRun ? { rawRunElementIndex: rawRun.elementIndex } : {}),
       ...(rawParagraph ? { rawParagraphElementIndex: rawParagraph.elementIndex } : {}),

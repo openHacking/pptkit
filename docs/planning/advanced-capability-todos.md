@@ -26,7 +26,7 @@
 | [ ] | IMP-01.3 格式层边界 ADR | 决定保留句柄如何传递、释放、失效及序列化；证明 Parser/Exporter 无私有导入、循环依赖或 Core XML 泄漏。 | IMP-01.2 |
 | [ ] | IMP-02.1 包检查器 | ZIP part 索引、内容类型、内部/外部关系图；覆盖重复路径、路径逃逸、缺失目标、CRC 错误和非法 XML。 | — |
 | [ ] | IMP-02.2 资源预算 | 可配置压缩/解压体积、part 数、XML 深度及文本大小限制；禁用外部实体/隐式联网；超限输入稳定失败并释放资源。 | IMP-02.1 |
-| [ ] | IMP-02.3 方言与扩展识别 | 识别 Strict/Transitional、命名空间及 AlternateContent；[入口识别](../api/presentation-inspection.md)已覆盖主关系/根元素方言，[MCE 处理](../api/markup-compatibility.md)已覆盖分支选择、忽略/展开和扩展岛，且接入 OPC 关系；完整演示文稿方言/扩展策略仍待完成；明确处理范围，不识别的分支保留或报告拒绝。 | IMP-02.1 |
+| [ ] | IMP-02.3 方言与扩展识别 | 识别 Strict/Transitional、命名空间及 AlternateContent；[入口识别](../api/presentation-inspection.md)已覆盖主关系/根元素方言，[MCE 处理](../api/markup-compatibility.md)已覆盖分支选择、忽略/展开和扩展岛，且接入 OPC 关系；[方言准入](../api/presentation-dialects.md)、[来源报告](../api/import-session.md#mce-object-provenance)和[文件种类策略](../api/presentation-file-kinds.md)的三项叶子验收已完成。父项仍依赖 IMP-02.1。 | IMP-02.1 |
 | [ ] | IMP-03.1 文档骨架 | [结构检查](../api/pptx-inspection.md)已读取尺寸、页序、隐藏状态和源引用，覆盖空页序、缺失关系及重复身份；文档属性已有结构/词法读取；原生分节已有源身份/归属检查；Core 结构投影和显式内容模式的备注正文已有实现，备注页/母版继承、分节编辑保存及完整语义导入仍待完成。 | — |
 | [ ] | IMP-03.2 主题与源映射 | 记录 master/layout/theme 关系和源对象身份；有效值与来源分离，未解析继承报告到具体对象。 | IMP-03.1 |
 | [ ] | IMP-04.1 文本与形状 | [内容投影](../api/content-import.md)已映射直接富文本及七种预设形状，含来源/未映射属性报告；继承与完整文本语义仍待完成。分别覆盖段落/run、列表、形状文字、预设几何与单位换算；未知效果与相邻对象不丢失。 | — |
@@ -519,7 +519,7 @@
 | TODO | 切片 | 可验证交付 | 额外依赖 |
 | --- | --- | --- | --- |
 | [x] | IMP-02.3.1 方言逐能力准入表 | [准入表](../api/presentation-dialects.md)覆盖 Strict/Transitional 入口、结构、语义对象、原字节保存及 Transitional fresh 输出。双方言测试区分真实缺失、错方言关系、错误根/直接子节点与不透明来源。Node/Chromium 验证导入边界。 | — |
-| [ ] | IMP-02.3.2 MCE 分支与保存来源 | 用同一对象的 Choice/Fallback、ProcessContent、未知扩展岛和嵌套命名空间建立来源契约；有效读取只选择可理解内容，原始未选分支仍可追踪。此项验收读取/来源报告，实际修改边界与保留写回沿用 IMP-07.2.1。 | IMP-02.3.1 |
+| [x] | IMP-02.3.2 MCE 分支与保存来源 | [来源契约](../api/import-session.md#mce-object-provenance)将有效页内对象和备注正文对应到原始节点，与 Choice/Fallback、ProcessContent、扩展岛来源相互核对。Node 与 Chromium 的双方言样本覆盖相同对象 ID、嵌套前缀重绑定、独立原始 DOM 和原字节保存。保留修改仍由 IMP-07.2.1 验收。 | IMP-02.3.1 |
 | [x] | IMP-02.3.3 输入种类与输出策略 | [种类策略](../api/presentation-file-kinds.md)覆盖双方言六种内容类型的 inspect/import/no-op/fresh 边界。有效主根检查后按内容类型判定会话准入。QA 覆盖误标扩展名、冲突声明、无效主根、原字节保存和普通 Transitional 输出；宏底层识别与保留由 ADV-11.1 跟踪。 | IMP-02.3.1 |
 
 ### 背景、母版绘图与资源 — AUT-07.1.3

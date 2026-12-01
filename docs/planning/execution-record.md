@@ -3255,3 +3255,7 @@ The [dialect matrix](../api/presentation-dialects.md) documents entry, structure
 ## Presentation file-kind policy — IMP-02.3.3
 
 The [six-kind policy](../api/presentation-file-kinds.md) now applies at import admission after effective-root validation. A recognized inspection-only kind yields a located refusal before slide semantics checks, while a wrong root yields an invalid-package error. Node tests cover the six entry types in both dialects, mislabeled paths, and ordinary Transitional fresh output. A Chromium regression verifies the slideshow refusal and exact ordinary-presentation byte copies. OPC content-type conflict coverage confirms that an ambiguous declaration fails before kind selection.
+
+## MCE object provenance — IMP-02.3.2
+
+The [MCE provenance contract](../api/import-session.md#mce-object-provenance) links each mapped drawing or notes-body identity in an MCE-processed part to its original element index. Raw preorder numbering distinguishes active and inactive drawings with the same effective address. Opaque source-only content appears in the MCE decision log. Both dialects use Choice/Fallback, nested prefix rebinding, ProcessContent, and opaque extension controls. An independent Chromium DOM verifies the raw indices and Node/browser reports agree. Exact no-op preserves both alternatives. Paragraph and run bindings retain their own source coordinates, and edit-save admission remains under IMP-07.2.1.
