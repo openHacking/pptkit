@@ -3263,3 +3263,7 @@ The [MCE provenance contract](../api/import-session.md#mce-object-provenance) li
 ## OPC package inspection acceptance — IMP-02.1
 
 The [OPC package profile](../api/opc-inspection.md) resolves encoded default extension spelling from the ZIP entry while using logical part names for overrides and relationship targets. This accepts percent-encoded UTF-8 suffixes with the declared default, preserves override priority and distinguishes percent-encoded non-ASCII case. Browser acceptance covers the matching URI and verifies explicit failures for duplicate paths, traversal, CRC corruption, missing targets and invalid XML without issuing network requests. The scoped ZIP32 part/index, type declaration and relationship gates are verified. This also satisfies the declared prerequisite of IMP-02.3, whose three leaves already passed.
+
+## Package inspection resource budgets — IMP-02.2
+
+ZIP, XML and OPC capture their declared budgets before work, with `RangeError` for unknown names and misplaced layer keys. Tests verify one read per option accessor, captured cancellation, exact declared bounds and typed over-limit results for compressed bytes, expanded bytes, entries, XML depth/text, aggregate XML and relationships. A successful concurrent inspection and same-input retry match the untouched baseline. Chromium checks misspelled budgets, external DTD refusal and retry with zero network requests. See the [layered budget contract](../api/opc-inspection.md#result-budgets-and-failure-behavior).

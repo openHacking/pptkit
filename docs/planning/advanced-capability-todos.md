@@ -25,7 +25,7 @@
 | [ ] | IMP-01.2 保存模式 | 区分新建导出、保留式 no-op 保存、支持范围内的编辑保存、显式有损重建；错误与返回报告有确定语义。 | IMP-01.1 |
 | [ ] | IMP-01.3 格式层边界 ADR | 决定保留句柄如何传递、释放、失效及序列化；证明 Parser/Exporter 无私有导入、循环依赖或 Core XML 泄漏。 | IMP-01.2 |
 | [x] | IMP-02.1 包检查器 | [OPC 检查](../api/opc-inspection.md)已验收 ZIP32 part 索引、内容类型与内外部关系图。Node/Chromium 验证编码扩展名、重复路径、路径逃逸、缺失目标、CRC 及非法 XML，浏览器无网络请求。物理容器范围见公开契约。 | — |
-| [ ] | IMP-02.2 资源预算 | 可配置压缩/解压体积、part 数、XML 深度及文本大小限制；禁用外部实体/隐式联网；超限输入稳定失败并释放资源。 | IMP-02.1 |
+| [x] | IMP-02.2 资源预算 | [分层预算](../api/opc-inspection.md#result-budgets-and-failure-behavior)拒绝未知或放错层的配置项。ZIP 压缩/解压体积、part 数、XML 深度/文本量和关系数有边界测试，超限与取消后可原样重试。Chromium 外部关系及外部 DTD 样本验证零网络请求。 | IMP-02.1 |
 | [x] | IMP-02.3 方言与扩展识别 | 识别 Strict/Transitional、命名空间及 AlternateContent；[入口识别](../api/presentation-inspection.md)已覆盖主关系/根元素方言，[MCE 处理](../api/markup-compatibility.md)已覆盖分支选择、忽略/展开和扩展岛，且接入 OPC 关系；[方言准入](../api/presentation-dialects.md)、[来源报告](../api/import-session.md#mce-object-provenance)和[文件种类策略](../api/presentation-file-kinds.md)的三项叶子及依赖 IMP-02.1 均已验收。 | IMP-02.1 |
 | [ ] | IMP-03.1 文档骨架 | [结构检查](../api/pptx-inspection.md)已读取尺寸、页序、隐藏状态和源引用，覆盖空页序、缺失关系及重复身份；文档属性已有结构/词法读取；原生分节已有源身份/归属检查；Core 结构投影和显式内容模式的备注正文已有实现，备注页/母版继承、分节编辑保存及完整语义导入仍待完成。 | — |
 | [ ] | IMP-03.2 主题与源映射 | 记录 master/layout/theme 关系和源对象身份；有效值与来源分离，未解析继承报告到具体对象。 | IMP-03.1 |

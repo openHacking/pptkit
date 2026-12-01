@@ -740,6 +740,10 @@ test("OPC browser inventory verifies encoded media types, package references and
   const malformed = [
     [pack({ ...basicParts(), "_rels/.rels": relationships([{ Id: "bad", Type: "urn:root", Target: "absent.xml" }]) }, basicTypes()), {}, "package-invalid"],
     [valid, { limits: { maxXmlNodes: 1 } }, "package-limit-exceeded"],
+    [valid, { limits: { maxXmlPart: 1 } }, "RangeError"],
+    [valid, { zipLimits: { maxEntrys: 1 } }, "RangeError"],
+    [valid, { xmlLimits: { maxDepht: 1 } }, "RangeError"],
+    [pack({ "doc/name.xml": '<!DOCTYPE root SYSTEM "https://example.invalid/unloaded.dtd"><root/>' }), {}, "xml-unsupported"],
     [pack({ "doc/name.xml": "<a/>", "doc/NAME.xml": "<b/>" }), {}, "archive-duplicate-path"],
     [pack({ "../outside.xml": "<a/>" }), {}, "archive-path-invalid"],
     [pack({ "doc/name.xml": "<broken>" }), {}, "xml-invalid"],
@@ -757,17 +761,20 @@ test("OPC browser inventory verifies encoded media types, package references and
     const errors = [];
     for (const [bytes, options] of malformed) {
       try { await PPTKit.inspectOpcPackage(new Uint8Array(bytes), options); errors.push("accepted"); }
-      catch (error) { errors.push(error.code); }
+      catch (error) { errors.push(error.code ?? error.name); }
     }
+    const retried = await PPTKit.inspectOpcPackage(new Uint8Array(valid));
     return {
       parts: result.parts.length, target: result.relationships[0].targetPart, external: result.relationships[1].target,
       encoded: [part.name, part.entryName, part.contentType, part.xml.root.local, match.relationships[0].targetPart], errors,
+      retryMatches: JSON.stringify(result) === JSON.stringify(retried),
     };
   }, { valid: [...valid], encoded: [...encoded], malformed: malformed.map(([bytes, options]) => [[...bytes], options]) });
   assert.deepEqual(result, {
     parts: 4, target: "/doc/main.xml", external: "https://example.invalid/image.png",
     encoded: ["/doc/part.é", "doc/part.%c3%a9", "application/xml", "encoded", "/doc/part.é"],
     errors: malformed.map(([, , code]) => code),
+    retryMatches: true,
   });
   assert.equal(requests, 0);
 });

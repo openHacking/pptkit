@@ -205,3 +205,5 @@ The [presentation file-kind policy](../api/presentation-file-kinds.md) completes
 [MCE object provenance](../api/import-session.md#mce-object-provenance) completes IMP-02.3.2 with raw source indices for mapped slide drawings and notes-body identities. Both dialects have Node/Chromium evidence for branch selection, ProcessContent, opaque islands, and exact original-byte save.
 
 The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with encoded default-extension matching and package-level Node/Chromium acceptance for part names, type declarations, relationship targets and malformed input. IMP-02.3 also passes its dependency gate.
+
+[Layered inspection budget validation](../api/opc-inspection.md#result-budgets-and-failure-behavior) completes IMP-02.2. ZIP, XML and aggregate OPC checks reject unknown budget names before parsing and recover after cancellation or exact-boundary failures. The parent depends on IMP-01.

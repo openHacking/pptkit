@@ -2,6 +2,7 @@ import { SaxesParser } from "saxes";
 import { PackageInspectionError } from "../types/archive.js";
 import type { XmlExpandedName, XmlInspectionLimits, XmlInspectionOptions, XmlPartInspection } from "../types/xml.js";
 import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
+import { captureInspectionLimits } from "../utils/inspection-limits.js";
 
 export const DEFAULT_XML_LIMITS: Readonly<XmlInspectionLimits> = Object.freeze({ maxInputBytes: 8 * 1024 * 1024, maxCharacters: 4 * 1024 * 1024, maxNodes: 100000, maxDepth: 256, maxAttributesPerElement: 256, maxTextCharacters: 2 * 1024 * 1024, maxPendingCharacters: 128 * 1024 });
 export interface XmlAttribute extends XmlExpandedName { readonly value: string }
@@ -10,13 +11,6 @@ export type XmlNode = XmlElement | { kind: "text" | "cdata" | "comment"; value: 
 /** Includes prolog/epilog content; format readers ordinarily consume only root. */
 export interface XmlDocument { readonly children: XmlNode[]; readonly standalone?: string }
 
-function limitsFor(options: XmlInspectionOptions): XmlInspectionLimits {
-  if (!options || typeof options !== "object" || Array.isArray(options) || (options.limits !== undefined && (!options.limits || typeof options.limits !== "object" || Array.isArray(options.limits)))) throw new TypeError("Invalid XML inspection options");
-  if (options.partName !== undefined && typeof options.partName !== "string") throw new TypeError("XML partName must be a string");
-  const limits = { ...DEFAULT_XML_LIMITS, ...options.limits };
-  for (const [name, value] of Object.entries(limits)) if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid XML limit ${name}`);
-  return limits;
-}
 function detectEncoding(bytes: Uint8Array, part: string | undefined): XmlPartInspection["encoding"] {
   if ((bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0xfe && bytes[3] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0 && bytes[3] === 0)) throw new PackageInspectionError("xml-unsupported", "UTF-32 XML is outside the supported encoding profile.", part);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
@@ -27,7 +21,10 @@ function detectEncoding(bytes: Uint8Array, part: string | undefined): XmlPartIns
 
 /** Internal bounded XML reader. No AST or library parser instance crosses the public API. */
 export async function readXml(input: Uint8Array, options: XmlInspectionOptions = {}, retain = false, observe?: (metric: "characters" | "nodes" | "textCharacters", increment: number) => void): Promise<{ inspection: XmlPartInspection; root: XmlElement | undefined; document: XmlDocument | undefined; declaredEncoding: string | undefined }> {
-  const limits = limitsFor(options), signal = options.signal, part = options.partName;
+  if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Invalid XML inspection options");
+  const limits = captureInspectionLimits(DEFAULT_XML_LIMITS, options.limits, "XML");
+  const { signal, partName: part } = options;
+  if (part !== undefined && typeof part !== "string") throw new TypeError("XML partName must be a string");
   const abort = (): void => { if (signal?.aborted) throw new PackageInspectionError("operation-aborted", "XML inspection was aborted.", part); };
   if (!(input instanceof Uint8Array)) throw new TypeError("XML input must be Uint8Array");
   abort();

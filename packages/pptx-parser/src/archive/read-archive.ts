@@ -2,17 +2,12 @@ import { Inflate } from "fflate";
 import { PackageInspectionError, type ZipArchiveInspection, type ZipEntryInfo, type ZipInspectionLimits, type ZipInspectionOptions } from "../types/archive.js";
 import { updateCrc32 } from "./crc32.js";
 import { byteViewInfo, copyByteView } from "../utils/byte-view.js";
+import { captureInspectionLimits } from "../utils/inspection-limits.js";
 import { validateDeflate } from "./validate-deflate.js";
 
 export const DEFAULT_ZIP_LIMITS: Readonly<ZipInspectionLimits> = Object.freeze({ maxInputBytes: 64 * 1024 * 1024, maxEntries: 20000, maxEntryBytes: 64 * 1024 * 1024, maxExpandedBytes: 256 * 1024 * 1024, maxCompressionRatio: 1000, maxStalledInputBytes: 128 * 1024 });
 export interface IndexedEntry { info: ZipEntryInfo; start: number; end: number; local: number; recordEnd: number; central: number; centralEnd: number }
 function fail(code: PackageInspectionError["code"], message: string, entry?: string): never { throw new PackageInspectionError(code, message, entry); }
-function limitsFor(options: ZipInspectionOptions): ZipInspectionLimits {
-  if (!options || typeof options !== "object" || (options.limits !== undefined && (!options.limits || typeof options.limits !== "object" || Array.isArray(options.limits)))) throw new TypeError("Invalid ZIP inspection options");
-  const limits = { ...DEFAULT_ZIP_LIMITS, ...options.limits };
-  for (const [name, value] of Object.entries(limits)) if (!Number.isFinite(value) || value <= 0 || (name !== "maxCompressionRatio" && !Number.isSafeInteger(value))) throw new RangeError(`Invalid ZIP limit ${name}`);
-  return limits;
-}
 function checkAbort(signal: AbortSignal | undefined): void { if (signal?.aborted) fail("operation-aborted", "Archive inspection was aborted."); }
 function decodeName(bytes: Uint8Array, flags: number): string {
   if (!(flags & 0x800) && bytes.some((byte) => byte >= 128)) fail("archive-unsupported", "Legacy non-ASCII ZIP filename encoding is not supported.");
@@ -115,13 +110,14 @@ export function indexArchive(bytes: Uint8Array, limits: ZipInspectionLimits): In
 
 /** Internal payload reader. Public inspection returns only detached inventory metadata. */
 export async function readArchive(input: Uint8Array, options: ZipInspectionOptions = {}, retain = false): Promise<{ inspection: ZipArchiveInspection; parts: Map<string, Uint8Array> }> {
-  const limits = limitsFor(options);
+  if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Invalid ZIP inspection options");
+  const limits = captureInspectionLimits(DEFAULT_ZIP_LIMITS, options.limits, "ZIP", "maxCompressionRatio");
+  const signal = options.signal;
   if (!(input instanceof Uint8Array)) throw new TypeError("ZIP input must be Uint8Array");
-  checkAbort(options.signal);
+  checkAbort(signal);
   const view = byteViewInfo(input);
   if (view.shared) throw new TypeError("ZIP input must not use SharedArrayBuffer.");
   if (view.length > limits.maxInputBytes) fail("archive-limit-exceeded", "Compressed input exceeds maxInputBytes.");
-  const signal = options.signal;
   const bytes = copyByteView(input);
   const indexed = indexArchive(bytes, limits);
   await Promise.resolve(); checkAbort(signal);

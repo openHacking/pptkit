@@ -32,7 +32,7 @@ The result includes root qualified name/prefix/local name/namespace URI, detecte
 | `maxTextCharacters` | 2 Mi UTF-16 content units |
 | `maxPendingCharacters` | 128 Ki UTF-16 source units between parser events |
 
-`DEFAULT_XML_LIMITS` is frozen. Overrides must be positive safe integers. Input bytes, limits, part label and signal identity are captured before the first asynchronous yield. Mutating caller bytes/options cannot change the in-flight interpretation. The part label is diagnostic metadata, never a path or URL to load.
+`DEFAULT_XML_LIMITS` is frozen. Overrides must be positive safe integers. An unknown own enumerable limit name raises `RangeError`. Input bytes, limits, part label and signal identity are captured before the first asynchronous yield. Mutating caller bytes/options cannot change the in-flight interpretation. The part label is diagnostic metadata, never a path or URL to load.
 
 Decoding uses chunks of at most 1 KiB and yields a task every 32 chunks, allowing cancellation during large documents. Source/structure/content limits are enforced as parsing proceeds. `maxPendingCharacters` also bounds unfinished attribute values, names, comments, CDATA, declarations, PI and text before a final delimiter arrives. It measures a conservative source span between public parser events rather than a semantic token length; an event gap may include delimiters. A single long valid text run can exceed this limit even while total content remains below `maxTextCharacters`; callers needing such runs must raise both relevant limits explicitly.
 

@@ -5,6 +5,7 @@ import { DEFAULT_XML_LIMITS, readXml } from "../xml/read-xml.js";
 import type { XmlDocument, XmlElement } from "../xml/read-xml.js";
 import { captureConfiguration, MCE } from "../compatibility/configuration.js";
 import { processCompatibility } from "../compatibility/process.js";
+import { captureInspectionLimits } from "../utils/inspection-limits.js";
 import { asciiKey, iriReference, partName, relationshipSource, resolveInternal } from "./names.js";
 import { attributesOf, controlEncoding, CONTENT_TYPES_NS, elementsOf, mediaType, packageInvalid, RELATIONSHIPS_NS, RELATIONSHIPS_TYPE, XML_ID } from "./markup.js";
 
@@ -13,9 +14,9 @@ const TYPES_ENTRY = "[Content_Types].xml";
 interface Part extends OpcPartInfo { contentType: string; xml?: NonNullable<OpcPartInfo["xml"]>; markupCompatibility?: NonNullable<OpcPartInfo["markupCompatibility"]> }
 export function snapshotOptions(options: OpcInspectionOptions) {
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Invalid OPC inspection options");
-  for (const value of [options.limits, options.xmlLimits, options.zipLimits]) if (value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) throw new TypeError("Invalid OPC limit options");
-  const limits = { ...DEFAULT_OPC_LIMITS, ...options.limits }, xmlLimits = { ...DEFAULT_XML_LIMITS, ...options.xmlLimits }, zipLimits = { ...DEFAULT_ZIP_LIMITS, ...options.zipLimits };
-  for (const group of [limits, xmlLimits, zipLimits]) for (const [name, value] of Object.entries(group)) if (!Number.isFinite(value) || value <= 0 || (name !== "maxCompressionRatio" && !Number.isSafeInteger(value))) throw new RangeError(`Invalid OPC limit ${name}`);
+  const limits = captureInspectionLimits(DEFAULT_OPC_LIMITS, options.limits, "OPC");
+  const xmlLimits = captureInspectionLimits(DEFAULT_XML_LIMITS, options.xmlLimits, "XML");
+  const zipLimits = captureInspectionLimits(DEFAULT_ZIP_LIMITS, options.zipLimits, "ZIP", "maxCompressionRatio");
   return { limits, xmlLimits, zipLimits, signal: options.signal };
 }
 
