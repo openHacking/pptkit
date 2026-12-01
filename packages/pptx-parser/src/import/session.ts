@@ -1,5 +1,5 @@
 import { PresentationValidationError, type NormalizedPresentation, type ManagedPresentationDocument } from "@pptkit/core";
-import { PptxImportError, type ImportedPictureSource, type ImportedPresentation, type ImportDiagnostic, type ImportReport, type PptxSaveMode, type PptxSavePlan, type PptxSavePreparation, type PptxSaveReport, type PptxSessionLimits } from "../types/import.js";
+import { PptxImportError, type ImportedPictureSource, type ImportedPresentation, type ImportDiagnostic, type ImportReport, type PptxSaveMode, type PptxSavePlan, type PptxSavePreparation, type PptxSaveReport, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
 import { equalState, freezeReport, notSerializable, snapshot } from "./state.js";
 import { analyzeTextEdits, type FirstSlideNumberBinding, type SlideVisibilityBinding, type CoreMetadataBinding, type CustomPropertyBinding, type CustomPropertyInsertionSource, type TextEditGuard } from "./analyze-text-edits.js";
 import { analyzeDescriptionEdit } from './analyze-description-edit.js';
@@ -17,6 +17,19 @@ import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
 
 interface Slot { bytes?: Uint8Array; snapshot?: NormalizedPresentation; disposed: boolean; size: number }
 interface EditState { readonly sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]; readonly sectionProjection?: "collection-v1" | "collection-v2"; readonly decimalSave?: boolean; readonly currencySave?: boolean; readonly allowCoreRemovals?: boolean; readonly allowCoreStringRemovals?: boolean; readonly allowCoreInsertions?: boolean; readonly allowCustomInsertions?: boolean; readonly customInsertionSource?: CustomPropertyInsertionSource; readonly allowCustomRemovals?: boolean; readonly customPropertyBindings?: readonly CustomPropertyBinding[]; readonly metadataBindings?: readonly CoreMetadataBinding[]; readonly slideVisibilityBindings?: readonly SlideVisibilityBinding[]; readonly descriptionBindings?: readonly DrawingDescriptionBinding[]; readonly descriptionBatch?: boolean; readonly descriptionMixed?: boolean; readonly firstNumberBinding?: FirstSlideNumberBinding; readonly pictureSources?: readonly ImportedPictureSource[]; readonly chartBindings?: readonly ChartValueBinding[]; readonly chartLabelBindings?: readonly import("./chart-label-bindings.js").ChartLabelBinding[]; readonly chartOrderBindings?: readonly ChartSeriesOrderBinding[]; readonly bindings: readonly TextRunBinding[]; readonly guards: readonly TextEditGuard[]; readonly options: PptxInspectionOptions; readonly diagramPreview?: "cache"; readonly textFontProfile?: "script-families-v1" | "script-families-v2" | "script-families-v3"; readonly notesTextProfile?: "master-style-v1"; readonly fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1" }
+
+export function assertSaveLossConsent(losses: readonly Pick<SaveLoss, "id">[], accepted: unknown): void {
+  const mismatch = () => new PptxImportError("save-loss-consent-mismatch", "Consent must match the exact loss IDs required by this save plan.");
+  if (accepted === undefined && !losses.length) return;
+  if (!Array.isArray(accepted) || Object.getOwnPropertyDescriptor(accepted, "length")?.value !== losses.length) throw mismatch();
+  if (!losses.length) return;
+  const remaining = new Set(losses.map(loss => loss.id));
+  for (let index = 0; index < losses.length; index++) {
+    const entry = Object.getOwnPropertyDescriptor(accepted, String(index));
+    if (!entry || !("value" in entry) || typeof entry.value !== "string" || !remaining.delete(entry.value)) throw mismatch();
+  }
+}
+
 export function createSession(document: ManagedPresentationDocument, report: ImportReport, source: Uint8Array | undefined, limits: Readonly<Required<PptxSessionLimits>>, editState?: EditState): ImportedPresentation {
   const currentSnapshot = () => snapshot(document, limits.maxSnapshotValues);
   const sameState = (a: unknown, b: unknown) => equalState(a, b, limits.maxSnapshotValues);
@@ -56,10 +69,9 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
     const slot = plan && typeof plan === "object" ? ownership.get(plan) : undefined;
     if (!slot) throw new PptxImportError("plan-session-mismatch", "Save plan was not prepared by this session.");
     if (slot.disposed) throw new PptxImportError("plan-disposed", "The save plan has been disposed.");
-    if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some((key) => key !== "acceptLossIds")) throw new PptxImportError("save-loss-consent-mismatch", "Consent must use the exact plan loss IDs, not a generic override.");
-    const accepted = options.acceptLossIds;
-    if (accepted !== undefined && (!Array.isArray(accepted) || accepted.length !== 0)) throw new PptxImportError("save-loss-consent-mismatch", "This loss-free plan accepts no loss IDs.");
-    // Caller getters may synchronously edit or dispose the session/plan.
+    if (!options || typeof options !== "object" || Array.isArray(options) || Reflect.ownKeys(options).some((key) => key !== "acceptLossIds")) throw new PptxImportError("save-loss-consent-mismatch", "Consent must use the exact plan loss IDs, not a generic override.");
+    assertSaveLossConsent(plan.report.losses, options.acceptLossIds);
+    // User-supplied options may synchronously edit or dispose the session/plan.
     live();
     if (slot.disposed) throw new PptxImportError("plan-disposed", "The save plan has been disposed.");
     if (!sameState(slot.snapshot, currentSnapshot())) throw new PptxImportError("save-snapshot-stale", "The current Core document differs from the prepared snapshot.");

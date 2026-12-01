@@ -64,6 +64,8 @@ The write first validates the save session, plan, consent, ownership, liveness a
 
 Both modes call the public synchronous `session.assertSavePlanCurrent(plan, { acceptLossIds? })` immediately before dispatching the link or rename. `session.save()` is asynchronous, so the adapter cannot rely on its result for a final no-await freshness check. The guard performs the same ownership, consent, disposal and full normalized snapshot checks without copying or consuming the plan. Session edits, plan/session disposal and semantic changes in this final boundary reject before publication.
 
+The adapter passes the caller's indexed loss IDs to the session for validation before writing. For the final check it uses the IDs from the validated save report, so subsequent changes to the caller's array cannot change the consent used for this publication.
+
 ## Commit and failure outcomes
 
 The following failures occur before publication. The original target remains unchanged, the temporary name is removed when possible, reservation/path locks are released and the same plan can be retried:

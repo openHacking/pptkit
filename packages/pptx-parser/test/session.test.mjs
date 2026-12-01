@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { importPptx, inspectPptx, PptxImportError, DEFAULT_SESSION_LIMITS } from "../dist/index.js";
+import { assertSaveLossConsent } from "../dist/import/session.js";
 import { normalizePresentation, validatePresentation } from "@pptkit/core";
 import { metadataFixture, encodeMetadata, custom, GUID } from "./metadata-fixture.mjs";
 import { withSections } from "./sections-fixture.mjs";
@@ -277,8 +278,27 @@ test("cross-session, forged, prototype-derived and cloned plans cannot pass owne
 
 test("loss-free consent requires exactly no IDs and cannot be overridden by generic flags", async () => {
   const session = await open(), p = await plan(session);
-  for (const consent of [{ acceptLossIds: ["foreign"] }, { acceptLossIds: ["a", "a"] }, { acceptLossIds: "" }, { acceptLossIds: null }, { allowLossy: true }, { acceptLossIds: [], extra: true }, null, []]) await assert.rejects(session.save(p, consent), code("save-loss-consent-mismatch"));
+  const hiddenLength = new Proxy(["foreign"], { get(target, key, receiver) { return key === "length" ? 0 : Reflect.get(target, key, receiver); } });
+  const hiddenOverride = Object.defineProperty({}, "allowLossy", { value: true });
+  for (const consent of [{ acceptLossIds: ["foreign"] }, { acceptLossIds: ["a", "a"] }, { acceptLossIds: "" }, { acceptLossIds: null }, { acceptLossIds: hiddenLength }, { allowLossy: true }, { acceptLossIds: [], extra: true }, hiddenOverride, { [Symbol()]: true }, null, []]) await assert.rejects(session.save(p, consent), code("save-loss-consent-mismatch"));
   assert.ok((await session.save(p)).bytes.length); assert.ok((await session.save(p, { acceptLossIds: [] })).bytes.length); session.dispose();
+});
+
+test("nonempty loss consent is an exact set of indexed data from the selected plan", () => {
+  const losses = Object.freeze([{ id: "first-plan:text" }, { id: "first-plan:picture" }]);
+  const [text, picture] = losses.map(loss => loss.id);
+  const exact = Object.freeze([picture, text]);
+  const extra = [text, picture, "extra"];
+  const sparse = [text, ,];
+  const accessed = [text, picture];
+  Object.defineProperty(accessed, "1", { get: () => assert.fail("Consent slots must not invoke getters") });
+  const iterable = [text, "foreign"];
+  iterable[Symbol.iterator] = () => assert.fail("Consent arrays must not be iterated");
+  assert.doesNotThrow(() => assertSaveLossConsent(losses, exact));
+  for (const IDs of [undefined, [text], extra, [text, text], [text, "second-plan:picture"], sparse, accessed, iterable, { 0: text, 1: picture, length: 2 }]) {
+    assert.throws(() => assertSaveLossConsent(losses, IDs), code("save-loss-consent-mismatch"));
+  }
+  assert.doesNotThrow(() => assertSaveLossConsent(losses, exact));
 });
 
 test("plan disposal is idempotent, releases capacity and cannot invalidate independent plans or outputs", async () => {
@@ -421,6 +441,15 @@ test("option getters cannot change the document or lifecycle after the final sav
   const session = await open(), p = await plan(session);
   await assert.rejects(session.save(p, { get acceptLossIds() { session.document.addSlide({ id: "getter-edit" }); return []; } }), code("save-snapshot-stale"));
   session.document.removeSlide("getter-edit");
+  const consent = new Proxy([], {
+    getOwnPropertyDescriptor(target, key) {
+      if (key === "length") session.document.addSlide({ id: "descriptor-edit" });
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  await assert.rejects(session.save(p, { acceptLossIds: consent }), code("save-snapshot-stale"));
+  session.document.removeSlide("descriptor-edit");
+  assert.ok((await session.save(p)).bytes.length);
   const q = await plan(session);
   await assert.rejects(session.save(q, { get acceptLossIds() { q.dispose(); return []; } }), code("plan-disposed"));
   await assert.rejects(session.save(p, { get acceptLossIds() { session.dispose(); return []; } }), code("session-disposed"));

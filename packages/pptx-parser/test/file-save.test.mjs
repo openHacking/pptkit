@@ -159,6 +159,34 @@ test("invalid modes/options/foreign or forged snapshots and stale/foreign plans 
   assert.equal(hash(await fs.readFile(f.source)), hash(f.input));
 });
 
+test("file save validates indexed loss consent through the session without running array iterators", async t => {
+  const f = await fixture(t), output = path.join(f.directory, "consent.pptx");
+  const foreign = ["foreign"];
+  foreign[Symbol.iterator] = function* () {};
+  await assert.rejects(f.session.save(f.plan, { acceptLossIds: foreign }), code("save-loss-consent-mismatch"));
+  await assert.rejects(writePptxFile(f.session, f.plan, output, { mode: "create", acceptLossIds: foreign }), code("save-loss-consent-mismatch"));
+  const hiddenOverride = Object.defineProperty({ mode: "create" }, "allowLossy", { value: true });
+  await assert.rejects(writePptxFile(f.session, f.plan, output, hiddenOverride), /Unknown PPTX file write option/);
+  await assert.rejects(fs.stat(output), { code: "ENOENT" });
+  await noTemps(f.directory);
+
+  const empty = [];
+  empty[Symbol.iterator] = () => assert.fail("Consent arrays must not be iterated");
+  let modified = false;
+  const adapter = createPptxFileAdapter(instrument(async (event, perform) => {
+    if (event.method === "write" && !modified) {
+      empty.push("late");
+      modified = true;
+    }
+    return perform();
+  }));
+  const saved = await adapter.writeFile(f.session, f.plan, output, { mode: "create", acceptLossIds: empty });
+  assert.equal(modified, true);
+  assert.deepEqual(await fs.readFile(output), Buffer.from((await f.session.save(f.plan)).bytes));
+  assert.deepEqual(saved.report.losses, []);
+  await noTemps(f.directory);
+});
+
 test("exclusive create preserves existing regular files and symlinks without modifying their referents", async t => {
   const f = await fixture(t), link = path.join(f.directory, "link.pptx");
   await fs.symlink(f.source, link);

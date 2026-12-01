@@ -3279,3 +3279,9 @@ The review checked missing descendants, duplicate findings for directly omitted 
 The [content report](../api/content-import.md#partial-semantics-and-provenance) adds an ordered observation for each slide. An empty drawing tree, a missing tree, and a tree with only unclassified children have distinct states. A recognized drawing remains counted even when its group cannot produce a Core object. Unclassified child roots carry effective source locations and do not cause their descendants to be counted as known drawings.
 
 The Node matrix exercises all four states, unclassified children inside both mapped and omitted groups, an empty deck, structure projection, and frozen report arrays. The Chromium regression covers an explicit empty tree beside an effective MCE branch inside an omitted group in both dialects. Review checked that synthetic roots, inactive branches and opaque nested markup do not inflate the drawing count and that omitted drawings cannot appear as empty.
+
+## Exact save consent across byte and file entry points — IMP-09.6.2
+
+The [session guard](../api/import-session.md#save-workflow) checks caller-supplied indexed data against the authenticated plan's loss IDs. It accepts any ordering and rejects omissions, duplicates, extra or foreign IDs, holes and accessor entries. The [Node adapter](../api/file-save.md) uses the same guard before writing and rechecks the validated report's IDs immediately before publication.
+
+The regression reproduced a file write where a custom iterator concealed a foreign ID, while the byte entry rejected the same value. Both now reject it before publication. Tests cover exact retry, skipped iterators, arrays that report a false length through a property read, and synthetic nonempty loss sets. The existing freshness, disposal and atomic output checks still apply. Loss-bearing candidates and generated candidate-specific IDs remain open.

@@ -39,13 +39,13 @@ export function createPptxFileAdapter(io: FileIo) {
       const mode = options.mode, signal = options.signal;
       if (mode !== "create" && mode !== "replace") throw new TypeError("File write requires explicit create or replace mode.");
       const allowed = mode === "create" ? ["mode", "signal", "acceptLossIds"] : ["mode", "signal", "acceptLossIds", "expected"];
-      if (Object.keys(options).some(key => !allowed.includes(key))) throw new TypeError("Unknown PPTX file write option.");
+      if (Reflect.ownKeys(options).some(key => typeof key !== "string" || !allowed.includes(key))) throw new TypeError("Unknown PPTX file write option.");
       const accepted = options.acceptLossIds;
-      const consent = accepted === undefined ? {} : { acceptLossIds: Array.isArray(accepted) ? [...accepted] : accepted };
       const expected = mode === "replace" ? options.expected : undefined, expectedStat = expected && snapshots.get(expected);
       if (mode === "replace" && !expectedStat) throw new PptxFileError("file-snapshot-invalid", "Replace requires an authentic snapshot from this adapter instance.", filePath);
       checkPlatform(filePath); checkAbort(signal, filePath);
-      const saved = await session.save(plan, consent);
+      const saved = await session.save(plan, accepted === undefined ? {} : { acceptLossIds: accepted });
+      const consent = saved.report.losses.length ? { acceptLossIds: saved.report.losses.map(loss => loss.id) } : {};
       const sha256 = fileHash(saved.bytes);
       checkAbort(signal, filePath);
       let target: string;
