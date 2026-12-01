@@ -14,6 +14,7 @@ import type { TextRunBinding } from "./text-run-bindings.js";
 import type { PptxInspectionOptions } from "../types/structure.js";
 import { analyzeChartOrders, captureChartSeriesOrderRequests } from "./analyze-chart-order.js";
 import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
+import { rebuildDiagnostics } from "./rebuild-diagnostics.js";
 
 interface Slot { bytes?: Uint8Array; snapshot?: NormalizedPresentation; disposed: boolean; size: number }
 interface EditState { readonly sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]; readonly sectionProjection?: "collection-v1" | "collection-v2"; readonly decimalSave?: boolean; readonly currencySave?: boolean; readonly allowCoreRemovals?: boolean; readonly allowCoreStringRemovals?: boolean; readonly allowCoreInsertions?: boolean; readonly allowCustomInsertions?: boolean; readonly customInsertionSource?: CustomPropertyInsertionSource; readonly allowCustomRemovals?: boolean; readonly customPropertyBindings?: readonly CustomPropertyBinding[]; readonly metadataBindings?: readonly CoreMetadataBinding[]; readonly slideVisibilityBindings?: readonly SlideVisibilityBinding[]; readonly descriptionBindings?: readonly DrawingDescriptionBinding[]; readonly descriptionBatch?: boolean; readonly descriptionMixed?: boolean; readonly firstNumberBinding?: FirstSlideNumberBinding; readonly pictureSources?: readonly ImportedPictureSource[]; readonly chartBindings?: readonly ChartValueBinding[]; readonly chartLabelBindings?: readonly import("./chart-label-bindings.js").ChartLabelBinding[]; readonly chartOrderBindings?: readonly ChartSeriesOrderBinding[]; readonly bindings: readonly TextRunBinding[]; readonly guards: readonly TextEditGuard[]; readonly options: PptxInspectionOptions; readonly diagramPreview?: "cache"; readonly textFontProfile?: "script-families-v1" | "script-families-v2" | "script-families-v3"; readonly notesTextProfile?: "master-style-v1"; readonly fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1" }
@@ -121,7 +122,16 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
       try { if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed while preparing the save."); }
       catch (e) { if (e instanceof PptxImportError && e.code === "save-invalid-document") return invalidDocument(mode, e); throw e; }
       abort(signal);
-      if (mode !== "no-op" && !(mode === "edit" && editState)) return blocked(mode, "save-mode-unsupported", "Edit requires an explicit content preservation profile; rebuild and other preservation edits are not implemented.");
+      if (mode === "rebuild") {
+        let steps = 0;
+        const diagnostics = await rebuildDiagnostics(report, limits, async () => {
+          abort(signal);
+          if (++steps % 64 === 0) await yieldToCaller(signal);
+        });
+        abort(signal);
+        return blocked(mode, "save-mode-unsupported", "Rebuild requires a verified candidate and a complete loss inventory.", diagnostics);
+      }
+      if (mode === "edit" && !editState) return blocked(mode, "save-mode-unsupported", "Edit requires an explicit content preservation profile.");
       if (mode === "no-op" && !sameState(candidate, baseline)) return blocked(mode, "save-document-changed", "No-op save requires the normalized document to equal its imported baseline.");
       if (mode === "edit" && !orderRequests.length && !coreFields.length && !coreRemovals.length && !removalIds.length && !additionIndexes.length && sameState(candidate, baseline)) return blocked(mode, "save-edit-no-changes", "The mapped document is unchanged; prepare a no-op plan to retain original ZIP bytes.");
       const coreBindings = coreFields.map(field => editState?.metadataBindings?.find(binding => binding.field === field && binding.insert));

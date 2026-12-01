@@ -59,11 +59,13 @@ Node and Chromium verify identical provenance in Strict and Transitional fixture
 | --- | --- |
 | `prepareSave({ mode: "no-op" })` | Requires the full normalized Core state to equal the imported baseline. Produces a private, session-owned plan with `original-bytes` assurance. |
 | `prepareSave({ mode: "edit" })` | Default: blocked `save-mode-unsupported`. Explicit text, chart-value or [first-slide-number](first-slide-number-save.md) profiles can produce a `scoped-preservation` plan for their admitted changes; unsupported mixed edits block the entire plan. See [text profile gates](text-edit-save.md#preparation-report-and-source-guards). |
-| `prepareSave({ mode: "rebuild" })` | Returns blocked `save-mode-unsupported`; per-feature loss enumeration and exporter integration remain pending. |
+| `prepareSave({ mode: "rebuild" })` | Returns blocked `save-mode-unsupported` with source-side diagnostics. |
 | `save(plan, { acceptLossIds? })` | Validates ownership, liveness, normalized freshness and consent; returns a new caller-owned byte array and the frozen report. No filesystem writes, new fetching or source rebasing. |
 | `assertSavePlanCurrent(plan, { acceptLossIds? })` | Synchronously performs the same ownership, liveness, normalized freshness and consent checks without copying or consuming the plan. Node output calls it immediately before publication; ordinary callers normally use `save`. |
 
 Blocked preparation has `status: "blocked"`, diagnostics and `assurance: "none"`, with no plan or bytes. Invalid Core state includes located Core diagnostics where available. A changed baseline blocks no-op with `save-document-changed`; changes during preparation block with `save-snapshot-stale`. Resource exhaustion, cancellation and invalid lifecycle/consent use typed `PptxImportError` codes.
+
+Rebuild preparation reports when content projection is required, when a slide's effective drawing tree is missing, and where unclassified tree children occur. In content mode it also reports unsupported or fallback import and fresh-export observations. Each `rebuild-source-observation` includes the source location, available slide and Core element IDs, and an `importFindingId` that identifies the original observation in the session's import report. The generic part-level finding is omitted from these diagnostics. Verified candidate output and complete loss enumeration are still required before a plan can present losses for consent.
 
 All current ready plans are loss-free. Omit `acceptLossIds` or pass an empty array. The consent guard compares the exact set of loss IDs in the authenticated plan with the caller's own indexed array values, in any order. Missing, extra, foreign or repeated IDs, sparse arrays, accessor entries, non-array values and extra consent flags such as `allowLossy` reject. The guard skips custom iterators. Loss-bearing preparation still requires complete loss coverage and candidate validation.
 
@@ -89,7 +91,7 @@ Import options extend `OpcInspectionOptions` with `projection`, explicit edit pr
 | `maxTextStyleProperties` | 500,000 | Selected text-style provenance records in content projection. Shared style sources are parsed once; each local target record counts. See [text style inheritance](text-style-inheritance.md). |
 | `maxTextStyleDependencies` | 1,000,000 | Sum of selected text-style `resolvedFrom` locations, including repeated shared palette/transform uses. Independent from the property count. |
 | `maxSnapshotValues` | 1000000 | Bounds normalized values/pairs scheduled during snapshot validation and equality; cycles and non-record runtime objects reject, shared acyclic data is allowed. |
-| `maxSaveAnalysisWork` | 16 Mi units | Bounds whole-candidate value/path traversal and source guard analysis for text edits. |
+| `maxSaveAnalysisWork` | 16 Mi units | Bounds candidate value/path traversal, source guard analysis for text edits, and rebuild diagnostic scanning. |
 | `maxSaveChanges` | 10,000 | Bounds complete change/diagnostic reports and per-part XML edit requests; exhaustion throws without truncating a plan. |
 | `maxSaveValidationBytes` | 128 MiB | Combined expanded source/candidate payloads during edit comparison. |
 | `maxSaveValidationWork` | 512 Mi units | Independent source/candidate comparison work. |

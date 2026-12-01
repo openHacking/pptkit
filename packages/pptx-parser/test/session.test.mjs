@@ -264,6 +264,10 @@ test("edit and rebuild modes block explicitly without plans, bytes or a misleadi
     assert.deepEqual(Object.keys(result).sort(), ["report", "status"]);
     assert.equal(result.status, "blocked"); assert.equal(result.report.mode, mode); assert.equal(result.report.assurance, "none");
     assert.equal(result.report.diagnostics[0].code, "save-mode-unsupported"); frozen(result);
+    if (mode === "rebuild") {
+      assert.deepEqual(result.report.diagnostics.map(item => item.code), ["save-mode-unsupported", "rebuild-content-projection-required"]);
+      assert.deepEqual(result.report.losses, []);
+    }
   }
   assert.ok((await session.save(await plan(session))).bytes.length); session.dispose();
 });

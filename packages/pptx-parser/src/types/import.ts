@@ -28,6 +28,8 @@ export interface ImportDiagnostic {
   readonly elementId?: string;
   /** Core validation path, distinct from an OOXML source path. */
   readonly documentPath?: string;
+  /** Correlates a save diagnostic to a finding in the session's import report. */
+  readonly importFindingId?: string;
 }
 export interface ImportSourceIdentity {
   readonly kind: "presentation" | "slide" | "master" | "layout" | "element" | "asset" | "notes";

@@ -74,7 +74,7 @@ test("nested groups rebase child origins once while retaining scale and local ro
 });
 
 test("unknown effects, properties, namespaces and siblings are located per object and per operation", async () => {
-  const f = contentFixture(shape({ props: '<a:effectLst><a:outerShdw blurRad="100"/></a:effectLst>', nv: 'future="value"' }) + '<p:pic><p:nvPicPr><p:cNvPr id="3" name="Image"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr></p:pic>' + '<x:sp xmlns:x="urn:unknown"/>');
+  const f = contentFixture(shape({ props: '<a:effectLst><a:outerShdw blurRad="100"/></a:effectLst>', nv: 'future="value"' }) + '<p:pic><p:nvPicPr><p:cNvPr id="3" name="Video"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="video"/></p:nvPr></p:nvPicPr></p:pic>' + '<x:sp xmlns:x="urn:unknown"/>');
   const input = encodeStructure(f), s = await open(input);
   assert.equal(elements(s).length, 1);
   const fields = unhandled(s);
@@ -86,7 +86,34 @@ test("unknown effects, properties, namespaces and siblings are located per objec
   const prepared = await s.prepareSave({ mode: "no-op" }); assert.equal(prepared.status, "ready");
   assert.equal(Buffer.compare(Buffer.from((await s.save(prepared.plan)).bytes), input), 0);
   assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
-  assert.equal((await s.prepareSave({ mode: "rebuild" })).status, "blocked"); s.dispose();
+  const rebuild = await s.prepareSave({ mode: "rebuild" });
+  assert.equal(rebuild.status, "blocked");
+  assert.equal(rebuild.report.assurance, "none");
+  assert.deepEqual(rebuild.report.losses, []);
+  const observations = rebuild.report.diagnostics.filter(item => item.code === "rebuild-source-observation");
+  const byId = new Map(s.report.findings.map(item => [item.id, item]));
+  const evidence = observations.map(item => byId.get(item.importFindingId));
+  assert.ok(evidence.some(item => item.operation === "export" && item.source.sourceObjectId === "3" && item.feature === "drawing.pic"));
+  assert.ok(evidence.some(item => item.source.path.endsWith("/a:videoFile[1]") && item.source.sourceObjectId === "3" && item.feature === "drawing.media"));
+  assert.ok(observations.some(item => item.source.path.includes("effectLst") && item.elementId === "source-slide-300-object-2"));
+  assert.ok(rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-root-unclassified" && item.source.path.endsWith("/x:sp[1]")));
+  assert.ok(rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-tree-missing" && item.source.part === "/deck/a.xml"));
+  assert.ok(evidence.every(item => item.feature !== "source-part-content"));
+  assert.deepEqual(await s.prepareSave({ mode: "rebuild" }), rebuild);
+  assert.deepEqual(Buffer.from((await s.save(prepared.plan)).bytes), Buffer.from(input));
+  s.dispose();
+});
+
+test("rebuild observations obey save analysis and diagnostics budgets without consuming no-op plans", async () => {
+  for (const sessionLimits of [{ maxSaveChanges: 1 }, { maxSaveAnalysisWork: 1 }]) {
+    const input = bytes(shape());
+    const session = await open(input, { sessionLimits: { ...sessionLimits, maxLivePlans: 1 } });
+    try {
+      const original = await session.prepareSave({ mode: "no-op" });
+      await assert.rejects(session.prepareSave({ mode: "rebuild" }), errorCode("save-limit-exceeded"));
+      assert.deepEqual(Buffer.from((await session.save(original.plan)).bytes), Buffer.from(input));
+    } finally { session.dispose(); }
+  }
 });
 
 test("supported text alpha/transforms map while unknown transforms and unresolved script/theme fonts remain reported", async () => {

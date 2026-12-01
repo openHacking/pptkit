@@ -762,7 +762,8 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
         const rawIndex = Array.from(document.getElementsByTagName("*")).indexOf(selected) + 1;
         const session = await PPTKit.importPptx(Uint8Array.from(bytes), { projection: "content" });
         try {
-          return { rawIndex, findings: session.report.findings.filter(f => f.feature === "drawing.sp"), coverage: session.report.slideDrawingCoverage };
+          const rebuild = await session.prepareSave({ mode: "rebuild" });
+          return { rawIndex, findings: session.report.findings.filter(f => f.feature === "drawing.sp"), coverage: session.report.slideDrawingCoverage, rebuild };
         } finally { session.dispose(); }
       }, { bytes: Array.from(bytes), raw, p: fixture.P, mc: mceNamespace });
       assert.deepEqual(actual.findings, node.report.findings.filter(f => f.feature === "drawing.sp"));
@@ -774,6 +775,10 @@ test("omitted group descendants report the selected MCE drawing at its raw XML i
         ["present", 2, 0, 0],
         ["empty", 0, 0, 0],
       ]);
+      assert.deepEqual(actual.rebuild, await node.prepareSave({ mode: "rebuild" }));
+      assert.equal(actual.rebuild.status, "blocked");
+      assert.ok(actual.rebuild.report.diagnostics.some(item => item.source?.elementIndex === actual.rawIndex && item.source.sourceObjectId === "5"));
+      assert.equal(actual.rebuild.report.diagnostics.some(item => item.code === "rebuild-drawing-tree-missing"), false);
     } finally { node.dispose(); }
   }
 });

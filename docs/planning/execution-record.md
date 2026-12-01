@@ -3285,3 +3285,9 @@ The Node matrix exercises all four states, unclassified children inside both map
 The [session guard](../api/import-session.md#save-workflow) checks caller-supplied indexed data against the authenticated plan's loss IDs. It accepts any ordering and rejects omissions, duplicates, extra or foreign IDs, holes and accessor entries. The [Node adapter](../api/file-save.md) uses the same guard before writing and rechecks the validated report's IDs immediately before publication.
 
 The regression reproduced a file write where a custom iterator concealed a foreign ID, while the byte entry rejected the same value. Both now reject it before publication. Tests cover exact retry, skipped iterators, arrays that report a false length through a property read, and synthetic nonempty loss sets. The existing freshness, disposal and atomic output checks still apply. Loss-bearing candidates and generated candidate-specific IDs remain open.
+
+## Source diagnostics on rebuild preparation — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) now locates the missing content projection, missing slide drawing trees, unclassified drawing roots and existing fallback or unsupported import/export findings. Each source observation points back to its import finding. The draft report remains blocked with no candidate, assurance or approved losses.
+
+Tests cover a mapped drawing with an unknown effect, a source-only video declaration, unknown siblings, missing and present-empty trees, and selected MCE branches. Node and Chromium compare the blocked report in both dialects. The review checked that an empty Core slide cannot mask omitted source objects, generic part findings do not crowd out exact paths, blocked observations cannot be accepted as losses, and budget exhaustion leaves an existing no-op plan usable.
