@@ -11,6 +11,7 @@ import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent } from "./project-content.js";
 import { projectStructure } from "./project-structure.js";
+import { chartXmlOmissions } from "./rebuild-chart-xml-losses.js";
 import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
 import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
@@ -101,6 +102,12 @@ export async function prepareRebuildCandidate(
       sourceCandidate = originalBytes;
     }
     const xmlLosses: Omit<SaveLoss, "id">[] = [];
+    const recordXmlLoss = (loss: Omit<SaveLoss, "id">) => {
+      if (xmlLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
+      xmlLosses.push(loss);
+    };
+    const omitSlideXml = slideXmlOmissions(report.inspection, recordXmlLoss);
+    const omitChartXml = chartXmlOmissions(report.inspection, recordXmlLoss);
     const comparison = await comparePackagesWithXmlOmissions(source, sourceCandidate, {
       ...options,
       profile: "opc-xml-v1",
@@ -109,10 +116,7 @@ export async function prepareRebuildCandidate(
         maxTotalExpandedBytes: remainingBytes(),
         maxWorkUnits: remainingWork(),
       },
-    }, slideXmlOmissions(report.inspection, loss => {
-      if (xmlLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
-      xmlLosses.push(loss);
-    }));
+    }, async (part, document, work) => await omitSlideXml(part, document, work) ?? await omitChartXml(part, document, work));
     if (comparison.truncated) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exceeds maxSaveChanges.");
     const changed = comparison.differences.find(difference => difference.code !== "part-removed");
     if (changed) return blocked("A retained package part or relationship differs from the source projection.", {

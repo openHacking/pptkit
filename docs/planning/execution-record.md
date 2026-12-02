@@ -3339,3 +3339,9 @@ Review checked that ordinary OPC comparison still reports the source XML differe
 [Rebuild preparation](../api/import-session.md#save-workflow) identifies explicit baseline shifts, capitalization, kerning thresholds, character spacing and unmodified RGB highlights on regular runs. The mixed fixture contains two paragraphs, retained bold and italic styling, and a hyperlink with tooltip. It verifies a shape effect and several run properties in the same candidate. Node checks distinct source paths and stable keys, and standalone Chromium verifies exact consent and candidate bytes.
 
 Review checked that the ordinary comparator still reports the source XML differences, repeated properties on different runs get distinct keys, nearby hyperlink history stays visible as a mismatch, and invalid values, namespaced lookalikes, non-RGB highlights and insertion formatting stay outside the omission profile.
+
+## Chart series trendline losses in rebuilds — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) reports each omitted local trendline in a slide-linked classic chart. The Node fixture covers two trendlines on one series, another on a second series, and a separate shape effect in the same deck. Node and Chromium compare exact candidate bytes and require consent for each reported omission. Node verifies unchanged workbook bytes for the unedited rebuild, then checks stable loss keys and matching cache and workbook values after reordering and editing the series.
+
+Review checked that ordinary package comparison still sees the source differences, a series can have distinct losses at the same source index, and unsupported labels, attributes and values block the whole plan. An adjacent chart cache comment, an extra workbook payload and an added chart relationship also block preparation.

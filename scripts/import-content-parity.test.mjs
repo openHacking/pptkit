@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -892,6 +892,7 @@ test("standalone Chromium rebuild verifies shared images after slide reordering"
 for (const [description, fixture, omittedConsent] of [
   ["shape effect", rebuildShapeEffectFixture, "rebuild.shape-effect.softEdge"],
   ["mixed-text formatting property", rebuildTextRunFixture, "rebuild.text-run.highlight"],
+  ["chart trendline", rebuildTrendlineFixture, "rebuild.chart-series.trendline"],
 ]) test(`standalone Chromium rebuild reports and requires consent for each omitted ${description}`, async t => {
   const { source, candidate } = await fixture();
   const node = await importPptx(source, { projection: "content" });
@@ -912,7 +913,8 @@ for (const [description, fixture, omittedConsent] of [
       if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
       const { losses } = prepared.plan.report;
       let incomplete;
-      try { await session.save(prepared.plan, { acceptLossIds: losses.filter(loss => loss.feature !== omittedConsent).map(loss => loss.id) }); }
+      const missing = losses.find(loss => loss.feature === omittedConsent);
+      try { await session.save(prepared.plan, { acceptLossIds: losses.filter(loss => loss !== missing).map(loss => loss.id) }); }
       catch (error) { incomplete = error.code; }
       const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
       return { incomplete, losses: saved.report.losses.map(({ id, ...loss }) => loss), bytes: Array.from(saved.bytes) };

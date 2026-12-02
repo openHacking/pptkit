@@ -63,3 +63,33 @@ export async function rebuildAssetFixture() {
   second.addElement({ type: "image", assetId: shared.id, name: "Shared", fit: "stretch", box: { x: 80, y: 20, width: 80, height: 40 } });
   return (await generatePptx(document)).bytes;
 }
+
+export async function rebuildTrendlineFixture(chartType = "line") {
+  const document = createPresentation();
+  const xy = chartType === "scatter" || chartType === "bubble";
+  const series = [{ name: "Revenue", values: [1, 2, 5] }, { name: "Profit", values: [1, 1, 3] }];
+  document.addSlide({ elements: [
+    { type: "chart", chartType, box: { x: 0, y: 0, width: 400, height: 300 },
+      ...(xy ? { series: series.map(({ name, values }) => ({ name, xValues: [1, 2, 3], yValues: values,
+        ...(chartType === "bubble" ? { sizes: [1, 2, 3] } : {}) })) } : { categories: ["A", "B", "C"], series }) },
+    { type: "shape", shape: "rect", box: { x: 410, y: 0, width: 100, height: 80 } },
+  ] });
+  const candidate = (await generatePptx(document)).bytes;
+  const parts = readGeneratedZip(candidate);
+  const types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const chart = "ppt/charts/chart1.xml", slide = "ppt/slides/slide1.xml";
+  const workbook = [...parts.keys()].find(name => name.endsWith(".xlsx"));
+  const trendlines = [
+    '<c:trendline><c:name>Growth</c:name><c:trendlineType val="linear"/><c:forward val="1.5"/><c:dispRSqr val="1"/><c:dispEq val="true"/></c:trendline>' +
+      '<c:trendline><c:trendlineType val="poly"/><c:order val="2"/></c:trendline>',
+    '<c:trendline><c:trendlineType val="movingAvg"/><c:period val="2"/></c:trendline>',
+  ];
+  let seriesIndex = 0;
+  const xml = parts.get(chart).toString().replace(/<c:ser>.*?<\/c:ser>/g,
+    value => value.replace(/<c:(?:cat|xVal)>/, data => trendlines[seriesIndex++] + data));
+  parts.set(slide, parts.get(slide).toString().replace("</p:spPr>", '<a:effectLst><a:softEdge rad="12700"/></a:effectLst></p:spPr>'));
+  const packWithChart = (chartXml = xml, extras = []) =>
+    pack(Object.fromEntries(new Map([...parts, [chart, chartXml], ...extras])), types);
+  return { source: packWithChart(), candidate, chart, workbook, xml, packWithChart };
+}

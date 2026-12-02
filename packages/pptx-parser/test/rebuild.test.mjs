@@ -9,7 +9,7 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
@@ -200,6 +200,105 @@ test("rebuild leaves unclassified text formatting and hyperlink changes outside 
       assert.deepEqual(prepared.report.losses, [], label);
       assert.equal(prepared.report.diagnostics.at(-1).source.part, "/ppt/slides/slide1.xml", label);
       assert.ok(prepared.report.diagnostics.at(-1).source.path, label);
+    } finally { session.dispose(); }
+  }
+});
+
+test("rebuild accounts for each chart trendline and preserves the source cache, workbook, and relationships", async () => {
+  const { source, candidate, chart, workbook } = await rebuildTrendlineFixture();
+  const part = "/" + chart;
+  const session = await open(source);
+  try {
+    assert.deepEqual((await compareOpcPackages(source, candidate, { profile: "opc-xml-v1" })).differences.map(item => item.part),
+      [part, "/ppt/slides/slide1.xml"]);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses } = prepared.plan.report;
+    const prefix = "/c:chartSpace[1]/c:chart[1]/c:plotArea[1]/c:lineChart[1]";
+    assert.deepEqual(losses.slice(0, 3).map(loss => [loss.feature, loss.source]), [
+      ["rebuild.chart-series.trendline", { part, path: prefix + "/c:ser[1]/c:trendline[1]", sourceObjectId: "0" }],
+      ["rebuild.chart-series.trendline", { part, path: prefix + "/c:ser[1]/c:trendline[2]", sourceObjectId: "0" }],
+      ["rebuild.chart-series.trendline", { part, path: prefix + "/c:ser[2]/c:trendline[1]", sourceObjectId: "1" }],
+    ]);
+    assert.deepEqual(losses.slice(3).map(loss => loss.feature), ["rebuild.shape-effect.softEdge", "rebuild.package-serialization"]);
+    assert.equal(new Set(losses.map(loss => loss.key)).size, losses.length);
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: losses.filter((_, index) => index !== 1).map(loss => loss.id) }),
+      { code: "save-loss-consent-mismatch" });
+    const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
+    assert.deepEqual(saved.bytes, candidate);
+    assert.deepEqual(readGeneratedZip(saved.bytes).get(workbook), readGeneratedZip(source).get(workbook));
+
+    const [slide] = session.document.slides;
+    const [sourceChart] = slide.elements;
+    slide.replaceElement(sourceChart.id, {
+      ...sourceChart,
+      series: [...sourceChart.series].reverse().map((series, index) => ({ ...series, values: index === 0 ? [7, 8, 9] : [11, 12, 13] })),
+    });
+    const edited = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edited.status, "ready", JSON.stringify(edited.report?.diagnostics.at(-1)));
+    assert.deepEqual(edited.plan.report.losses.map(loss => loss.key), losses.map(loss => loss.key));
+    const editedOutput = await session.save(edited.plan, { acceptLossIds: edited.plan.report.losses.map(loss => loss.id) });
+    const editedParts = readGeneratedZip(editedOutput.bytes);
+    const chartXml = editedParts.get(chart).toString();
+    assert.doesNotMatch(chartXml, /<c:trendline\b/);
+    assert.deepEqual(Array.from(chartXml.matchAll(/<c:val>.*?<c:pt idx="0"><c:v>([^<]+)<\/c:v>/g), match => match[1]), ["7", "11"]);
+    const sheet = readGeneratedZip(editedParts.get(workbook)).get("xl/worksheets/sheet1.xml").toString();
+    assert.match(sheet, /<c r="B2"><v>7<\/v><\/c>/);
+    assert.match(sheet, /<c r="C2"><v>11<\/v><\/c>/);
+    const reopened = await open(editedOutput.bytes);
+    try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+    finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild locates trendlines in each admitted classic chart family", async () => {
+  for (const [family, fit, name] of [
+    ["area", "log", "logarithmic"],
+    ["bar", "exp", "exponential"],
+    ["bubble", "power", "power"],
+    ["scatter", "linear", "linear"],
+  ]) {
+    const { candidate, xml, packWithChart } = await rebuildTrendlineFixture(family);
+    const session = await open(packWithChart(xml.replace('val="linear"', `val="${fit}"`)));
+    try {
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+      const { losses } = prepared.plan.report;
+      const trendlines = losses.filter(loss => loss.feature === "rebuild.chart-series.trendline");
+      assert.equal(trendlines.length, 3, family);
+      assert.ok(trendlines[0].reason.includes(name), family);
+      assert.ok(trendlines[0].source.path.includes(`/c:${family}Chart[1]/c:ser[1]/`), family);
+      assert.deepEqual((await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) })).bytes, candidate, family);
+    } finally { session.dispose(); }
+  }
+});
+
+test("trendline loss consent cannot hide auxiliary payloads or changes to chart data dependencies", async () => {
+  const { candidate, chart, workbook, xml, packWithChart } = await rebuildTrendlineFixture();
+  const parts = readGeneratedZip(candidate);
+  const bookParts = readGeneratedZip(parts.get(workbook));
+  const bookTypes = bookParts.get("[Content_Types].xml");
+  bookParts.delete("[Content_Types].xml");
+  bookParts.set("xl/retained.xml", "<retained/>");
+  const workbookWithPayload = pack(Object.fromEntries(bookParts), bookTypes);
+  const relationshipsPart = "ppt/charts/_rels/chart1.xml.rels";
+  const modifiedRelationships = parts.get(relationshipsPart).toString().replace("</Relationships>",
+    '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://example.test/asset.png" TargetMode="External"/></Relationships>');
+  for (const [label, source, expectedPart] of [
+    ["unsupported trendline label", packWithChart(xml.replace("</c:trendline>", "<c:trendlineLbl><c:layout/></c:trendlineLbl></c:trendline>")), chart],
+    ["unknown trendline attribute", packWithChart(xml.replace("<c:trendline>", '<c:trendline hidden="1">')), chart],
+    ["invalid polynomial order", packWithChart(xml.replace('<c:order val="2"/></c:trendline>', '<c:order val="7"/></c:trendline>')), chart],
+    ["nonfinite extrapolation", packWithChart(xml.replace('val="1.5"', 'val="INF"')), chart],
+    ["unmodeled adjacent chart data", packWithChart(xml.replace('<c:ptCount val="3"/>', '<c:ptCount val="3"/><!--retain chart cache-->')), chart],
+    ["extra workbook payload", packWithChart(xml, [[workbook, workbookWithPayload]]), workbook],
+    ["extra chart relationship", packWithChart(xml, [[relationshipsPart, modifiedRelationships]]), relationshipsPart],
+  ]) {
+    const session = await open(source);
+    try {
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "blocked", label);
+      assert.deepEqual(prepared.report.losses, [], label);
+      assert.equal(prepared.report.diagnostics.at(-1).source.part, "/" + expectedPart, label);
     } finally { session.dispose(); }
   }
 });
