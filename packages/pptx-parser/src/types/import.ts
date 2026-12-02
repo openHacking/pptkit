@@ -287,6 +287,10 @@ export interface SaveLoss {
   readonly source?: PptxSourceLocation;
   readonly slideId?: string;
   readonly elementId?: string;
+  /** Core authoring path when the lost content has no source XML location. */
+  readonly documentPath?: string;
+  /** Authored timeline stage identity when the loss refers to a stage. */
+  readonly stageId?: string;
   readonly reason: string;
   readonly impact: string;
   readonly alternative?: string;

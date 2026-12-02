@@ -167,7 +167,7 @@ Experimental [Fade transitions](slide-transitions.md) serialize native page timi
 
 ## Authored event timeline admission
 
-Slides with the [bound foreground timing extension](slide-event-timeline.md) reject by default with `PptxExportError` and frozen per-stage diagnostics before asset/file work. Native timing mapping is not implemented. Explicit `eventTimelineMode: "omit"` authorizes static output and emits `event-timeline-omitted` for every stage, without mutating the document; this omission occurs before requested pagination. Earlier untimed calls retain their output.
+Slides with the [bound foreground timing extension](slide-event-timeline.md) reject by default before asset resolution or file output. The foreground timing check reports `PptxExportError` with frozen per-stage diagnostics. Explicit `eventTimelineMode: "omit"` emits `event-timeline-omitted` for each omitted stage or empty timeline. It removes the foreground timing from the private output candidate before media planning and pagination.
 
 See [direct table borders](table-borders.md) for merged logical/perimeter border encoding, `table-border-segmented-native` and `table-transform-grouped`. Rotated/flipped native tables use groups; identity/action stay on the root, opacity applies once, and native application parity remains partial.
 

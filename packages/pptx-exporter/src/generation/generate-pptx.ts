@@ -43,6 +43,7 @@ export async function generatePptxWith(
   const loadContext = { ...(signal ? { signal } : {}), ...(maxAssetBytes !== undefined ? { maxAssetBytes } : {}), ...(externalImageValidation ? { externalImageValidation } : {}) };
   const resolvedLoader = createAssetLoader(loadAsset, resolveAsset, signal, maxAssetBytes);
   const normalized = normalizePresentation(document);
+  const timelineWarnings = eventTimelineMode === "omit" ? prepareEventTimelineOutput(normalized, "omit") : [];
   const external = resolveMedia ? new Map<string, NormalizedAsset>() : undefined;
   let video = planMp4Video(normalized, videoMode, maxAssetBytes, signal, external);
   let audio = planWaveAudio(normalized, audioMode, maxAssetBytes, signal, external);
@@ -54,7 +55,7 @@ export async function generatePptxWith(
   })) throw new RangeError("PPTX slide width and height must serialize to 914400–51206400 EMU (72–4032 pt).");
   const effectiveFirstSlideNumber = firstSlideNumber ?? normalized.firstSlideNumber;
   if (effectiveFirstSlideNumber !== undefined && effectiveFirstSlideNumber > 9999) throw new RangeError("The native first slide number must be from 0 to 9999.");
-  const timelineWarnings = prepareEventTimelineOutput(normalized, eventTimelineMode);
+  if (eventTimelineMode === "reject") prepareEventTimelineOutput(normalized, "reject");
   const layout = resolveNormalizedLayout(normalized, layoutOptions);
   if (resolveMedia && external?.size) {
     const maxBytes = Math.min(maxAssetBytes ?? 64 * 1024 * 1024, 64 * 1024 * 1024);

@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -894,10 +894,12 @@ for (const [description, fixture, omittedConsent, options = { projection: "conte
   ["mixed-text formatting property", rebuildTextRunFixture, "rebuild.text-run.highlight"],
   ["chart trendline", rebuildTrendlineFixture, "rebuild.chart-series.trendline"],
   ["media content type hint", rebuildMediaFixture, "rebuild.media.content-type-hint", rebuildMediaOptions],
+  ["authored timeline stage", rebuildAuthoredTimelineFixture, "rebuild.authored-event-timeline.stage"],
 ]) test(`standalone Chromium rebuild reports and requires consent for each omitted ${description}`, async t => {
-  const { source, candidate } = await fixture();
+  const { source, candidate, timeline } = await fixture();
   const node = await importPptx(source, options);
   t.after(() => node.dispose());
+  if (timeline) node.document.slides[0].setEventTimeline(timeline);
   const expected = await node.prepareSave({ mode: "rebuild" });
   assert.equal(expected.status, "ready", JSON.stringify(expected.report?.diagnostics.at(-1)));
 
@@ -907,9 +909,10 @@ for (const [description, fixture, omittedConsent, options = { projection: "conte
   const requests = [];
   page.on("request", request => requests.push(request.url()));
   await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
-  const actual = await page.evaluate(async ({ source, omittedConsent, options }) => {
+  const actual = await page.evaluate(async ({ source, omittedConsent, options, timeline }) => {
     const session = await PPTKit.importPptx(Uint8Array.from(source), options);
     try {
+      if (timeline) session.document.slides[0].setEventTimeline(timeline);
       const prepared = await session.prepareSave({ mode: "rebuild" });
       if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
       const { losses } = prepared.plan.report;
@@ -920,7 +923,7 @@ for (const [description, fixture, omittedConsent, options = { projection: "conte
       const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
       return { incomplete, losses: saved.report.losses.map(({ id, ...loss }) => loss), diagnostics: saved.report.diagnostics, bytes: Array.from(saved.bytes) };
     } finally { session.dispose(); }
-  }, { source: Array.from(source), omittedConsent, options });
+  }, { source: Array.from(source), omittedConsent, options, timeline });
   assert.equal(actual.incomplete, "save-loss-consent-mismatch");
   assert.deepEqual(actual.losses, expected.plan.report.losses.map(({ id, ...loss }) => loss));
   assert.deepEqual(actual.diagnostics, expected.plan.report.diagnostics);

@@ -18,6 +18,16 @@ export async function rebuildFixture() {
   return { source, candidate, parts, types };
 }
 
+export async function rebuildAuthoredTimelineFixture() {
+  const { candidate } = await rebuildFixture();
+  const target = { pageId: "source-slide-256", elementId: "source-slide-256-object-2" };
+  const timeline = { stages: [
+    { id: "entrance", target, trigger: { type: "enter" }, timing: { id: "enter-time", kind: "span", durationMs: 20 } },
+    { id: "follow-up", target, trigger: { type: "after-previous" }, timing: { id: "follow-time", kind: "span", durationMs: 30 } },
+  ] };
+  return { source: candidate, candidate, timeline };
+}
+
 export const rebuildMediaOptions = { projection: "content", audioProjection: "wave-pcm-v1", videoProjection: "iso-bmff-v1" };
 
 export async function rebuildMediaFixture() {

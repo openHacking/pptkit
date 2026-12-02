@@ -13,6 +13,7 @@ import { projectContent, type MediaProjectionOptions } from "./project-content.j
 import { projectStructure } from "./project-structure.js";
 import { chartXmlOmissions } from "./rebuild-chart-xml-losses.js";
 import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
+import { rebuildTimelineLosses, type AuthoredTimelineLoss } from "./rebuild-timeline-losses.js";
 import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
@@ -37,7 +38,7 @@ export async function prepareRebuildCandidate(
     if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild projection was aborted.");
     if (++steps % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
   };
-  const generate = async (projection: PresentationDocument, state: NormalizedPresentation) => {
+  const generate = async (projection: PresentationDocument, state: NormalizedPresentation, timelineLosses: readonly AuthoredTimelineLoss[] = []) => {
     const pending = state.slides.map(slide => slide.elements);
     let nativeConnectors = false;
     while (pending.length && !nativeConnectors) {
@@ -57,6 +58,7 @@ export async function prepareRebuildCandidate(
         ...(nativeConnectors ? { connectorMode: "native" } : {}),
         ...(options.audioProjection ? { audioMode: options.audioProjection } : {}),
         ...(options.videoProjection ? { videoMode: options.videoProjection } : {}),
+        ...(timelineLosses.length ? { eventTimelineMode: "omit" } : {}),
         maxAssetBytes: limits.maxPreparedOutputBytes,
         resolveAsset: ({ source }) => {
           if (source.type !== "bytes" || source.value.length > Math.ceil(limits.maxPreparedOutputBytes / 3) * 4) return undefined;
@@ -69,12 +71,24 @@ export async function prepareRebuildCandidate(
       return undefined;
     }
     if (result.bytes.length > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Rebuilt output exceeds maxPreparedOutputBytes.");
-    if (result.warnings.some(warning => !(options.audioProjection && warning.code === "audio-playback-unverified" ||
-      options.videoProjection && warning.code === "video-playback-unverified"))) return undefined;
-    if (result.warnings.length > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.");
-    return result;
+    const warnings: typeof result.warnings[number][] = [];
+    let stageIndex = 0;
+    for (const warning of result.warnings) {
+      if (warning.code === "event-timeline-omitted") {
+        const expected = timelineLosses[stageIndex++];
+        if (!expected || warning.slideId !== expected.slideId || warning.path !== expected.documentPath ||
+          warning.stageId !== expected.stageId || warning.elementId !== expected.elementId) return undefined;
+      } else if (options.audioProjection && warning.code === "audio-playback-unverified" ||
+        options.videoProjection && warning.code === "video-playback-unverified") {
+        if (warnings.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.");
+        warnings.push(warning);
+      } else return undefined;
+    }
+    if (stageIndex !== timelineLosses.length) return undefined;
+    return { bytes: result.bytes, warnings };
   };
-  const generated = await generate(document, requested);
+  const { staticState, losses: timelineLosses } = await rebuildTimelineLosses(requested, limits.maxSaveChanges, checkpoint);
+  const generated = await generate(document, requested, timelineLosses);
   if (!generated) return blocked("Exporter could not serialize the projection within the rebuild profile.");
   const { bytes, warnings } = generated;
   const remainingBytes = () => {
@@ -151,10 +165,10 @@ export async function prepareRebuildCandidate(
       }
     }
     let identities: PptxRebuildIdentity[] | undefined;
-    if (editedBaseline) {
+    if (editedBaseline || timelineLosses.length) {
       const reopened = await project(bytes), removedKeys = new Set(removed.map(asciiKey));
       if (reopened.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
-      identities = await verifyRebuildIdentities(requested, snapshot(reopened.document, limits.maxSnapshotValues), limits, checkpoint);
+      identities = await verifyRebuildIdentities(staticState, snapshot(reopened.document, limits.maxSnapshotValues), limits, checkpoint);
       if (!identities) {
         return blocked("The reopened candidate does not reproduce the requested Core state.");
       }
@@ -163,7 +177,7 @@ export async function prepareRebuildCandidate(
       feature: "rebuild.isolated-part", source: { part },
       reason: "The source part has no original OPC relationships and no counterpart in the rebuilt package.",
       impact: "The part payload will be omitted.",
-    })).concat(xmlLosses);
+    })).concat(xmlLosses, timelineLosses);
     if (source.length === bytes.length && source.length > limits.maxSaveValidationWork - validationWork) {
       throw new PptxImportError("save-limit-exceeded", "Rebuild byte comparison exceeds maxSaveValidationWork.");
     }
@@ -185,7 +199,9 @@ export async function prepareRebuildCandidate(
     }));
     return { bytes, diagnostics, losses: losses.map((loss, index) => ({
       ...loss,
-      key: JSON.stringify(["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
+      key: JSON.stringify(loss.documentPath !== undefined
+        ? ["rebuild", loss.feature, "document", loss.slideId, loss.stageId ?? null]
+        : ["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
       id: `rebuild-${nonce}-${index + 1}`,
     })), ...(identities?.length ? { identities } : {}) };
   } catch (cause) {

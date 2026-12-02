@@ -9,8 +9,9 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
+import { nativeTimingSpecimen } from "../../../scripts/research/native-timing-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
 
@@ -531,6 +532,140 @@ test("an admitted media playback diagnostic cannot mask another exporter warning
     const prepared = await session.prepareSave({ mode: "rebuild" });
     assert.equal(prepared.status, "blocked");
     assert.equal(prepared.report.diagnostics.at(-1).code, "rebuild-candidate-unverified");
+  } finally { session.dispose(); }
+});
+
+test("rebuild inventories authored stages and binds static output consent to the complete authored snapshot", async () => {
+  const { source, timeline } = await rebuildAuthoredTimelineFixture();
+  const session = await open(source);
+  try {
+    const [slide] = session.document.slides;
+    const before = normalizePresentation(session.document);
+    slide.setEventTimeline(timeline);
+    const pending = normalizePresentation(session.document);
+    assert.equal((await session.prepareSave({ mode: "no-op" })).status, "blocked");
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses } = prepared.plan.report;
+    assert.deepEqual(losses.map(({ feature, slideId, elementId, stageId, documentPath, source }) => [feature, slideId, elementId, stageId, documentPath, source]), [
+      ["rebuild.authored-event-timeline.stage", slide.id, slide.elements[0].id, "entrance", "slides.0.eventTimeline.stages.0", undefined],
+      ["rebuild.authored-event-timeline.stage", slide.id, slide.elements[0].id, "follow-up", "slides.0.eventTimeline.stages.1", undefined],
+    ]);
+    assert.equal(new Set(losses.map(loss => loss.key)).size, 2);
+    assert.deepEqual(normalizePresentation(session.document), pending);
+    const ids = losses.map(loss => loss.id);
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: ids.slice(1) }), { code: "save-loss-consent-mismatch" });
+    const saved = await session.save(prepared.plan, { acceptLossIds: ids });
+    assert.deepEqual(saved.bytes, source);
+    const reopened = await open(saved.bytes);
+    try { assert.deepEqual(normalizePresentation(reopened.document), before); }
+    finally { reopened.dispose(); }
+    assert.deepEqual(normalizePresentation(session.document), pending);
+
+    const changed = structuredClone(timeline);
+    changed.stages[1].timing.durationMs = 48;
+    slide.setEventTimeline(changed);
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: ids }), { code: "save-snapshot-stale" });
+    const next = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(next.status, "ready");
+    assert.deepEqual(next.plan.report.losses.map(loss => loss.key), losses.map(loss => loss.key));
+    await assert.rejects(session.save(next.plan, { acceptLossIds: ids }), { code: "save-loss-consent-mismatch" });
+    assert.deepEqual((await session.save(next.plan, { acceptLossIds: next.plan.report.losses.map(loss => loss.id) })).bytes, source);
+
+    session.document.insertSlide(0, { id: "intro" });
+    const renumbered = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(renumbered.status, "ready");
+    const renumberedLosses = renumbered.plan.report.losses.filter(loss => loss.stageId !== undefined);
+    assert.deepEqual(renumberedLosses.map(loss => loss.key), losses.map(loss => loss.key));
+    assert.deepEqual(renumberedLosses.map(loss => loss.documentPath), ["slides.1.eventTimeline.stages.0", "slides.1.eventTimeline.stages.1"]);
+    assert.ok(renumbered.plan.report.rebuildIdentities.some(item => item.kind === "slide" && item.requestedId === slide.id));
+  } finally { session.dispose(); }
+});
+
+test("rebuild inventories an empty authored timeline and verifies unrelated edits on the static candidate", async () => {
+  const { source } = await rebuildFixture();
+  const session = await open(source);
+  try {
+    const [slide] = session.document.slides;
+    slide.setEventTimeline({ stages: [] });
+    session.document.setMetadata({ ...session.document.metadata, title: "Static rebuild" });
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses } = prepared.plan.report;
+    assert.deepEqual(losses.map(loss => loss.feature), ["rebuild.isolated-part", "rebuild.authored-event-timeline", "rebuild.package-serialization"]);
+    assert.equal(losses[1].documentPath, "slides.0.eventTimeline");
+    assert.equal(losses[1].slideId, slide.id);
+    assert.equal(losses[1].stageId, undefined);
+    const output = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
+    const reopened = await open(output.bytes);
+    try {
+      assert.equal(reopened.document.metadata.title, "Static rebuild");
+      assert.equal(reopened.document.slides[0].eventTimeline, undefined);
+      assert.deepEqual(reopened.document.slides[0].elements, slide.elements);
+    } finally { reopened.dispose(); }
+    assert.deepEqual(slide.eventTimeline, { stages: [] });
+  } finally { session.dispose(); }
+});
+
+test("an authored timeline omission cannot authorize dropping unrelated PowerPoint timing", async () => {
+  const { parts, types } = await rebuildFixture();
+  const { timeline } = await rebuildAuthoredTimelineFixture();
+  const slidePart = "ppt/slides/slide1.xml";
+  parts.set(slidePart, parts.get(slidePart).toString().replace("</p:sld>", nativeTimingSpecimen("fade-in", 2) + "</p:sld>"));
+  const source = pack(Object.fromEntries(parts), types);
+  const session = await open(source);
+  try {
+    const [slide] = session.document.slides;
+    assert.equal(slide.eventTimeline, undefined);
+    const noOp = await session.prepareSave({ mode: "no-op" });
+    assert.equal(noOp.status, "ready");
+    assert.deepEqual(Buffer.from((await session.save(noOp.plan)).bytes), Buffer.from(source));
+    slide.setEventTimeline(timeline);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "blocked");
+    assert.deepEqual(prepared.report.losses, []);
+    assert.equal(prepared.report.diagnostics.at(-1).source.part, "/" + slidePart);
+  } finally { session.dispose(); }
+});
+
+test("authored timelines consume the rebuild loss budget without holding a plan reservation", async () => {
+  const { source, timeline } = await rebuildAuthoredTimelineFixture();
+  const maxSaveChanges = 128;
+  const session = await open(source, { maxSaveChanges, maxLivePlans: 1 });
+  try {
+    const [slide] = session.document.slides;
+    const [stage] = timeline.stages;
+    slide.setEventTimeline({ stages: Array.from({ length: maxSaveChanges + 1 }, (_, index) => ({
+      ...stage, id: `stage-${index}`, trigger: index ? { type: "after-previous" } : stage.trigger,
+      timing: { ...stage.timing, id: `time-${index}` },
+    })) });
+    await assert.rejects(session.prepareSave({ mode: "rebuild" }), { code: "save-limit-exceeded", message: "Rebuild losses exceed maxSaveChanges." });
+    slide.setEventTimeline();
+    const recovered = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(recovered.status, "ready");
+    assert.deepEqual(recovered.plan.report.losses, []);
+  } finally { session.dispose(); }
+});
+
+test("authored stage omission preserves verified native media timing and its playback diagnostics", async () => {
+  const { candidate } = await rebuildMediaFixture();
+  const session = await importPptx(candidate, rebuildMediaOptions);
+  try {
+    const [slide] = session.document.slides;
+    const video = slide.elements.find(element => element.type === "video");
+    const timeline = { stages: [{ id: "foreground", target: { pageId: slide.id, elementId: video.id },
+      trigger: { type: "enter" }, timing: { id: "duration", kind: "span", durationMs: 40 } }] };
+    slide.setEventTimeline(timeline);
+    await assert.rejects(generatePptx(session.document, { audioMode: "wave-pcm-v1", videoMode: "iso-bmff-v1" }),
+      /video cannot share a slide with authored event timing/);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses, diagnostics } = prepared.plan.report;
+    assert.deepEqual(losses.map(loss => [loss.feature, loss.stageId]), [["rebuild.authored-event-timeline.stage", "foreground"]]);
+    assert.equal(diagnostics.filter(item => item.code === "rebuild-audio-playback-unverified").length, 2);
+    assert.equal(diagnostics.filter(item => item.code === "rebuild-video-playback-unverified").length, 2);
+    assert.deepEqual((await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) })).bytes, candidate);
+    assert.deepEqual(slide.eventTimeline, timeline);
   } finally { session.dispose(); }
 });
 

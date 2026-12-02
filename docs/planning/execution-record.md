@@ -3351,3 +3351,9 @@ Review checked that ordinary package comparison still sees the source difference
 [Verified rebuild](../api/import-session.md#save-workflow) carries the selected PCM WAVE and MP4 projection profiles through source regeneration and edited-candidate reopening. A direct media content type hint can be omitted when it agrees with the inspected internal target. The plan records the hint's exact location and the relationship ID, and exposes the Exporter's playback diagnostics separately.
 
 Node, the file adapter and standalone Chromium verify a mixed deck with shared audio, video and posters. Tests verify exact candidate and dependency bytes, then move a video and reopen the edited result. A separate reorder checks playback starts, poster identity changes and shared companion targets. Review covered timing projection with a matching hint, rejection of mismatched types and altered companion references, rejection of other Exporter warnings, and plan-specific consent.
+
+## Authored foreground timing in verified rebuild plans — IMP-09.6.1
+
+[Rebuild preparation](../api/import-session.md#save-workflow) lists the authored stages omitted from the regenerated PPTX. It checks the Exporter's expected omission warnings and compares reopened Core state against a detached static projection. Stable loss keys follow the slide and stage IDs. Consent is bound to the original full snapshot, including omitted timing.
+
+Node and standalone Chromium verify separate consent for each stage even when output bytes are identical to the untimed source. Review checks an empty timeline, a timing-only edit that stales the plan, slide renumbering, loss budget recovery, and a PowerPoint timing subtree that still blocks preparation. A mixed media test verifies retained native playback timing and diagnostics.
