@@ -2,6 +2,7 @@ import { chartHoleWarnings } from "./chart-hole-warnings.js";
 import { backgroundGradientWarnings } from "./background-gradient-warnings.js";
 import { nativePlaceholderInheritance } from "./native-placeholder-inheritance.js";
 import { prepareEventTimelineOutput } from "./event-timelines.js";
+import { planSectionGuids } from "./section-guids.js";
 import { createAssetLoader } from "../assets/create-asset-loader.js";
 import { normalizePresentation, type PresentationDocument } from "@pptkit/core";
 import { resolveNormalizedLayout } from "@pptkit/layout";
@@ -43,6 +44,7 @@ export async function generatePptxWith(
   const loadContext = { ...(signal ? { signal } : {}), ...(maxAssetBytes !== undefined ? { maxAssetBytes } : {}), ...(externalImageValidation ? { externalImageValidation } : {}) };
   const resolvedLoader = createAssetLoader(loadAsset, resolveAsset, signal, maxAssetBytes);
   const normalized = normalizePresentation(document);
+  const sectionGuids = planSectionGuids(normalized.sections, options?.sectionGuidOverrides);
   const timelineWarnings = eventTimelineMode === "omit" ? prepareEventTimelineOutput(normalized, "omit") : [];
   const external = resolveMedia ? new Map<string, NormalizedAsset>() : undefined;
   let video = planMp4Video(normalized, videoMode, maxAssetBytes, signal, external);
@@ -83,7 +85,7 @@ export async function generatePptxWith(
     ...(layout.analysis?.diagnostics ?? []).map(({ severity, bounds, available, ...warning }) => warning),
   ];
   const nativeInheritance = nativePlaceholderInheritance(document, layout, warnings, nativePlaceholderText);
-  const parts = await buildPackage(layout, warnings, resolvedLoader, loadContext, connectorMode, nativeInheritance, gifDiagnostics, jpegOrientationDiagnostics, pngDiagnostics, deduplicateResolvedAssets, jpegIccDiagnostics, effectiveFirstSlideNumber, jpegValidation, audio, video);
+  const parts = await buildPackage(layout, warnings, resolvedLoader, loadContext, connectorMode, nativeInheritance, gifDiagnostics, jpegOrientationDiagnostics, pngDiagnostics, deduplicateResolvedAssets, jpegIccDiagnostics, effectiveFirstSlideNumber, jpegValidation, audio, video, sectionGuids);
   signal?.throwIfAborted();
   const bytes = createZip(parts);
   signal?.throwIfAborted();

@@ -16,8 +16,7 @@ import type { OpcInspectionOptions } from "../types/opc.js";
 import { analyzeChartOrders, captureChartSeriesOrderRequests } from "./analyze-chart-order.js";
 import type { ChartSeriesOrderBinding } from "./chart-series-order.js";
 import { rebuildDiagnostics } from "./rebuild-diagnostics.js";
-import { prepareRebuildCandidate } from "./prepare-rebuild-candidate.js";
-import type { MediaProjectionOptions } from "./project-content.js";
+import { prepareRebuildCandidate, type RebuildProjectionOptions } from "./prepare-rebuild-candidate.js";
 
 interface Slot { bytes?: Uint8Array; snapshot?: NormalizedPresentation; disposed: boolean; size: number }
 interface EditState { readonly sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]; readonly sectionProjection?: "collection-v1" | "collection-v2"; readonly decimalSave?: boolean; readonly currencySave?: boolean; readonly allowCoreRemovals?: boolean; readonly allowCoreStringRemovals?: boolean; readonly allowCoreInsertions?: boolean; readonly allowCustomInsertions?: boolean; readonly customInsertionSource?: CustomPropertyInsertionSource; readonly allowCustomRemovals?: boolean; readonly customPropertyBindings?: readonly CustomPropertyBinding[]; readonly metadataBindings?: readonly CoreMetadataBinding[]; readonly slideVisibilityBindings?: readonly SlideVisibilityBinding[]; readonly descriptionBindings?: readonly DrawingDescriptionBinding[]; readonly descriptionBatch?: boolean; readonly descriptionMixed?: boolean; readonly firstNumberBinding?: FirstSlideNumberBinding; readonly pictureSources?: readonly ImportedPictureSource[]; readonly chartBindings?: readonly ChartValueBinding[]; readonly chartLabelBindings?: readonly import("./chart-label-bindings.js").ChartLabelBinding[]; readonly chartOrderBindings?: readonly ChartSeriesOrderBinding[]; readonly bindings: readonly TextRunBinding[]; readonly guards: readonly TextEditGuard[]; readonly options: PptxInspectionOptions; readonly diagramPreview?: "cache"; readonly textFontProfile?: "script-families-v1" | "script-families-v2" | "script-families-v3"; readonly notesTextProfile?: "master-style-v1"; readonly fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1" }
@@ -34,7 +33,7 @@ export function assertSaveLossConsent(losses: readonly Pick<SaveLoss, "id">[], a
   }
 }
 
-export function createSession(document: ManagedPresentationDocument, report: ImportReport, source: Uint8Array | undefined, limits: Readonly<Required<PptxSessionLimits>>, inspectionOptions: OpcInspectionOptions & MediaProjectionOptions, editState?: EditState): ImportedPresentation {
+export function createSession(document: ManagedPresentationDocument, report: ImportReport, source: Uint8Array | undefined, limits: Readonly<Required<PptxSessionLimits>>, inspectionOptions: OpcInspectionOptions & RebuildProjectionOptions, editState?: EditState): ImportedPresentation {
   const currentSnapshot = () => snapshot(document, limits.maxSnapshotValues);
   const sameState = (a: unknown, b: unknown) => equalState(a, b, limits.maxSnapshotValues);
   let baseline: NormalizedPresentation | undefined = currentSnapshot(), disposed = false, retainedBytes = 0;

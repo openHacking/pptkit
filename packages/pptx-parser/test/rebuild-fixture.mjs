@@ -18,6 +18,28 @@ export async function rebuildFixture() {
   return { source, candidate, parts, types };
 }
 
+export const rebuildSectionOptions = { projection: "content", sectionProjection: "collection-v2" };
+
+export async function rebuildSectionFixture() {
+  const document = createPresentation();
+  for (const id of ["one", "two", "three"]) {
+    document.addSlide({ id, elements: [{ type: "shape", shape: "rect", box: { x: 0, y: 0, width: 120, height: 80 } }] });
+  }
+  document.setSections([
+    { id: "opening", name: "Repeated", slideIds: ["one"] },
+    { id: "empty", name: "Empty", slideIds: [] },
+    { id: "closing", name: "Repeated", slideIds: ["two", "three"] },
+  ]);
+  const guids = [
+    "{11111111-2222-4333-8444-555555555551}",
+    "{11111111-2222-4333-8444-555555555552}",
+    "{11111111-2222-4333-8444-555555555553}",
+  ];
+  const overrides = document.sections.map((section, index) => ({ sectionId: section.id, guid: guids[index] }));
+  const candidate = (await generatePptx(document, { sectionGuidOverrides: overrides })).bytes;
+  return { source: candidate, guids, document, overrides };
+}
+
 export async function rebuildAuthoredTimelineFixture() {
   const { candidate } = await rebuildFixture();
   const target = { pageId: "source-slide-256", elementId: "source-slide-256-object-2" };

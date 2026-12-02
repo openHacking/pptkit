@@ -6,7 +6,7 @@ import { snapshotOptions } from "../opc/read-package.js";
 import { asciiKey } from "../opc/names.js";
 import { structureContext } from "../presentation/structure-context.js";
 import { PackageInspectionError } from "../types/archive.js";
-import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxRebuildIdentity, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
+import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxImportOptions, type PptxRebuildIdentity, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
 import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent, type MediaProjectionOptions } from "./project-content.js";
@@ -18,13 +18,14 @@ import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
 type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; diagnostics: ImportDiagnostic[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
+export type RebuildProjectionOptions = MediaProjectionOptions & Pick<PptxImportOptions, "sectionProjection">;
 
 /** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
   document: PresentationDocument,
   source: Uint8Array,
   report: ImportReport,
-  options: OpcInspectionOptions & MediaProjectionOptions,
+  options: OpcInspectionOptions & RebuildProjectionOptions,
   limits: Required<PptxSessionLimits>,
   requested: NormalizedPresentation,
   editedBaseline?: NormalizedPresentation,
@@ -38,6 +39,11 @@ export async function prepareRebuildCandidate(
     if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild projection was aborted.");
     if (++steps % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
   };
+  const sourceSectionGuids = new Map<string, string>();
+  for (const { id, source } of report.sectionSources ?? []) {
+    await checkpoint();
+    if (source.sourceObjectId !== undefined) sourceSectionGuids.set(id, source.sourceObjectId);
+  }
   const generate = async (projection: PresentationDocument, state: NormalizedPresentation, timelineLosses: readonly AuthoredTimelineLoss[] = []) => {
     const pending = state.slides.map(slide => slide.elements);
     let nativeConnectors = false;
@@ -51,6 +57,12 @@ export async function prepareRebuildCandidate(
         }
       }
     }
+    const sectionGuidOverrides: { sectionId: string; guid: string }[] = [];
+    for (const section of state.sections ?? []) {
+      await checkpoint();
+      const guid = sourceSectionGuids.get(section.id);
+      if (guid !== undefined) sectionGuidOverrides.push({ sectionId: section.id, guid });
+    }
     let result: Awaited<ReturnType<typeof generatePptx>>;
     try {
       result = await generatePptx(projection, {
@@ -59,6 +71,7 @@ export async function prepareRebuildCandidate(
         ...(options.audioProjection ? { audioMode: options.audioProjection } : {}),
         ...(options.videoProjection ? { videoMode: options.videoProjection } : {}),
         ...(timelineLosses.length ? { eventTimelineMode: "omit" } : {}),
+        ...(sectionGuidOverrides.length ? { sectionGuidOverrides } : {}),
         maxAssetBytes: limits.maxPreparedOutputBytes,
         resolveAsset: ({ source }) => {
           if (source.type !== "bytes" || source.value.length > Math.ceil(limits.maxPreparedOutputBytes / 3) * 4) return undefined;
@@ -102,14 +115,14 @@ export async function prepareRebuildCandidate(
     return remaining;
   };
   const captured = snapshotOptions(options);
-  const project = async (input: Uint8Array) => {
+  const project = async (input: Uint8Array, sectionProjection = options.sectionProjection) => {
     const projectOptions = { ...options, zipLimits: { ...captured.zipLimits, maxExpandedBytes: Math.min(captured.zipLimits.maxExpandedBytes, remainingBytes()) } };
     const context = await structureContext(input, projectOptions, true);
     const inspection = await readImportStructure(context);
     validationBytes += inspection.package.archive.expandedBytes;
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint);
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, undefined, undefined, sectionProjection);
     await projectContent(projection.document, projection.report, context, limits, checkpoint, projectOptions);
-    return { document: projection.document, parts: inspection.package.parts };
+    return { document: projection.document, inspection };
   };
   try {
     let sourceCandidate = bytes;
@@ -165,9 +178,23 @@ export async function prepareRebuildCandidate(
       }
     }
     let identities: PptxRebuildIdentity[] | undefined;
-    if (editedBaseline || timelineLosses.length) {
-      const reopened = await project(bytes), removedKeys = new Set(removed.map(asciiKey));
-      if (reopened.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
+    if (editedBaseline || timelineLosses.length || staticState.sections?.length) {
+      const reopened = await project(bytes, options.sectionProjection ?? "collection-v2"), removedKeys = new Set(removed.map(asciiKey));
+      if (reopened.inspection.package.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
+      const nativeSections = reopened.inspection.sectionList?.sections ?? [];
+      const expectedSections = staticState.sections ?? [];
+      const nativeLocation = { part: reopened.inspection.mainPart, path: "presentation/extLst/ext/sectionLst" };
+      if (nativeSections.length !== expectedSections.length) return blocked("The reopened native section count differs from the requested collection.", nativeLocation);
+      const originalGuids = new Set(sourceSectionGuids.values());
+      for (const [index, section] of expectedSections.entries()) {
+        await checkpoint();
+        const guid = nativeSections[index]!.id, original = sourceSectionGuids.get(section.id);
+        if (guid === undefined || (original === undefined ? originalGuids.has(guid) : guid !== original)) {
+          return blocked("The reopened native section GUID differs from its expected binding.", {
+            ...nativeLocation, path: `${nativeLocation.path}/section[${index + 1}]`,
+          });
+        }
+      }
       identities = await verifyRebuildIdentities(staticState, snapshot(reopened.document, limits.maxSnapshotValues), limits, checkpoint);
       if (!identities) {
         return blocked("The reopened candidate does not reproduce the requested Core state.");

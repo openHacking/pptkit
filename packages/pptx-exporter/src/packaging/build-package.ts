@@ -195,6 +195,7 @@ export async function buildPackage(
   jpegValidation?: "structure",
   audio: ReadonlyMap<string, WaveAudioResource> = new Map(),
   video: ReadonlyMap<string, Mp4VideoResource> = new Map(),
+  sectionGuids: ReadonlyMap<string, string> = new Map(),
 ): Promise<ZipPart[]> {
   const masters = layout.masters ?? [];
   const masterIndexes = new Map(masters.map((master, index) => [master.id, index]));
@@ -490,7 +491,7 @@ export async function buildPackage(
   parts.push(
     { name: "[Content_Types].xml", data: encodeUtf8(contentTypesXml(media, layout.slideCount, layout.layouts.length, allChartParts.length, masters.length, layout.metadata.customProperties !== undefined)) },
     { name: "_rels/.rels", data: encodeUtf8(rootRelationshipsXml(layout.metadata.customProperties !== undefined)) },
-    { name: "ppt/presentation.xml", data: encodeUtf8(presentationXml(layout, firstSlideNumber)) },
+    { name: "ppt/presentation.xml", data: encodeUtf8(presentationXml(layout, firstSlideNumber, sectionGuids)) },
     { name: "ppt/_rels/presentation.xml.rels", data: encodeUtf8(relationshipsXml(presentationRelationships)) },
     { name: "ppt/presProps.xml", data: encodeUtf8(presentationPropertiesXml()) },
     { name: "ppt/viewProps.xml", data: encodeUtf8(viewPropertiesXml()) },

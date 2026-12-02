@@ -3357,3 +3357,9 @@ Node, the file adapter and standalone Chromium verify a mixed deck with shared a
 [Rebuild preparation](../api/import-session.md#save-workflow) lists the authored stages omitted from the regenerated PPTX. It checks the Exporter's expected omission warnings and compares reopened Core state against a detached static projection. Stable loss keys follow the slide and stage IDs. Consent is bound to the original full snapshot, including omitted timing.
 
 Node and standalone Chromium verify separate consent for each stage even when output bytes are identical to the untimed source. Review checks an empty timeline, a timing-only edit that stales the plan, slide renumbering, loss budget recovery, and a PowerPoint timing subtree that still blocks preparation. A mixed media test verifies retained native playback timing and diagnostics.
+
+## Native section GUID retention in verified rebuilds — IMP-09
+
+[Rebuild preparation](../api/import-session.md#save-workflow) carries the native section projection through baseline and output verification. The exporter binds each retained Core section to its source GUID, and the parser compares regenerated source bytes before checking the edited GUID and slide membership together. Node and standalone Chromium cover reordering sections and slides with duplicate names and an empty section. Node also covers rename, membership change, adding a new section and clearing the collection.
+
+Review checked that mutations of caller-owned overrides cannot change an already captured export, duplicate or malformed GUID overrides are rejected, new sections cannot reuse a removed source GUID, and interleaved membership or unmodeled native section extensions prevent publication.

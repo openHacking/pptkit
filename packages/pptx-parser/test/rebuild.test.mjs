@@ -3,13 +3,13 @@ import test from "node:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { importPptx, compareOpcPackages } from "../dist/index.js";
+import { importPptx, compareOpcPackages, inspectPptx } from "../dist/index.js";
 import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 import { nativeTimingSpecimen } from "../../../scripts/research/native-timing-fixture.mjs";
 
@@ -666,6 +666,120 @@ test("authored stage omission preserves verified native media timing and its pla
     assert.equal(diagnostics.filter(item => item.code === "rebuild-video-playback-unverified").length, 2);
     assert.deepEqual((await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) })).bytes, candidate);
     assert.deepEqual(slide.eventTimeline, timeline);
+  } finally { session.dispose(); }
+});
+
+test("rebuild retains native section GUIDs through reordering, membership edits and numbering", async () => {
+  const { source, guids } = await rebuildSectionFixture();
+  const session = await importPptx(source, rebuildSectionOptions);
+  try {
+    const initial = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(initial.status, "ready", JSON.stringify(initial.report?.diagnostics.at(-1)));
+    assert.deepEqual(initial.plan.report.losses, []);
+    assert.deepEqual((await session.save(initial.plan)).bytes, source);
+
+    const [opening, empty, closing] = session.document.sections;
+    const [one, two, three] = session.document.slides;
+    const added = session.document.addSlide({ id: "new-slide" });
+    session.document.setSectionStructure([three.id, two.id, one.id, added.id], [
+      { ...closing, name: "Renamed", slideIds: [three.id] },
+      empty,
+      { ...opening, slideIds: [two.id, one.id] },
+      { id: "new-section", slideIds: [added.id] },
+    ]);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses, rebuildIdentities } = prepared.plan.report;
+    assert.deepEqual(losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+    assert.deepEqual(rebuildIdentities.filter(item => item.kind === "section"), [
+      { kind: "section", requestedId: closing.id, outputId: "source-section-1" },
+      { kind: "section", requestedId: opening.id, outputId: "source-section-3" },
+      { kind: "section", requestedId: "new-section", outputId: "source-section-4" },
+    ]);
+    const output = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
+    const native = (await inspectPptx(output.bytes)).sectionList.sections;
+    assert.deepEqual(native.map(section => [section.name, section.slides.map(slide => slide.id)]), [
+      ["Renamed", [256]], ["Empty", []], ["Repeated", [257, 258]], [undefined, [259]],
+    ]);
+    assert.deepEqual(native.slice(0, 3).map(section => section.id), [guids[2], guids[1], guids[0]]);
+    assert.ok(native[3].id && !guids.includes(native[3].id));
+
+    const reopened = await importPptx(output.bytes, rebuildSectionOptions);
+    try {
+      reopened.document.setSectionStructure(reopened.document.slides.map(slide => slide.id), undefined);
+      const removed = await reopened.prepareSave({ mode: "rebuild" });
+      assert.equal(removed.status, "ready", JSON.stringify(removed.report?.diagnostics.at(-1)));
+      const noSections = await reopened.save(removed.plan, { acceptLossIds: removed.plan.report.losses.map(loss => loss.id) });
+      assert.equal((await inspectPptx(noSections.bytes)).sectionList, undefined);
+    } finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild verifies new sections from an unsectioned source and rejects unmodeled native section data", async () => {
+  const { candidate: unsectioned } = await rebuildFixture();
+  const fresh = await open(unsectioned);
+  try {
+    fresh.document.setSections([{ id: "authored-group", name: "Group", slideIds: [fresh.document.slides[0].id] }]);
+    const prepared = await fresh.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const output = await fresh.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+    assert.equal((await inspectPptx(output.bytes)).sectionList.sections[0].name, "Group");
+  } finally { fresh.dispose(); }
+
+  const { source } = await rebuildSectionFixture();
+  const parts = readGeneratedZip(source), types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const main = "ppt/presentation.xml";
+  parts.set(main, parts.get(main).toString().replace("</p14:section>",
+    '<p14:extLst><p:ext uri="urn:source"><v:data xmlns:v="urn:vendor"/></p:ext></p14:extLst></p14:section>'));
+  const withExtension = await importPptx(pack(Object.fromEntries(parts), types), rebuildSectionOptions);
+  try {
+    const prepared = await withExtension.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "blocked");
+    assert.deepEqual(prepared.report.losses, []);
+    assert.equal(prepared.report.diagnostics.at(-1).source.part, "/" + main);
+  } finally { withExtension.dispose(); }
+});
+
+test("native section GUID overrides are captured before export and reject unrelated identities and collisions", async () => {
+  const { document, overrides, guids } = await rebuildSectionFixture();
+  const mutable = overrides.map(item => ({ ...item }));
+  const pending = generatePptx(document, { sectionGuidOverrides: mutable });
+  mutable[0].guid = guids[1];
+  assert.deepEqual((await inspectPptx((await pending).bytes)).sectionList.sections.map(section => section.id), guids);
+  await assert.rejects(generatePptx(document, { sectionGuidOverrides: mutable }), /GUID collision/);
+  await assert.rejects(generatePptx(document, { sectionGuidOverrides: [{ sectionId: "unrelated", guid: guids[0] }] }), TypeError);
+  await assert.rejects(generatePptx(document, { sectionGuidOverrides: [{ sectionId: "opening", guid: "{invalid}" }] }), TypeError);
+  const defaultExport = (await inspectPptx((await generatePptx(document)).bytes)).sectionList.sections;
+  await assert.rejects(generatePptx(document, { sectionGuidOverrides: [{ sectionId: "opening", guid: defaultExport[1].id }] }), /GUID collision/);
+});
+
+test("rebuild rejects interleaved membership and GUID reuse by a replacement section", async () => {
+  const { document, overrides } = await rebuildSectionFixture();
+  const [opening, empty, closing] = document.sections;
+  const replacement = { ...opening, id: "replacement" };
+  document.setSections([replacement, empty, closing]);
+  const replacementGuid = (await inspectPptx((await generatePptx(document)).bytes)).sectionList.sections[0].id;
+  document.setSections([opening, empty, closing]);
+  const { bytes: source } = await generatePptx(document, {
+    sectionGuidOverrides: overrides.map((entry, index) => index === 0 ? { ...entry, guid: replacementGuid } : entry),
+  });
+  const session = await importPptx(source, rebuildSectionOptions);
+  try {
+    const [sourceOpening, sourceEmpty, sourceClosing] = session.document.sections;
+    const [one, two, three] = session.document.slides;
+    session.document.setSections([
+      { ...sourceOpening, slideIds: [one.id, three.id] }, sourceEmpty, { ...sourceClosing, slideIds: [two.id] },
+    ]);
+    const interleaved = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(interleaved.status, "blocked");
+    assert.deepEqual(interleaved.report.losses, []);
+
+    session.document.setSections([{ ...sourceOpening, id: replacement.id }, sourceEmpty, sourceClosing]);
+    const collision = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(collision.status, "blocked");
+    assert.deepEqual(collision.report.losses, []);
+    assert.match(collision.report.diagnostics.at(-1).message, /native section GUID differs/);
   } finally { session.dispose(); }
 });
 

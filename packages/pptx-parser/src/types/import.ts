@@ -298,6 +298,7 @@ export interface SaveLoss {
 export type PptxSaveMode = "no-op" | "edit" | "rebuild";
 export type PptxRebuildIdentity =
   | { readonly kind: "slide"; readonly requestedId: string; readonly outputId: string }
+  | { readonly kind: "section"; readonly requestedId: string; readonly outputId: string }
   | { readonly kind: "asset"; readonly requestedId: string; readonly outputId: string }
   | { readonly kind: "element"; readonly slideId: string; readonly requestedId: string; readonly outputId: string };
 export interface PptxSaveReport {

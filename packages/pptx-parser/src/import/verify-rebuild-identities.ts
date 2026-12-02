@@ -2,7 +2,7 @@ import type { ElementAction, NormalizedElement, NormalizedPresentation, Normaliz
 import { equalState } from "./state.js";
 import { PptxImportError, type PptxRebuildIdentity } from "../types/import.js";
 
-/** Compare ordered Core content after binding rewritten slide, drawing and asset IDs. */
+/** Compare ordered Core content after binding rewritten slide, section, drawing and asset IDs. */
 export async function verifyRebuildIdentities(
   requested: NormalizedPresentation,
   reopened: NormalizedPresentation,
@@ -106,7 +106,17 @@ export async function verifyRebuildIdentities(
       elementIds: scope.elementIds.map(id => remap(elementIds, id)),
     }));
   }
-  if (reopened.sections) reopened.sections = reopened.sections.map(section => ({ ...section, slideIds: section.slideIds.map(id => remap(slideIds, id)) }));
+  if (reopened.sections && requested.sections) {
+    if (reopened.sections.length !== requested.sections.length) return undefined;
+    const sections: NonNullable<NormalizedPresentation["sections"]> = [];
+    for (const [index, section] of reopened.sections.entries()) {
+      await checkpoint();
+      const expected = requested.sections[index]!;
+      record({ kind: "section", requestedId: expected.id, outputId: section.id });
+      sections.push({ ...section, id: expected.id, slideIds: section.slideIds.map(id => remap(slideIds, id)) });
+    }
+    reopened.sections = sections;
+  }
   const assets: NormalizedPresentation["assets"] = [];
   for (const requestedId of requestedAssets) {
     await checkpoint();

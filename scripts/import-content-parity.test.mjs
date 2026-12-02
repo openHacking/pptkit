@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -886,6 +886,40 @@ test("standalone Chromium rebuild verifies shared images after slide reordering"
     refs: [["source-image-1", "source-image-2"], ["source-image-2"]],
     mimeTypes: ["image/gif", "image/png"],
   });
+  assert.deepEqual(requests, []);
+});
+
+test("standalone Chromium rebuild preserves native section GUIDs after reordering", async t => {
+  const { source, guids } = await rebuildSectionFixture();
+  const node = await importPptx(source, rebuildSectionOptions);
+  t.after(() => node.dispose());
+  const slideOrder = node.document.slides.map(slide => slide.id).reverse();
+  const sections = [...node.document.sections].reverse();
+  node.document.setSectionStructure(slideOrder, sections);
+  const expected = await node.prepareSave({ mode: "rebuild" });
+  assert.equal(expected.status, "ready", JSON.stringify(expected.report?.diagnostics.at(-1)));
+  const saved = await node.save(expected.plan, { acceptLossIds: expected.plan.report.losses.map(loss => loss.id) });
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const requests = [];
+  page.on("request", request => requests.push(request.url()));
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ source, options, slideOrder, sections }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), options);
+    try {
+      session.document.setSectionStructure(slideOrder, sections);
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
+      const saved = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+      const inspected = await PPTKit.inspectPptx(saved.bytes);
+      return { bytes: Array.from(saved.bytes), native: inspected.sectionList.sections.map(s => s.id), identities: saved.report.rebuildIdentities };
+    } finally { session.dispose(); }
+  }, { source: Array.from(source), options: rebuildSectionOptions, slideOrder, sections });
+  assert.deepEqual(actual.native, [...guids].reverse());
+  assert.deepEqual(actual.identities, saved.report.rebuildIdentities);
+  assert.deepEqual(actual.bytes, Array.from(saved.bytes));
   assert.deepEqual(requests, []);
 });
 

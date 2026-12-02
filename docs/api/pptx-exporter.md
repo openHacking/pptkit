@@ -145,6 +145,8 @@ For asset registration and dimensions, see [Core assets](core/assets.md). For ge
 
 An explicitly authored Core section collection exports as the native section extension when its ordered memberships cover every slide exactly once in presentation order; invalid or interleaved membership rejects export. Empty sections and repeated or absent names are supported. A legacy slide `section` label remains independent PPTKit slide metadata. One [PowerPoint save/reopen observation](../testing/authored-native-sections.md) covers named and empty sections; it does not establish source-preserving section editing or general native interoperability.
 
+Fresh export derives a native GUID from each section's Core ID by default. To supply a known native identity, pass `sectionGuidOverrides: [{ sectionId, guid }]` with a canonical uppercase braced GUID. The exporter captures the array before asset loading and validates that the referenced sections exist and that all output GUIDs are unique. [Verified Parser rebuild](import-session.md#save-workflow) uses the same option to retain source section GUIDs.
+
 Analysis diagnostics become export warnings with their code, message, path and element/slide/layout identity. Bounds and severity remain available through direct Layout analysis. Provider failures are recoverable warnings; invalid option configuration rejects before package generation. Analysis alone does not change PPTX bytes, native text formatting, or frame dimensions.
 
 ## Byte-backed resources

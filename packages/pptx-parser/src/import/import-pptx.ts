@@ -304,7 +304,10 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
       options: { ...(diagramTextComparison ? { diagramTextComparison } : {}), diagramLimits, limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits },
     } : undefined;
     abort();
-    return createSession(projection.document, projection.report, source, limits, { limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...mediaProjection }, editState);
+    return createSession(projection.document, projection.report, source, limits, {
+      limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...mediaProjection,
+      ...(sectionProjection === undefined ? {} : { sectionProjection }),
+    }, editState);
   } catch (cause) {
     if (cause instanceof PptxImportError && cause.code === "save-limit-exceeded") throw new PptxImportError("import-limit-exceeded", cause.message, cause.source, { cause });
     if (cause instanceof PackageInspectionError) {
