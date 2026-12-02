@@ -1,8 +1,10 @@
 import { attribute, children } from "../presentation/structure-xml.js";
+import type { ImportedVideoSource } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
+import { redundantMediaContentType } from "./media-content-type.js";
 
 /** Reject video metadata that could change the timing represented by the movie clock. */
-export function plainVideoTimingSource(nvPr: XmlElement | undefined, p: string, a: string, r: string, allowTrim = false): boolean {
+export function plainVideoTimingSource(nvPr: XmlElement | undefined, p: string, a: string, r: string, allowTrim = false, primary?: ImportedVideoSource): boolean {
   const attrs = (node: XmlElement) => node.attributes.filter(x => x.namespaceUri !== "http://www.w3.org/2000/xmlns/");
   if (!nvPr || attrs(nvPr).length || nvPr.children.some(x => (x.kind === "text" || x.kind === "cdata") && x.value.trim())) return false;
   const nodes = children(nvPr);
@@ -10,7 +12,9 @@ export function plainVideoTimingSource(nvPr: XmlElement | undefined, p: string, 
   const lists = nodes.filter(n => n.namespaceUri === p && n.local === "extLst");
   if (direct.length !== 1 || lists.length > 1 || nodes.length !== 1 + lists.length) return false;
   const file = direct[0]!;
-  if (attrs(file).length !== 1 || attrs(file)[0]!.namespaceUri !== r || attrs(file)[0]!.local !== "link" || children(file).length || file.children.some(x => (x.kind === "text" || x.kind === "cdata") && x.value.trim())) return false;
+  const hint = redundantMediaContentType(file, r, primary);
+  const fileAttributes = attrs(file).filter(attr => attr !== hint);
+  if (fileAttributes.length !== 1 || fileAttributes[0]!.namespaceUri !== r || fileAttributes[0]!.local !== "link" || children(file).length || file.children.some(x => (x.kind === "text" || x.kind === "cdata") && x.value.trim())) return false;
   if (!lists.length) return true;
   const list = lists[0]!, extensions = children(list);
   if (attrs(list).length || extensions.length !== 1 || list.children.some(x => (x.kind === "text" || x.kind === "cdata") && x.value.trim())) return false;

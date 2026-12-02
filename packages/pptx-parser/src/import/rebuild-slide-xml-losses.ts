@@ -1,10 +1,11 @@
 import type { SourceXmlOmissionPolicy } from "../comparison/compare-packages.js";
 import { MCE } from "../compatibility/configuration.js";
-import { ROOT_NAMESPACES } from "../presentation/inspect.js";
+import { OFFICE_RELATIONSHIP_NAMESPACES, ROOT_NAMESPACES } from "../presentation/inspect.js";
 import { attribute, children } from "../presentation/structure-xml.js";
 import type { PptxInspection } from "../types/structure.js";
 import type { SaveLoss } from "../types/import.js";
 import type { XmlAttribute, XmlElement } from "../xml/read-xml.js";
+import { redundantMediaContentType, type MediaSource } from "./media-content-type.js";
 
 type Effect = { node: XmlElement; name: "glow" | "softEdge" };
 type Work = (units: number) => Promise<void>;
@@ -12,7 +13,7 @@ type LocatedElement = { node: XmlElement; path: string };
 type SlideLosses = {
   readonly elements: Map<XmlElement, number>;
   readonly attributes: Set<XmlAttribute>;
-  add(feature: string, path: string, sourceObjectId: string, reason: string, impact: string): Promise<void>;
+  add(feature: string, path: string, sourceObjectId: string, reason: string, impact: string, relationshipId?: string): Promise<void>;
 };
 const hasCompatibilityRule = (node: XmlElement) => node.attributes.some(attr => attr.namespaceUri === MCE);
 const sole = (parent: XmlElement, namespaceUri: string, local: string): XmlElement | undefined => {
@@ -23,11 +24,17 @@ const located = (parent: LocatedElement, node: XmlElement, index = 1): LocatedEl
 const plainSrgb = (node: XmlElement, a: string): boolean => node.namespaceUri === a && node.local === "srgbClr" &&
   node.attributes.length === 1 && node.children.length === 0 && /^[0-9A-Fa-f]{6}$/.test(attribute(node, "val") ?? "");
 
-/** Admit only named local properties on raw ordinary slide shapes and their text runs. */
-export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omit<SaveLoss, "id">) => void): SourceXmlOmissionPolicy {
+/** Admit named local properties only at their raw slide locations. */
+export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omit<SaveLoss, "id">) => void, media: readonly MediaSource[] = []): SourceXmlOmissionPolicy {
   const slideParts = new Set(inspection.slides.map(slide => slide.part));
   const p = ROOT_NAMESPACES[inspection.dialect];
   const a = inspection.dialect === "strict" ? "http://purl.oclc.org/ooxml/drawingml/main" : "http://schemas.openxmlformats.org/drawingml/2006/main";
+  const r = OFFICE_RELATIONSHIP_NAMESPACES[inspection.dialect];
+  const mediaLocations = new Map<string, MediaSource>();
+  for (const item of media) {
+    if (item.relationshipAttribute !== "link" || !item.source.path) continue;
+    mediaLocations.set(JSON.stringify([item.source.part, item.source.path]), item);
+  }
   return async (part, document, work) => {
     if (!slideParts.has(part)) return undefined;
     const root = document.children.find((node): node is XmlElement => node.kind === "element");
@@ -41,9 +48,9 @@ export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omi
     const omit: SlideLosses = {
       elements: new Map(),
       attributes: new Set(),
-      async add(feature, path, sourceObjectId, reason, impact) {
+      async add(feature, path, sourceObjectId, reason, impact, relationshipId) {
         await work(path.length + sourceObjectId.length);
-        losses.push({ feature, source: { part, path, sourceObjectId }, reason, impact });
+        losses.push({ feature, source: { part, path, sourceObjectId, ...(relationshipId === undefined ? {} : { relationshipId }) }, reason, impact });
       },
     };
     while (pending.length) {
@@ -53,7 +60,8 @@ export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omi
       if (node.namespaceUri !== p || hasCompatibilityRule(node)) continue;
       if (node.local === "spTree" || node.local === "grpSp") {
         const counts = new Map<string, number>();
-        const drawings = children(node).filter(child => child.namespaceUri === p && (child.local === "sp" || child.local === "grpSp")).map(child => {
+        const drawings = children(node).filter(child => child.namespaceUri === p &&
+          (child.local === "sp" || child.local === "grpSp" || child.local === "pic" && mediaLocations.size > 0)).map(child => {
           const index = (counts.get(child.local) ?? 0) + 1;
           counts.set(child.local, index);
           return located(owner, child, index);
@@ -61,12 +69,19 @@ export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omi
         for (let index = drawings.length - 1; index >= 0; index--) pending.push(drawings[index]!);
         continue;
       }
-      if (node.local !== "sp") continue;
-      const properties = sole(node, p, "spPr");
-      const nonvisual = sole(node, p, "nvSpPr");
+      const nonvisual = sole(node, p, node.local === "pic" ? "nvPicPr" : "nvSpPr");
       const identity = nonvisual && sole(nonvisual, p, "cNvPr");
       const sourceObjectId = identity && attribute(identity, "id");
       if (!nonvisual || !identity || !sourceObjectId || [nonvisual, identity].some(hasCompatibilityRule)) continue;
+      if (node.local === "pic") {
+        const application = sole(nonvisual, p, "nvPr");
+        if (application && !hasCompatibilityRule(application)) {
+          const location = located(located(owner, nonvisual), application);
+          await mediaContentType(location, part, sourceObjectId, a, r, mediaLocations, omit, work);
+        }
+        continue;
+      }
+      const properties = sole(node, p, "spPr");
       if (properties && !hasCompatibilityRule(properties)) {
         await shapeEffects(located(owner, properties), sourceObjectId, a, omit, work);
       }
@@ -75,6 +90,25 @@ export function slideXmlOmissions(inspection: PptxInspection, record: (loss: Omi
     }
     return losses.length ? { omit, accept: () => { for (const loss of losses) record(loss); } } : undefined;
   };
+}
+
+async function mediaContentType(owner: LocatedElement, part: string, sourceObjectId: string, a: string, r: string,
+  media: ReadonlyMap<string, MediaSource>, omit: SlideLosses, work: Work) {
+  await work(owner.node.children.length);
+  const declarations = children(owner.node).filter(node => node.namespaceUri === a && (node.local === "audioFile" || node.local === "videoFile"));
+  const [declaration] = declarations;
+  if (declarations.length !== 1 || !declaration || hasCompatibilityRule(declaration)) return;
+  const { path } = located(owner, declaration);
+  await work(path.length + declaration.attributes.length);
+  const item = media.get(JSON.stringify([part, path]));
+  if (item?.source.sourceObjectId !== sourceObjectId) return;
+  const hint = redundantMediaContentType(declaration, r, item);
+  if (!hint) return;
+  await work(hint.value.length);
+  omit.attributes.add(hint);
+  await omit.add("rebuild.media.content-type-hint", `${path}/@${hint.name}`, sourceObjectId,
+    "The source media declaration's explicit content type hint is omitted.",
+    "The regenerated source baseline retains the embedded media's OPC content type and relationships.", item.relationshipId);
 }
 
 async function shapeEffects(properties: LocatedElement, sourceObjectId: string, a: string, omit: SlideLosses, work: Work) {

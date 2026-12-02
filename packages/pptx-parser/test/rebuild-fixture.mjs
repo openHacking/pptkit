@@ -1,5 +1,7 @@
 import { createPresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
+import { readFile } from "node:fs/promises";
+import { importPptx } from "../dist/index.js";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { pack } from "./opc-fixture.mjs";
 import { png, validGif } from "./image-fixture.mjs";
@@ -14,6 +16,24 @@ export async function rebuildFixture() {
   parts.set("orphan/vendor.xml", Buffer.from('<vendor xmlns="urn:vendor"><state/></vendor>'));
   const source = pack(Object.fromEntries(parts), types);
   return { source, candidate, parts, types };
+}
+
+export const rebuildMediaOptions = { projection: "content", audioProjection: "wave-pcm-v1", videoProjection: "iso-bmff-v1" };
+
+export async function rebuildMediaFixture() {
+  const specimen = await readFile(new URL("../../../tests/fixtures/pptkit-mixed-av.pptx", import.meta.url));
+  const imported = await importPptx(specimen, rebuildMediaOptions);
+  let candidate;
+  try { ({ bytes: candidate } = await generatePptx(imported.document, { audioMode: "wave-pcm-v1", videoMode: "iso-bmff-v1" })); }
+  finally { imported.dispose(); }
+  const parts = readGeneratedZip(candidate);
+  const types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const slide = "ppt/slides/slide1.xml";
+  const xml = parts.get(slide).toString().replace(/<a:(audio|video)File ([^>]*?)\/>/g, (_, kind, link) =>
+    `<a:${kind}File ${link} contentType="${kind === "audio" ? "audio/x-wav" : "video/mp4"}"/>`);
+  const packWithMedia = (next = xml, extras = []) => pack(Object.fromEntries(new Map([...parts, [slide, next], ...extras])), types);
+  return { source: packWithMedia(), candidate, slide, xml, packWithMedia };
 }
 
 export async function rebuildShapeEffectFixture() {

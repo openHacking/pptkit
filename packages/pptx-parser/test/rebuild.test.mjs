@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { importPptx, compareOpcPackages } from "../dist/index.js";
-import { writePptxFile } from "../dist/node.js";
+import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
@@ -389,6 +389,148 @@ test("rebuild verifies shared image references despite asset encounter order cha
     } finally { reopened.dispose(); }
     assert.equal(session.document.slides[1].id, first.id);
     assert.deepEqual(session.document.assets.map(asset => asset.id), [shared.id, other.id]);
+  } finally { session.dispose(); }
+});
+
+test("rebuild preserves shared embedded audio, video, and posters while reporting explicit MIME hints", async () => {
+  const { source, candidate, slide } = await rebuildMediaFixture();
+  const sourceParts = readGeneratedZip(source);
+  const session = await importPptx(source, rebuildMediaOptions);
+  try {
+    assert.deepEqual((await compareOpcPackages(source, candidate, { profile: "opc-xml-v1" })).differences.map(item => item.part), ["/" + slide]);
+    const baseline = await importPptx(candidate, rebuildMediaOptions);
+    try {
+      const unmodified = await baseline.prepareSave({ mode: "rebuild" });
+      assert.equal(unmodified.status, "ready");
+      assert.deepEqual(unmodified.plan.report.losses, []);
+      assert.deepEqual((await baseline.save(unmodified.plan)).bytes, candidate);
+    } finally { baseline.dispose(); }
+
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses, diagnostics } = prepared.plan.report;
+    const hintLosses = losses.filter(loss => loss.feature === "rebuild.media.content-type-hint");
+    assert.equal(hintLosses.length, 4);
+    assert.equal(new Set(hintLosses.map(loss => loss.key)).size, 4);
+    const media = [...session.report.videoSources, ...session.report.audioSources]
+      .filter(item => item.declaration === "videoFile" || item.declaration === "audioFile");
+    for (const [index, loss] of hintLosses.entries()) {
+      const { source: at } = media[index];
+      assert.deepEqual(loss.source, { part: at.part, path: at.path + "/@contentType", sourceObjectId: at.sourceObjectId, relationshipId: at.relationshipId });
+    }
+    assert.equal(diagnostics.filter(item => item.code === "rebuild-audio-playback-unverified").length, 2);
+    assert.equal(diagnostics.filter(item => item.code === "rebuild-video-playback-unverified").length, 2);
+    assert.equal(losses.at(-1).feature, "rebuild.package-serialization");
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: losses.slice(1).map(loss => loss.id) }), { code: "save-loss-consent-mismatch" });
+    assert.deepEqual((await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) })).bytes, candidate);
+
+    const [owner] = session.document.slides;
+    const audio = owner.elements.filter(element => element.type === "audio"), video = owner.elements.filter(element => element.type === "video");
+    assert.equal(audio[0].audioAssetId, audio[1].audioAssetId);
+    assert.equal(video[0].videoAssetId, video[1].videoAssetId);
+    owner.replaceElement(video[0].id, { ...video[0], box: { ...video[0].box, x: video[0].box.x + 12 } });
+    const edited = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edited.status, "ready", JSON.stringify(edited.report?.diagnostics.at(-1)));
+    assert.deepEqual(edited.plan.report.losses.map(loss => loss.key), losses.map(loss => loss.key));
+    const output = await session.save(edited.plan, { acceptLossIds: edited.plan.report.losses.map(loss => loss.id) });
+    const outputParts = readGeneratedZip(output.bytes);
+    for (const [name, payload] of sourceParts) {
+      if (name.startsWith("ppt/media/") || name === "ppt/slides/_rels/slide1.xml.rels") assert.deepEqual(outputParts.get(name), payload, name);
+    }
+    const reopened = await importPptx(output.bytes, rebuildMediaOptions);
+    try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+    finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("rebuild rejects mismatched media hints, unmodeled extensions and changed companion references", async () => {
+  const { source, slide, xml, packWithMedia } = await rebuildMediaFixture();
+  for (const [label, input, options] of [
+    ["without media projection", source, { projection: "content" }],
+    ["wrong MIME hint", packWithMedia(xml.replace('contentType="video/mp4"', 'contentType="video/webm"')), rebuildMediaOptions],
+    ["different WAVE MIME spelling", packWithMedia(xml.replace('contentType="audio/x-wav"', 'contentType="audio/wav"')), rebuildMediaOptions],
+    ["unsupported media metadata", packWithMedia(xml.replace('contentType="audio/x-wav"/>', 'contentType="audio/x-wav"><a:extLst/></a:audioFile>')), rebuildMediaOptions],
+    ["altered companion", packWithMedia(xml.replace(/(<p14:media [^>]* r:embed=")rId\d+/, "$1missing")), rebuildMediaOptions],
+  ]) {
+    const session = await importPptx(input, options);
+    try {
+      const result = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(result.status, "blocked", label);
+      assert.deepEqual(result.report.losses, [], label);
+      if (label !== "without media projection") assert.ok(result.report.diagnostics.some(item => item.source?.part === "/" + slide), label);
+    } finally { session.dispose(); }
+  }
+});
+
+test("rebuild resolves poster and media identities after mixed playback objects are reordered", async () => {
+  const { source } = await rebuildMediaFixture();
+  const session = await importPptx(source, rebuildMediaOptions);
+  try {
+    const [slide] = session.document.slides;
+    const last = slide.elements.at(-1);
+    slide.removeElement(last.id);
+    slide.insertElement(0, last);
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses, rebuildIdentities } = prepared.plan.report;
+    const ids = new Map(rebuildIdentities.filter(item => item.kind === "asset").map(item => [item.requestedId, item.outputId]));
+    assert.ok(ids.has(last.posterAssetId));
+    const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
+    const reopened = await importPptx(saved.bytes, rebuildMediaOptions);
+    try {
+      const output = reopened.document.slides[0].elements;
+      assert.deepEqual(output.map(element => element.type), ["audio", "video", "video", "audio"]);
+      for (const [index, expected] of slide.elements.entries()) {
+        const mediaField = expected.type === "audio" ? "audioAssetId" : "videoAssetId";
+        for (const field of [mediaField, "posterAssetId"]) {
+          const expectedId = expected[field], actualId = output[index][field];
+          assert.equal(actualId, ids.get(expectedId) ?? expectedId);
+          assert.deepEqual(reopened.document.getAsset(actualId).source, session.document.getAsset(expectedId).source);
+        }
+        assert.equal(output[index].playbackStart, expected.playbackStart);
+      }
+      for (const sources of [reopened.report.audioSources, reopened.report.videoSources]) {
+        assert.equal(sources.filter(item => item.companionStatus === "same-part").length, 2);
+      }
+    } finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("the file adapter captures media projection options and publishes a verified media rebuild", async t => {
+  const { source, candidate } = await rebuildMediaFixture();
+  const directory = await mkdtemp(join(tmpdir(), "pptkit-rebuild-media-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const input = join(directory, "source.pptx"), output = join(directory, "output.pptx");
+  await writeFile(input, source);
+  const options = { ...rebuildMediaOptions };
+  const imported = importPptxFile(input, options);
+  delete options.audioProjection;
+  delete options.videoProjection;
+  const { session } = await imported;
+  try {
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready");
+    await assert.rejects(writePptxFile(session, prepared.plan, output, { mode: "create" }), { code: "save-loss-consent-mismatch" });
+    await writePptxFile(session, prepared.plan, output, { mode: "create", acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+    assert.deepEqual(new Uint8Array(await readFile(output)), candidate);
+  } finally { session.dispose(); }
+});
+
+test("an admitted media playback diagnostic cannot mask another exporter warning", async () => {
+  const { source } = await rebuildMediaFixture();
+  const session = await importPptx(source, rebuildMediaOptions);
+  try {
+    const [slide] = session.document.slides;
+    const poster = session.document.assets.find(asset => asset.kind === "image");
+    slide.addElement({
+      type: "image", assetId: poster.id, box: { x: 0, y: 0, width: 100, height: 50 }, fit: "crop",
+      crop: { left: 0.500003, right: 0.499996, top: 0, bottom: 0 },
+    });
+    const output = await generatePptx(session.document, { audioMode: "wave-pcm-v1", videoMode: "iso-bmff-v1" });
+    assert.ok(output.warnings.some(warning => warning.code === "image-crop-quantized-empty"));
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "blocked");
+    assert.equal(prepared.report.diagnostics.at(-1).code, "rebuild-candidate-unverified");
   } finally { session.dispose(); }
 });
 

@@ -9,21 +9,21 @@ import { PackageInspectionError } from "../types/archive.js";
 import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxRebuildIdentity, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
 import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
-import { projectContent } from "./project-content.js";
+import { projectContent, type MediaProjectionOptions } from "./project-content.js";
 import { projectStructure } from "./project-structure.js";
 import { chartXmlOmissions } from "./rebuild-chart-xml-losses.js";
 import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
 import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
-type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
+type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; diagnostics: ImportDiagnostic[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
 
 /** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
   document: PresentationDocument,
   source: Uint8Array,
   report: ImportReport,
-  options: OpcInspectionOptions,
+  options: OpcInspectionOptions & MediaProjectionOptions,
   limits: Required<PptxSessionLimits>,
   requested: NormalizedPresentation,
   editedBaseline?: NormalizedPresentation,
@@ -37,7 +37,7 @@ export async function prepareRebuildCandidate(
     if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild projection was aborted.");
     if (++steps % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
   };
-  const generate = async (projection: PresentationDocument, state: NormalizedPresentation): Promise<Uint8Array | undefined> => {
+  const generate = async (projection: PresentationDocument, state: NormalizedPresentation) => {
     const pending = state.slides.map(slide => slide.elements);
     let nativeConnectors = false;
     while (pending.length && !nativeConnectors) {
@@ -55,6 +55,8 @@ export async function prepareRebuildCandidate(
       result = await generatePptx(projection, {
         ...(options.signal ? { signal: options.signal } : {}),
         ...(nativeConnectors ? { connectorMode: "native" } : {}),
+        ...(options.audioProjection ? { audioMode: options.audioProjection } : {}),
+        ...(options.videoProjection ? { videoMode: options.videoProjection } : {}),
         maxAssetBytes: limits.maxPreparedOutputBytes,
         resolveAsset: ({ source }) => {
           if (source.type !== "bytes" || source.value.length > Math.ceil(limits.maxPreparedOutputBytes / 3) * 4) return undefined;
@@ -67,10 +69,14 @@ export async function prepareRebuildCandidate(
       return undefined;
     }
     if (result.bytes.length > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Rebuilt output exceeds maxPreparedOutputBytes.");
-    return result.warnings.length ? undefined : result.bytes;
+    if (result.warnings.some(warning => !(options.audioProjection && warning.code === "audio-playback-unverified" ||
+      options.videoProjection && warning.code === "video-playback-unverified"))) return undefined;
+    if (result.warnings.length > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.");
+    return result;
   };
-  const bytes = await generate(document, requested);
-  if (!bytes) return blocked("Exporter could not serialize the projection without warnings.");
+  const generated = await generate(document, requested);
+  if (!generated) return blocked("Exporter could not serialize the projection within the rebuild profile.");
+  const { bytes, warnings } = generated;
   const remainingBytes = () => {
     const remaining = limits.maxSaveValidationBytes - validationBytes;
     if (remaining <= 0) throw new PptxImportError("save-limit-exceeded", "Rebuild verification exceeds maxSaveValidationBytes.");
@@ -97,16 +103,19 @@ export async function prepareRebuildCandidate(
       const original = await project(source);
       const originalState = snapshot(original.document, limits.maxSnapshotValues);
       if (!equalState(editedBaseline, originalState, limits.maxSnapshotValues)) return blocked("The source baseline requires projection options outside edited rebuild verification.");
-      const originalBytes = await generate(original.document, originalState);
-      if (!originalBytes) return blocked("Exporter could not reproduce the source baseline without warnings.");
-      sourceCandidate = originalBytes;
+      const originalOutput = await generate(original.document, originalState);
+      if (!originalOutput) return blocked("Exporter could not reproduce the source baseline within the rebuild profile.");
+      sourceCandidate = originalOutput.bytes;
     }
     const xmlLosses: Omit<SaveLoss, "id">[] = [];
     const recordXmlLoss = (loss: Omit<SaveLoss, "id">) => {
       if (xmlLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
       xmlLosses.push(loss);
     };
-    const omitSlideXml = slideXmlOmissions(report.inspection, recordXmlLoss);
+    const omitSlideXml = slideXmlOmissions(report.inspection, recordXmlLoss, [
+      ...(options.audioProjection ? report.audioSources ?? [] : []),
+      ...(options.videoProjection ? report.videoSources ?? [] : []),
+    ]);
     const omitChartXml = chartXmlOmissions(report.inspection, recordXmlLoss);
     const comparison = await comparePackagesWithXmlOmissions(source, sourceCandidate, {
       ...options,
@@ -167,7 +176,14 @@ export async function prepareRebuildCandidate(
     }
     if (losses.length > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild losses exceed maxSaveChanges.");
     const nonce = losses.length ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, "0")).join("") : "";
-    return { bytes, losses: losses.map((loss, index) => ({
+    const diagnostics = warnings.map<ImportDiagnostic>(warning => ({
+      code: `rebuild-${warning.code}`,
+      severity: "warning",
+      message: warning.message,
+      ...(warning.slideId === undefined ? {} : { slideId: warning.slideId }),
+      ...(warning.elementId === undefined ? {} : { elementId: warning.elementId }),
+    }));
+    return { bytes, diagnostics, losses: losses.map((loss, index) => ({
       ...loss,
       key: JSON.stringify(["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
       id: `rebuild-${nonce}-${index + 1}`,

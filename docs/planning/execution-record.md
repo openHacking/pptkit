@@ -3345,3 +3345,9 @@ Review checked that the ordinary comparator still reports the source XML differe
 [Rebuild preparation](../api/import-session.md#save-workflow) reports each omitted local trendline in a slide-linked classic chart. The Node fixture covers two trendlines on one series, another on a second series, and a separate shape effect in the same deck. Node and Chromium compare exact candidate bytes and require consent for each reported omission. Node verifies unchanged workbook bytes for the unedited rebuild, then checks stable loss keys and matching cache and workbook values after reordering and editing the series.
 
 Review checked that ordinary package comparison still sees the source differences, a series can have distinct losses at the same source index, and unsupported labels, attributes and values block the whole plan. An adjacent chart cache comment, an extra workbook payload and an added chart relationship also block preparation.
+
+## Embedded audio and video rebuilds with content type hint losses — IMP-09.6.1
+
+[Verified rebuild](../api/import-session.md#save-workflow) carries the selected PCM WAVE and MP4 projection profiles through source regeneration and edited-candidate reopening. A direct media content type hint can be omitted when it agrees with the inspected internal target. The plan records the hint's exact location and the relationship ID, and exposes the Exporter's playback diagnostics separately.
+
+Node, the file adapter and standalone Chromium verify a mixed deck with shared audio, video and posters. Tests verify exact candidate and dependency bytes, then move a video and reopen the edited result. A separate reorder checks playback starts, poster identity changes and shared companion targets. Review covered timing projection with a matching hint, rejection of mismatched types and altered companion references, rejection of other Exporter warnings, and plan-specific consent.

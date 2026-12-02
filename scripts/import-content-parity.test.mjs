@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildFixture, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -889,13 +889,14 @@ test("standalone Chromium rebuild verifies shared images after slide reordering"
   assert.deepEqual(requests, []);
 });
 
-for (const [description, fixture, omittedConsent] of [
+for (const [description, fixture, omittedConsent, options = { projection: "content" }] of [
   ["shape effect", rebuildShapeEffectFixture, "rebuild.shape-effect.softEdge"],
   ["mixed-text formatting property", rebuildTextRunFixture, "rebuild.text-run.highlight"],
   ["chart trendline", rebuildTrendlineFixture, "rebuild.chart-series.trendline"],
+  ["media content type hint", rebuildMediaFixture, "rebuild.media.content-type-hint", rebuildMediaOptions],
 ]) test(`standalone Chromium rebuild reports and requires consent for each omitted ${description}`, async t => {
   const { source, candidate } = await fixture();
-  const node = await importPptx(source, { projection: "content" });
+  const node = await importPptx(source, options);
   t.after(() => node.dispose());
   const expected = await node.prepareSave({ mode: "rebuild" });
   assert.equal(expected.status, "ready", JSON.stringify(expected.report?.diagnostics.at(-1)));
@@ -906,8 +907,8 @@ for (const [description, fixture, omittedConsent] of [
   const requests = [];
   page.on("request", request => requests.push(request.url()));
   await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
-  const actual = await page.evaluate(async ({ source, omittedConsent }) => {
-    const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content" });
+  const actual = await page.evaluate(async ({ source, omittedConsent, options }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), options);
     try {
       const prepared = await session.prepareSave({ mode: "rebuild" });
       if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
@@ -917,11 +918,12 @@ for (const [description, fixture, omittedConsent] of [
       try { await session.save(prepared.plan, { acceptLossIds: losses.filter(loss => loss !== missing).map(loss => loss.id) }); }
       catch (error) { incomplete = error.code; }
       const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
-      return { incomplete, losses: saved.report.losses.map(({ id, ...loss }) => loss), bytes: Array.from(saved.bytes) };
+      return { incomplete, losses: saved.report.losses.map(({ id, ...loss }) => loss), diagnostics: saved.report.diagnostics, bytes: Array.from(saved.bytes) };
     } finally { session.dispose(); }
-  }, { source: Array.from(source), omittedConsent });
+  }, { source: Array.from(source), omittedConsent, options });
   assert.equal(actual.incomplete, "save-loss-consent-mismatch");
   assert.deepEqual(actual.losses, expected.plan.report.losses.map(({ id, ...loss }) => loss));
+  assert.deepEqual(actual.diagnostics, expected.plan.report.diagnostics);
   assert.deepEqual(actual.bytes, Array.from(candidate));
   assert.deepEqual(requests, []);
 });
