@@ -27,6 +27,7 @@ import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs"
 import { placeholderBytes } from "../packages/pptx-parser/test/placeholder-fixture.mjs";
 import { textStyleFixture, setTextTheme, setLayoutThemeFont, layoutList } from "../packages/pptx-parser/test/text-style-fixture.mjs";
 import { imageFixture, encodeImages, picture, png, validGif as gif } from "../packages/pptx-parser/test/image-fixture.mjs";
+import { rebuildFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 
 function command(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 120000, maxBuffer: 4 * 1024 * 1024,
@@ -330,6 +331,20 @@ test("packed packages work in an isolated npm consumer through every declared en
     assert.deepEqual(JSON.parse(notesBudget.stdout).notesInventory, JSON.parse(notesInventory.stdout).notesInventory);
     const invalidNotesBudget = invoke(["inspect", "missing.pptx", "--notes-inventory", "--max-notes-records", "0", "--json"]);
     assert.equal(invalidNotesBudget.status, 2);
+    const rebuild = await rebuildFixture();
+    await writeFile(path.join(consumer, "cli-rebuild-source.pptx"), rebuild.source);
+    const rebuildArgs = ["save", "cli-rebuild-source.pptx", "cli-rebuilt.pptx", "--mode", "rebuild", "--json"];
+    const review = invoke([...rebuildArgs, "--dry-run"]);
+    assert.equal(review.status, 0, review.stderr);
+    assert.equal(JSON.parse(review.stdout).status, "ready");
+    const missingApproval = invoke(rebuildArgs);
+    assert.equal(missingApproval.status, 3, missingApproval.stderr);
+    assert.equal(JSON.parse(missingApproval.stderr).error.code, "rebuild-approval-required");
+    await assert.rejects(stat(path.join(consumer, "cli-rebuilt.pptx")), { code: "ENOENT" });
+    const rebuilt = invoke([...rebuildArgs, "--accept-rebuild", JSON.parse(review.stdout).approvalSha256]);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assert.equal(JSON.parse(rebuilt.stdout).report.assurance, "semantic-rebuild");
+    assert.deepEqual(await readFile(path.join(consumer, "cli-rebuilt.pptx")), Buffer.from(rebuild.candidate));
     await writeFile(path.join(consumer, "cli-decorative-authoring.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "shape", shape: "rect", box: { x: 0, y: 0, width: 100, height: 50 }, accessibility: { decorative: true, description: "Alt" } }] }] }));
     const decorativeGenerate = invoke(["generate", "cli-decorative-authoring.json", "cli-decorative-source.pptx", "--json"]); assert.equal(decorativeGenerate.status, 0, decorativeGenerate.stderr);
     const decorativeInspect = invoke(["inspect", "cli-decorative-source.pptx", "--projection", "content", "--decorative-values", "--json"]); assert.equal(decorativeInspect.status, 0, decorativeInspect.stderr);

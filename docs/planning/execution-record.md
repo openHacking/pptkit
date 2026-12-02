@@ -3363,3 +3363,10 @@ Node and standalone Chromium verify separate consent for each stage even when ou
 [Rebuild preparation](../api/import-session.md#save-workflow) carries the native section projection through baseline and output verification. The exporter binds each retained Core section to its source GUID, and the parser compares regenerated source bytes before checking the edited GUID and slide membership together. Node and standalone Chromium cover reordering sections and slides with duplicate names and an empty section. Node also covers rename, membership change, adding a new section and clearing the collection.
 
 Review checked that mutations of caller-owned overrides cannot change an already captured export, duplicate or malformed GUID overrides are rejected, new sections cannot reuse a removed source GUID, and interleaved membership or unmodeled native section extensions prevent publication.
+
+
+## CLI verified rebuild and approval — ECO-02.2
+
+The [CLI rebuild command](../api/cli-save.md#verified-rebuild) exposes Parser's verified candidate and loss report through the same create-only file adapter as preservation saves. Its approval digest ties a new invocation to the exact captured source, output and reviewed loss records. The candidate itself remains in the authenticated Parser plan until publication.
+
+Command tests cover independent process review and publication, unchanged loss keys on a modified source, approval mismatch, existing destinations, failed-directory retry, bounded output, cancellation and reopened native sections. The media case verifies all four omitted declaration hints and exact candidate bytes. The installed npm shim exercises dry run, rejection without approval and approved publication. The broader save and import gates remain open.

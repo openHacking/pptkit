@@ -5,6 +5,7 @@ Usage:
   pptkit inspect <file> [--projection structure|content] [--json]
   pptkit compare <before> <after> [--profile opc-payload-v1|opc-xml-v1] [--json]
   pptkit save <source> <destination> --mode no-op [--json]
+  pptkit save <source> <destination> --mode rebuild [--dry-run | --accept-rebuild SHA256] [--json]
   pptkit save <source> <destination> --mode edit --first-slide-number N|clear [--json]
   pptkit save <source> <destination> --mode edit --text-edits edits.json [--json]
   pptkit save <source> <destination> --mode edit --chart-edits charts.json [--json]
@@ -91,7 +92,8 @@ export interface Command {
   kind: "inspect" | "compare" | "save" | "generate" | "validate" | "preview";
   slideNumber?: number | "all";
   previewInput?: "authoring-json" | "pptx";
-  saveMode?: "no-op" | "edit";
+  saveMode?: "no-op" | "edit" | "rebuild";
+  acceptRebuild?: string;
   firstSlideNumber?: number | null;
   textEdits?: string;
   chartEdits?: string;
@@ -171,7 +173,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
   if (!args.length || args.length === 1 && args[0] === "--help" || args.length === 2 && ["inspect", "compare", "save", "generate", "validate", "preview"].includes(args[0]!) && args[1] === "--help") return undefined;
   const kind = args[0]; if (kind !== "inspect" && kind !== "compare" && kind !== "save" && kind !== "generate" && kind !== "validate" && kind !== "preview") return usage("Expected inspect, compare, save, generate, validate or preview. Use --help.");
   const options = new Map<string, string>(), files: string[] = []; let positional = false;
-  const flags = new Set(["--input-format", "--slide", "--mode", "--first-slide-number", "--text-edits", "--chart-edits", "--description-edits", "--name-edits", "--decorative-edits", "--visibility-edits", "--metadata-edits", "--custom-property-edits", "--picture-edit", "--picture-bytes", "--picture-source-profile", "--chart-edit-save-profile", "--projection", "--profile", "--max-input-bytes", "--max-output-bytes", "--max-differences", "--max-notes-work", "--max-notes-records", "--max-notes-findings", "--max-notes-text", "--diagram-preview", "--diagram-text-comparison", "--edit-save-profile", "--max-capability-subjects", "--capability-feature", "--capability-part", "--asset-base", "--output"]);
+  const flags = new Set(["--input-format", "--slide", "--mode", "--accept-rebuild", "--first-slide-number", "--text-edits", "--chart-edits", "--description-edits", "--name-edits", "--decorative-edits", "--visibility-edits", "--metadata-edits", "--custom-property-edits", "--picture-edit", "--picture-bytes", "--picture-source-profile", "--chart-edit-save-profile", "--projection", "--profile", "--max-input-bytes", "--max-output-bytes", "--max-differences", "--max-notes-work", "--max-notes-records", "--max-notes-findings", "--max-notes-text", "--diagram-preview", "--diagram-text-comparison", "--edit-save-profile", "--max-capability-subjects", "--capability-feature", "--capability-part", "--asset-base", "--output"]);
   for (let i = 1; i < args.length; i++) {
     const value = args[i]!;
     if (!positional && value === "--") { positional = true; continue; }
@@ -201,13 +203,16 @@ export function parseCommand(args: readonly string[]): Command | undefined {
   if (kind !== "preview" && options.has("--input-format") || previewInput !== "authoring-json" && previewInput !== "pptx") return usage("Preview input format must be authoring-json or pptx.");
   if (options.has("--asset-base") && !(kind === "generate" || kind === "validate" || kind === "preview" && previewInput === "authoring-json")) return usage("--asset-base requires authoring JSON input.");
   const saveMode = options.get("--mode"), number = options.get("--first-slide-number");
+  const acceptRebuild = options.get("--accept-rebuild");
   const textEdits = options.get("--text-edits"), chartEdits = options.get("--chart-edits"), descriptionEdits = options.get("--description-edits"), nameEdits = options.get("--name-edits"), decorativeEdits = options.get("--decorative-edits"), visibilityEdits = options.get("--visibility-edits"), metadataEdits = options.get("--metadata-edits"), customPropertyEdits = options.get("--custom-property-edits"), pictureEdit = options.get("--picture-edit"), pictureBytes = options.get("--picture-bytes"), pictureProfile = options.get("--picture-source-profile"), chartProfile = options.get("--chart-edit-save-profile");
   if (kind !== "save" && (textEdits !== undefined || chartEdits !== undefined || descriptionEdits !== undefined || nameEdits !== undefined || decorativeEdits !== undefined || visibilityEdits !== undefined || metadataEdits !== undefined || customPropertyEdits !== undefined || pictureEdit !== undefined || pictureBytes !== undefined)) return usage("Edit manifests are save-only.");
   if ((pictureEdit === undefined) !== (pictureBytes === undefined) || pictureEdit !== undefined && (textEdits !== undefined || chartEdits !== undefined || descriptionEdits !== undefined || nameEdits !== undefined || decorativeEdits !== undefined || visibilityEdits !== undefined || metadataEdits !== undefined || customPropertyEdits !== undefined)) return usage("Picture edits require both picture options and cannot mix with text, chart, description, name, decorative, visibility or metadata edits.");
   if (pictureProfile !== undefined && (kind !== "inspect" || options.get("--projection") !== "content" || pictureProfile !== "embedded-v1")) return usage("Picture source inspection requires content projection and embedded-v1.");
   if (kind !== "save" && options.has("--dry-run")) return usage("--dry-run is save-only.");
   if (chartProfile !== undefined && (kind !== "inspect" || options.get("--projection") !== "content" || !["existing-values-v1", "existing-values-v2", "existing-values-v3", "existing-values-and-labels-v4", "existing-values-and-series-names-v5"].includes(chartProfile))) return usage("Chart save inspection requires content projection and a supported chart profile.");
-  if (kind === "save" && (saveMode !== "no-op" && saveMode !== "edit" || saveMode === "no-op" && (number !== undefined || textEdits !== undefined || chartEdits !== undefined || descriptionEdits !== undefined || nameEdits !== undefined || decorativeEdits !== undefined || visibilityEdits !== undefined || metadataEdits !== undefined || customPropertyEdits !== undefined || pictureEdit !== undefined) || saveMode === "edit" && number === undefined && textEdits === undefined && chartEdits === undefined && descriptionEdits === undefined && nameEdits === undefined && decorativeEdits === undefined && visibilityEdits === undefined && metadataEdits === undefined && customPropertyEdits === undefined && pictureEdit === undefined)) return usage("Save requires no-op or edit with at least one edit option.");
+  const hasEdits = [number, textEdits, chartEdits, descriptionEdits, nameEdits, decorativeEdits, visibilityEdits, metadataEdits, customPropertyEdits, pictureEdit].some(value => value !== undefined);
+  if (kind === "save" && ((saveMode !== "no-op" && saveMode !== "edit" && saveMode !== "rebuild") || (saveMode === "edit") !== hasEdits)) return usage("Save requires no-op, rebuild, or edit with at least one edit option.");
+  if (acceptRebuild !== undefined && (kind !== "save" || saveMode !== "rebuild" || options.has("--dry-run") || !/^[a-f0-9]{64}$/u.test(acceptRebuild))) return usage("--accept-rebuild requires a lowercase SHA-256 digest and publishing rebuild mode.");
   if (number !== undefined && number !== "clear" && (!/^(?:0|[1-9][0-9]{0,3})$/.test(number))) return usage("First slide number must be 0..9999 or clear.");
   if (!options.has("--capabilities") && ["--max-capability-subjects", "--capability-feature", "--capability-part"].some(k => options.has(k))) return usage("Capability filters/limits require --capabilities.");
   const integer = (key: string, fallback: number, min: number, max: number): number => {
@@ -254,7 +259,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
     ...(options.has("--output") ? { previewOutput: options.get("--output")! } : {}),
     ...(options.has("--asset-base") ? { assetBase: options.get("--asset-base")! } : {}),
     ...(kind === "preview" ? { slideNumber: options.get("--slide") === "all" ? "all" as const : integer("--slide", 1, 1, 1000000), previewInput } : {}),
-    ...(kind === "save" ? { saveMode: saveMode as "no-op" | "edit", ...(number !== undefined ? { firstSlideNumber: number === "clear" ? null : Number(number) } : {}), ...(textEdits !== undefined ? { textEdits } : {}), ...(chartEdits !== undefined ? { chartEdits } : {}), ...(descriptionEdits !== undefined ? { descriptionEdits } : {}), ...(nameEdits !== undefined ? { nameEdits } : {}), ...(decorativeEdits !== undefined ? { decorativeEdits } : {}), ...(visibilityEdits !== undefined ? { visibilityEdits } : {}), ...(metadataEdits !== undefined ? { metadataEdits } : {}), ...(customPropertyEdits !== undefined ? { customPropertyEdits } : {}), ...(pictureEdit !== undefined ? { pictureEdit, pictureBytes: pictureBytes! } : {}) } : {}),
+    ...(kind === "save" ? { saveMode: saveMode as NonNullable<Command["saveMode"]>, ...(acceptRebuild !== undefined ? { acceptRebuild } : {}), ...(number !== undefined ? { firstSlideNumber: number === "clear" ? null : Number(number) } : {}), ...(textEdits !== undefined ? { textEdits } : {}), ...(chartEdits !== undefined ? { chartEdits } : {}), ...(descriptionEdits !== undefined ? { descriptionEdits } : {}), ...(nameEdits !== undefined ? { nameEdits } : {}), ...(decorativeEdits !== undefined ? { decorativeEdits } : {}), ...(visibilityEdits !== undefined ? { visibilityEdits } : {}), ...(metadataEdits !== undefined ? { metadataEdits } : {}), ...(customPropertyEdits !== undefined ? { customPropertyEdits } : {}), ...(pictureEdit !== undefined ? { pictureEdit, pictureBytes: pictureBytes! } : {}) } : {}),
     capabilities: options.has("--capabilities"), packageSummary: options.has("--package-summary"), notesInventory: options.has("--notes-inventory"),
     notesLimits: { maxWorkUnits: integer("--max-notes-work", DEFAULT_NOTES_INSPECTION_LIMITS.maxWorkUnits, 1, 100000000), maxRecords: integer("--max-notes-records", DEFAULT_NOTES_INSPECTION_LIMITS.maxRecords, 1, 100000000), maxFindings: integer("--max-notes-findings", DEFAULT_NOTES_INSPECTION_LIMITS.maxFindings, 1, 100000000), maxTextCharacters: integer("--max-notes-text", DEFAULT_NOTES_INSPECTION_LIMITS.maxTextCharacters, 1, 100000000) },
     maxCapabilitySubjects: integer("--max-capability-subjects", 1000, 0, 150000),

@@ -1,4 +1,6 @@
 import { CliError } from "./arguments.js";
+
+export const CLI_REPORT_SCHEMA_VERSION = "pptkit-cli-report-v1";
 /** Encode bounded output without first materializing the complete serialized report. */
 export function boundedJson(value: unknown, limit: number): string {
   const tokens: string[] = []; let bytes = 1; // final newline belongs to the bound

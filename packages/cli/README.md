@@ -18,6 +18,8 @@ pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 -
 pptkit compare before.pptx after.pptx --json
 pptkit compare before.pptx after.pptx --profile opc-xml-v1 --max-differences 100
 pptkit save deck.pptx copy.pptx --mode no-op --json
+pptkit save deck.pptx rebuilt.pptx --mode rebuild --dry-run --json
+pptkit save deck.pptx rebuilt.pptx --mode rebuild --accept-rebuild "$reviewed_sha256" --json
 pptkit save deck.pptx numbered.pptx --mode edit --first-slide-number 17 --json
 pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --json
 pptkit save deck.pptx chart-edited.pptx --mode edit --chart-edits charts.json --json
@@ -27,7 +29,7 @@ pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --dry-run 
 
 Use `pptkit --help` for flags and exit codes. JSON reports have a versioned envelope, relative input paths, captured SHA-256 and explicit native-verification status. Malformed inputs, I/O, cancellation and resource limits return bounded errors; comparison differences use exit 1 and stdout. Existing source files remain unchanged. See the [contract](../../docs/api/cli-inspection.md) for profiles, bounds and limitations.
 
-Programmatic file commands use `runCliAsync`; synchronous `runCli` remains available for informational help. Save requires an explicit mode and creates a new destination without replacing existing files; edit mode supports starting-number, source-bound text, existing chart values and a separate single-picture replacement profile. See the [save contract](../../docs/api/cli-save.md).
+Programmatic file commands use `runCliAsync`, and synchronous `runCli` remains available for informational help. Save requires an explicit mode and creates a new destination. Rebuild dry runs list losses and report the digest to pass as `reviewed_sha256` when the output requires approval. The edit profiles include starting-number, source-bound text, existing chart values and single-picture replacement. See the [save contract](../../docs/api/cli-save.md).
 
 `inspect --capabilities` selects the versioned seven-operation view, with exact feature/part filters and complete-subject truncation. See [capability observations](../../docs/api/import-capabilities.md).
 

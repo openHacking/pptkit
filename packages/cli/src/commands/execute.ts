@@ -6,7 +6,8 @@ import { validatePresentation, inspectMissingDescriptions, inspectEffectiveMissi
 import { renderPresentationToSvg, SvgRenderLimitError, SvgRenderAbortError } from "@pptkit/svg-renderer";
 import type { ImportReport, ImportCapabilityReport } from "@pptkit/pptx-parser";
 import { CliError, HELP, parseCommand } from "./arguments.js";
-import { boundedJson, boundedText } from "./format.js";
+import { boundedJson, boundedText, CLI_REPORT_SCHEMA_VERSION } from "./format.js";
+import { rebuildSave } from "./rebuild-save.js";
 import { readInput, checkAbort } from "./read-file.js";
 import { exportAuthoring, parseAuthoring } from "./generate.js";
 import { publishPreview } from "./publish-preview.js";
@@ -21,7 +22,7 @@ import { applyDescriptionEdits, descriptionCandidates, parseDescriptionEdits, ap
 import { applyPictureEdit } from "./picture-edit.js";
 import { packageSummary } from "./package-summary.js";
 import type { CliRunResult, CliExecutionOptions } from "../index.js";
-export const CLI_REPORT_SCHEMA_VERSION = "pptkit-cli-report-v1";
+export { CLI_REPORT_SCHEMA_VERSION } from "./format.js";
 function failure(error: unknown): { code: string; message: string; exitCode: number; source?: unknown } {
   if (error instanceof CliError) return error;
   if (error instanceof TextContrastLimitError) return { code: "output-limit-exceeded", message: "Contrast findings exceed max-output-bytes.", exitCode: 4 };
@@ -133,6 +134,7 @@ export async function execute(args: readonly string[], options: CliExecutionOpti
     if (command.kind === "save") {
       const destination = path.resolve(cwd, command.files[1]!);
       const displayPath = path.relative(cwd, destination).split(path.sep).join("/");
+      if (command.saveMode === "rebuild") return await rebuildSave(command, captures[0]!, destination, displayPath, signal);
       const edit = command.saveMode === "edit" ? { ...(command.textEdits !== undefined ? { textEdits: true } : {}), ...(command.chartEdits !== undefined ? { chartEdits: true } : {}), ...(command.descriptionEdits !== undefined ? { descriptionEdits: true } : {}), ...(command.nameEdits !== undefined ? { nameEdits: true } : {}), ...(command.decorativeEdits !== undefined ? { decorativeEdits: true } : {}), ...(command.visibilityEdits !== undefined ? { visibilityEdits: true } : {}), ...(command.metadataEdits !== undefined ? { metadataEdits: true } : {}), ...(command.customPropertyEdits !== undefined ? { customPropertyEdits: true } : {}), ...(command.pictureEdit !== undefined ? { pictureEdit: true } : {}), ...(command.firstSlideNumber !== undefined ? { firstSlideNumber: command.firstSlideNumber } : {}) } : undefined;
       const base = { schemaVersion: CLI_REPORT_SCHEMA_VERSION, command: "save", status: "ok", inputs, nativeVerification: "not-performed", destination: displayPath, ...(edit ? { edit } : {}) };
       const assurance = command.saveMode === "edit" ? "scoped-preservation" : "original-bytes";

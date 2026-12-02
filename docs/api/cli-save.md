@@ -1,6 +1,19 @@
-# CLI create-only preservation save
+# CLI create-only PPTX save
 
-`pptkit save source.pptx destination.pptx --mode no-op [--json]` captures a bounded regular-file input, imports its structure using the public Parser API, prepares an original-byte no-op plan and publishes it through `@pptkit/pptx-parser/node` in `create` mode. The destination must not exist, including as a symlink. Source and destination may be specified relative to the execution cwd; `--` terminates option parsing. The source may be a symlink to a regular file under the same rules as [CLI inspection](cli-inspection.md). No overwrite, lossy rebuild or implicit external resource fetching is provided.
+`pptkit save source.pptx destination.pptx --mode no-op [--json]` captures a bounded regular-file input, imports its structure using the public Parser API, prepares an original-byte no-op plan and publishes it through `@pptkit/pptx-parser/node` in `create` mode. The destination must be a new name. An existing symlink also occupies the name. Both paths may be relative to the execution cwd, and `--` terminates option parsing. The source may be a symlink to a regular file under the same rules as [CLI inspection](cli-inspection.md).
+
+## Verified rebuild
+
+```sh
+pptkit save source.pptx rebuilt.pptx --mode rebuild --dry-run --json
+pptkit save source.pptx rebuilt.pptx --mode rebuild --accept-rebuild "$reviewed_sha256" --json
+```
+
+Rebuild regenerates the captured source using the [Parser rebuild profile](import-session.md#save-workflow). CLI enables the native section collection and the bounded embedded PCM WAVE and MP4 projections. To review eligible omissions and diagnostics, run the first command and inspect `report.losses` and `report.diagnostics`. A ready plan with losses includes a lowercase `approvalSha256` in the JSON envelope and shows the corresponding option in human-readable output. Set `reviewed_sha256` to that value after reviewing the complete loss list. A ready plan with an empty loss list can be published by running the second command without `--accept-rebuild`.
+
+Publishing prepares the current source again. The approval digest covers the captured source bytes, exact output bytes and complete ordered loss records, excluding the Parser's process-local loss IDs. The destination path is independent of the digest, so a failed create can be retried at a new path. After digest verification, CLI passes the current plan and its current loss IDs through the same create-only file adapter. Parser owns projection, candidate verification and publication guards. The rebuild command accepts no edit manifests and uses the captured local source and embedded resources.
+
+Dry run returns 0 for a ready plan and 1 for a blocked plan. Publishing with a blocked plan or missing, stale or surplus approval returns 3. Missing and mismatched approval use `rebuild-approval-required` and `rebuild-approval-mismatch`. Invalid option syntax returns 2, resource limits return 4 and cancellation returns 130. A successful publish reports `semantic-rebuild` assurance and the accepted losses. If the report exceeds the output bound after publication, the committed summary retains the loss count. Native application verification is outside this command's scope.
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.
 
