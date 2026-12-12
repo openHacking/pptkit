@@ -1,7 +1,7 @@
 import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
-import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
+import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
@@ -13,7 +13,9 @@ const textLayout = {
   textDirection: { attribute: "vert", values: tableTextDirection },
 } as const;
 type TextLayoutValue = ImportedTableCellTextLayoutSource["expected"];
-type TableField = TableScalarField | TableCellTextLayoutField;
+const textLayoutValues = new Set<unknown>([...Object.values(tableVerticalAlign), ...Object.values(tableTextDirection)]);
+export const isTableTextLayoutValue = (value: unknown): value is TextLayoutValue => textLayoutValues.has(value);
+type TableField = TableScalarField | TableCellTextLayoutField | TableCellFillField;
 interface TableBindingSource {
   slideId: string;
   elementId: string;
@@ -25,12 +27,14 @@ interface TableBindingSource {
 export type TableScalarBinding = TableBindingSource & (
   | { field: TableScalarField; baseline: number }
   | { field: TableCellTextLayoutField; baseline: TextLayoutValue }
+  | { field: TableCellFillField; baseline: string | number }
 );
 
 export interface TableScalarCapture {
   margins: boolean;
   gridSize: boolean;
   textLayout: boolean;
+  fill: boolean;
   bindings: TableScalarBinding[];
 }
 
@@ -41,10 +45,18 @@ function exactTableEmu(value: unknown, kind: TableScalarField["kind"]): number |
   return emu >= min && emu <= max && Object.is(emu / 12700, value) ? emu : undefined;
 }
 
-export function encodeTableValue(field: TableField, value: unknown): { replacement: string; value: TableScalarBinding["baseline"] } | undefined {
+export function encodeTableValue(field: TableField, value: unknown, expected: string): { replacement: string; value: TableScalarBinding["baseline"] } | undefined {
   if (field.kind === "text-layout") {
     const entry = Object.entries(textLayout[field.property].values).find(([, semantic]) => semantic === value);
     return entry && { replacement: entry[0], value: entry[1] };
+  }
+  if (field.kind === "fill") {
+    if (field.property === "color") return typeof value === "string" && /^[0-9A-F]{6}$/.test(value) ? { replacement: value, value } : undefined;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) return undefined;
+    const units = Math.round(value * 100000), percentage = expected.endsWith("%");
+    const percent = units / 1000;
+    const replacement = percentage ? `${percent}%` : String(units);
+    return Object.is(value, percentage ? percent / 100 : units / 100000) ? { replacement, value } : undefined;
   }
   const emu = exactTableEmu(value, field.kind);
   return emu === undefined ? undefined : { replacement: String(emu), value: emu / 12700 };
@@ -55,6 +67,8 @@ export function tableScalarTarget(field: TableField) {
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/margin/${field.side}` };
   if (field.kind === "text-layout") return { local: "tcPr", attribute: textLayout[field.property].attribute,
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/${field.property}` };
+  if (field.kind === "fill") return { local: field.property === "color" ? "srgbClr" : "alpha", attribute: "val",
+    path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/fill/${field.property}` };
   if (field.index === undefined) return { local: "ext", attribute: field.axis === "width" ? "cx" : "cy", path: `box/${field.axis}` };
   return field.axis === "width" ? { local: "gridCol", attribute: "w", path: `columns/${field.index}` }
     : { local: "tr", attribute: "h", path: `rows/${field.index}/height` };
@@ -64,7 +78,7 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill">,
   record: (binding: TableScalarBinding) => void,
 ) {
   const { a, p } = context;
@@ -89,9 +103,17 @@ export async function tableScalarSource(
   let lastRow = -1, rawCells: XmlElement[] = [];
   const bindSource = (field: TableField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableBindingSource | undefined => {
     const name = tableScalarTarget(field).attribute, expected = attribute(target.node, name);
-    const encoded = encodeTableValue(field, baseline)?.replacement;
-    if (expected === undefined || encoded === undefined || expected !== attribute(effective, name)) return undefined;
-    if (field.kind === "text-layout" ? expected !== encoded : !/^\d{1,14}$/.test(expected) || Number(expected) !== Number(encoded)) return undefined;
+    if (expected === undefined || expected !== attribute(effective, name)) return undefined;
+    const encoded = encodeTableValue(field, baseline, expected)?.replacement;
+    if (encoded === undefined) return undefined;
+    if (field.kind === "text-layout" && expected !== encoded) return undefined;
+    if ((field.kind === "margin" || field.kind === "size") && (!/^\d{1,14}$/.test(expected) || Number(expected) !== Number(encoded))) return undefined;
+    if (field.kind === "fill" && field.property === "color" && (!/^[0-9a-f]{6}$/i.test(expected) || expected.toUpperCase() !== encoded)) return undefined;
+    if (field.kind === "fill" && field.property === "opacity") {
+      const percent = expected.endsWith("%");
+      if (percent ? !/^\d{1,3}(?:\.\d{1,3})?%$/.test(expected) || Number(expected.slice(0, -1)) !== Number(encoded.slice(0, -1))
+        : !/^\d{1,6}$/.test(expected) || Number(expected) !== Number(encoded)) return undefined;
+    }
     return { slideId, elementId, namespace: a, mainPart: context.entry.mainPart, expected,
       source: { ...source, elementIndex: target.elementIndex, path: `${path}/@${name}` } };
   };
@@ -99,6 +121,43 @@ export async function tableScalarSource(
     if (typeof baseline !== "number") return undefined;
     const binding = bindSource(field, target, effective, baseline, path);
     return binding && { ...binding, field, baseline };
+  };
+  const recordFill = async (properties: XmlElement, rawProperties: XmlElement, paint: NonNullable<TableCellStyleInput["fill"]>, rowIndex: number, cellIndex: number, path: string) => {
+    if (paint.type !== "solid") return;
+    const fill = sole(properties, "solidFill"), sourceFill = sole(rawProperties, "solidFill");
+    if (!fill || !sourceFill || (await raw(fill)).node !== sourceFill) return;
+    const exactAttributes = (node: XmlElement, name?: string) => node.attributes.every(item =>
+      item.namespaceUri === "http://www.w3.org/2000/xmlns/" || item.namespaceUri === "" && item.local === name);
+    const ordinaryContent = (node: XmlElement) => node.children.every(item => item.kind === "element" ||
+      item.kind === "comment" || item.kind === "text" && /^\s*$/.test(item.value));
+    if (!exactAttributes(sourceFill) || !ordinaryContent(sourceFill)) return;
+    const color = sole(fill, "srgbClr"), sourceColor = sole(sourceFill, "srgbClr");
+    if (!color || !sourceColor || children(sourceFill).length !== 1 ||
+      !exactAttributes(sourceColor, "val") || !ordinaryContent(sourceColor)) return;
+    const colorSource = await raw(color);
+    if (colorSource.node !== sourceColor) return;
+    const modifiers = children(sourceColor), effectiveModifiers = children(color);
+    if (modifiers.length !== effectiveModifiers.length || modifiers.length > 1) return;
+    const alpha = modifiers[0], effectiveAlpha = effectiveModifiers[0];
+    const alphaSource = effectiveAlpha && await raw(effectiveAlpha);
+    if (alpha && (alpha.namespaceUri !== a || alpha.local !== "alpha" || !effectiveAlpha ||
+      alphaSource?.node !== alpha || children(alpha).length || !ordinaryContent(alpha) || !exactAttributes(alpha, "val"))) return;
+    const colorPath = `${path}/${sourceFill.name}[1]/${sourceColor.name}[1]`;
+    if (typeof paint.color !== "string") return;
+    const field = { kind: "fill", rowIndex, cellIndex, property: "color" } as const;
+    const colorBinding = bindSource(field, colorSource, color, paint.color, colorPath);
+    // A malformed/unsupported explicit alpha also keeps the color unbound.
+    if (!colorBinding) return;
+    let opacityBinding: TableScalarBinding | undefined;
+    if (alpha && effectiveAlpha && alphaSource) {
+      const opacity = paint.opacity ?? 1;
+      const field = { kind: "fill", rowIndex, cellIndex, property: "opacity" } as const;
+      const binding = bindSource(field, alphaSource, effectiveAlpha, opacity, `${colorPath}/${alpha.name}[1]`);
+      if (!binding) return;
+      opacityBinding = { ...binding, field, baseline: opacity };
+    }
+    record({ ...colorBinding, field, baseline: paint.color });
+    if (opacityBinding) record(opacityBinding);
   };
   const recordCell = async (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput) => {
     if (lastRow !== rowIndex) {
@@ -118,6 +177,7 @@ export async function tableScalarSource(
       const binding = makeBinding({ kind: "margin", rowIndex, cellIndex, side }, rawProperties, properties, margin[side], path);
       if (binding) record(binding);
     }
+    if (capture.fill && style.fill) await recordFill(properties, rawProperties.node, style.fill, rowIndex, cellIndex, path);
     if (!capture.textLayout) return;
     const bodies = roots(cellSource.node, a, "txBody"), effectiveBodies = roots(cell, a, "txBody");
     if (bodies.length !== effectiveBodies.length || bodies.length > 1) return;

@@ -26,7 +26,7 @@ import { connectorAttachment, contentConnector, type ContentConnection, type Con
 import { contentRoundPath } from "./content-round-path.js";
 import { contentNotes } from "./content-notes.js";
 import { contentTable, type ContentTableTextRun } from "./content-table.js";
-import { tableScalarSource, type TableScalarCapture } from "./table-scalar-bindings.js";
+import { isTableTextLayoutValue, tableScalarSource, type TableScalarCapture } from "./table-scalar-bindings.js";
 import { contentCharts } from "./content-chart.js";
 import { placeholderInheritance } from "./placeholder-inheritance.js";
 import { tableStyleInheritance } from "./table-style-inheritance.js";
@@ -338,7 +338,7 @@ export async function projectContent(document: ManagedPresentationDocument, base
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout ? scalarSource?.recordCell : undefined);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout || scalars?.fill ? scalarSource?.recordCell : undefined);
           if ("reason" in result) return unsupported(result.reason);
           if (scalars?.gridSize) await scalarSource?.recordGrid(geometry.box, result.fields, checkpoint);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
@@ -648,10 +648,13 @@ export async function projectContent(document: ManagedPresentationDocument, base
   const chartSeriesOrders = chartOrderBindings?.map(binding => ({ slideId: binding.slideId, elementId: binding.elementId, source: { part: binding.part }, status: binding.complete ? "bound" as const : "unmapped" as const, ...(!binding.complete ? { reason: binding.localDependencyReason ?? "Series source identity or dependency coverage is incomplete." } : {}), series: binding.complete ? [...binding.sources].sort((a, b) => a.order - b.order).map((source, seriesIndex) => ({ seriesIndex, sourceId: source.identity })) : [] }));
   const tableCapture = options.tableScalars;
   const tableScalarSources = tableCapture && (tableCapture.margins || tableCapture.gridSize)
-    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, expected }) => field.kind === "text-layout"
-      ? [] : [{ slideId, elementId, field, source, expectedEmu: Number(expected) }]) : undefined;
+    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, expected }) => field.kind === "margin" || field.kind === "size"
+      ? [{ slideId, elementId, field, source, expectedEmu: Number(expected) }] : []) : undefined;
   const tableCellTextLayoutSources = tableCapture?.textLayout
-    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, baseline }) => field.kind === "text-layout" && typeof baseline === "string"
+    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, baseline }) => field.kind === "text-layout" && isTableTextLayoutValue(baseline)
       ? [{ slideId, elementId, field, source, expected: baseline }] : []) : undefined;
-  return freezeReport({ ...report, ...(tableScalarSources ? { tableScalarSources } : {}), ...(tableCellTextLayoutSources ? { tableCellTextLayoutSources } : {}), ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", slideDrawingCoverage, ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
+  const tableCellFillSources = tableCapture?.fill
+    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, baseline }) => field.kind === "fill"
+      ? [{ slideId, elementId, field, source, expected: baseline }] : []) : undefined;
+  return freezeReport({ ...report, ...(tableCellFillSources ? { tableCellFillSources } : {}), ...(tableScalarSources ? { tableScalarSources } : {}), ...(tableCellTextLayoutSources ? { tableCellTextLayoutSources } : {}), ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", slideDrawingCoverage, ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
 }

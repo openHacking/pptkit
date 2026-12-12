@@ -101,6 +101,8 @@ The [table grid size profile](../api/table-text-save.md#existing-table-grid-dime
 
 The [cell text layout profile](../api/table-text-save.md#existing-direct-cell-text-layout) uses the same physical cell binding and lexical writer for the direct alignment and text-direction attributes. Parser owns the native token mapping and blocks competing text-body declarations. The public source inventory reports existing Core values, and candidate verification checks the raw attribute identity and semantic value together.
 
+The [direct RGB cell fill profile](../api/table-text-save.md#existing-direct-rgb-cell-fills) binds the literal RGB and optional absolute alpha of a cell-owned fill. Parser owns native percentage encoding and validates direct raw ancestry and a complete simple color declaration. Theme/style evaluation stays in the reader, and shared definitions remain outside the write set.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.

@@ -2,7 +2,7 @@
 
 `importPptx(source, { projection: "content", editSaveProfile: "text-runs-v3" })` adds fixed-topology character changes on existing mapped table anchor runs. V3 also admits the existing [V1 text-box](text-edit-save.md) and [V2 shape/notes](text-owner-save.md) operations. Earlier profiles retain their original owner scope and report shape; structure projection rejects all edit profiles.
 
-The base V3 profile covers characters. Separate opt-in profiles below extend **IMP-09.2.5** to direct cell margins, grid dimensions, and cell text layout. Merge changes, row/column structure, table styles, and any edit outside the selected profiles block the transaction.
+The base V3 profile covers characters. Separate opt-in profiles below extend **IMP-09.2.5** to direct cell margins, grid dimensions, cell text layout, and existing literal cell fills. Merge changes, row/column structure, table style definitions, and any edit outside the selected profiles block the transaction.
 
 ## Source cells and Core anchors
 
@@ -183,3 +183,26 @@ PyMuPDF verified that the one-page PDFs exported from the Parser edit and the th
 Microsoft PowerPoint for Mac 16.104 (16.104.25121423) on macOS 26.5 opened the same [Parser-edited sample](../../tests/fixtures/table-cell-text-layout-parser-edit.pptx) without a visible repair prompt. In the first cell, the Table Layout ribbon changed vertical alignment from bottom to middle and rotated the text from horizontal to 270°. The presentation was saved, closed and reopened. The ribbon still showed vertical centering and the cell displayed the new rotation. Independent XML inspection confirmed `anchor="ctr"` and `vert="vert270"`. PowerPoint also omitted the control cell's explicit top anchor, leaving its effective alignment at the default.
 
 The [retained PowerPoint package](../../tests/fixtures/table-cell-text-layout-powerpoint-edit.pptx) has the local account name removed from core metadata. All other package payloads, including the slide XML, match the native save. The [regression test](../../scripts/table-save-parity.test.mjs) reimports it, verifies the re-bound values, and changes the first cell back while preserving all other payloads. This single interactive round covers the three cells in the generated Transitional table. Other native producers, scripts and directions still need individual verification.
+
+## Existing direct RGB cell fills
+
+Add `tableCellFillSaveProfile: "solid-rgb-v1"` alongside content projection and `editSaveProfile: "text-runs-v3"`. The profile can replace the color of an existing direct `a:tcPr/a:solidFill/a:srgbClr` and the opacity of its optional direct `a:alpha`. The write target is the physical cell represented by the Core anchor, including cells that span the grid.
+
+| Core property | Source attribute | Accepted replacement |
+| --- | --- | --- |
+| `style.fill.color` | `srgbClr@val` | Six uppercase hexadecimal digits |
+| `style.fill.opacity` | `alpha@val` | A number from 0 to 1 that can round-trip through the source representation at a precision of 1/100000 |
+
+Integer source alpha values retain DrawingML's 0 to 100000 scale. A source percentage retains percentage notation, with at most three fractional digits. The alpha attribute must already exist to change the cell opacity. With percentage notation, divide the percentage by 100 to obtain the Core number, such as `43.219 / 100`.
+
+The frozen `report.tableCellFillSources` exposes the Core baseline under `expected`, source path under `source`, and owning slide/table plus compact cell indices. Change the existing solid fill on a detached table, commit it with `slide.replaceElement`, and prepare an `edit` save. Each change reports the property and semantic before/after values under `tableCellFill`. The report contains an empty array when the profile was selected and no cell can bind.
+
+Only a literal RGB node with zero modifiers or one absolute alpha can bind. Inherited fills, scheme colors, gradient or pattern fills, other color transforms, adding/removing the fill, and changing merge continuations stay outside the profile. The existing ownership and subtarget guards apply. The profile can share a transaction with text, margins, text layout and grid size, and Parser checks the full normalized candidate on reimport. Tests cover exact unrelated bytes, three rounds in both dialects, Chromium byte parity, and stale-plan and cancellation behavior.
+
+### Native cell fill observations
+
+The [Parser-edited sample](../../tests/fixtures/table-cell-fill-parser-edit.pptx) has one RGB and opacity edit to `D94618` at 60%, one opacity-only edit to 35% on `673EA5`, and one unchanged opaque green cell. LibreOfficeDev 26.8.0.0.alpha0 (2c87e51eeaa2b413ff4ae097b2705eea1995d8e5) on macOS 26.5 (25F71) retained all three literal colors and both stored alpha values across three headless resaves. The input and third-resave PDFs had the same RGB values at one interior sample per cell at 72 DPI. The sampled pixels at `(100, 115)`, `(250, 115)`, and `(400, 115)` were `(232, 144, 116)`, `(202, 188, 224)`, and `(115, 195, 150)`.
+
+PowerPoint for Mac 16.104 (16.104.25121423) on the same macOS opened the sample without a visible repair prompt. The first cell's solid fill was edited in the color dialog to `246CBD` at 45% opacity. The blue cell was visible after save, close and reopen. Independent slide XML inspection confirmed `246CBD` and the persisted alpha value `45098` (45.098% opacity). The other two cells retained their RGB and alpha declarations.
+
+The [retained PowerPoint package](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) omits the local account name from core metadata. All other payloads, including the native slide XML, remain intact. The [regression test](../../scripts/table-save-parity.test.mjs) verifies the package and binds the quantized value for another source-preserving save. This evidence covers the three cells in one Transitional table. Other native producers and fill types remain open.

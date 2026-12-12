@@ -13,10 +13,12 @@ import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 
 const profile = { projection: "content", editSaveProfile: "text-runs-v3" };
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-async function source() {
+async function source({ solidCell = false } = {}) {
   const parts = readGeneratedZip((await generatePptx(createTableSaveFixture(createPresentation, png))).bytes);
   const name = "ppt/slides/slide1.xml", xml = parts.get(name).toString();
-  parts.set(name, Buffer.from(xml.replace("<a:tcPr", '<a:tcPr vert="horz" xmlns:x="urn:future" x:opaque="cell-control"')));
+  const control = xml.replace("<a:tcPr", '<a:tcPr vert="horz" xmlns:x="urn:future" x:opaque="cell-control"');
+  parts.set(name, Buffer.from(solidCell ? control.replace("<a:noFill/></a:tcPr>",
+    '<a:solidFill><a:srgbClr val="ABCDEF"><a:alpha val="90000"/></a:srgbClr></a:solidFill></a:tcPr>') : control));
   parts.set("orphan.xml", Buffer.from('<future xmlns="urn:future">retained</future>'));
   return zip([...parts].map(([name, body]) => ({ name, body }))).bytes;
 }
@@ -39,8 +41,8 @@ async function save(session) {
   return session.save(plan.plan);
 }
 
-test("direct cell layout, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
-  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1" };
+test("direct cell layout, fill, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
+  const input = await source({ solidCell: true }), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" };
   const node = await importPptx(input, options);
   t.after(() => node.dispose());
   const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
@@ -49,6 +51,7 @@ test("direct cell layout, margin and matching grid size saves are identical in N
   style.margin.left += 3;
   style.verticalAlign = "bottom";
   style.textDirection = "rotate270";
+  style.fill = { type: "solid", color: "CC3300", opacity: 0.8 };
   table.columns[0] += 5;
   table.box.width += 5;
   slide.replaceElement(table.id, table);
@@ -99,6 +102,38 @@ test("PowerPoint-interactive cell layout rebinds for another source-preserving s
   assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
   for (const [part, contents] of before) {
     if (part === slidePart) assert.equal(after.get(part).toString(), contents.toString().replace('vert="vert270" anchor="ctr"', 'vert="horz" anchor="b"'));
+    else assert.deepEqual(after.get(part), contents, part);
+  }
+});
+
+test("PowerPoint RGB and quantized alpha rebind for another source-preserving save", async t => {
+  const sourceUrl = new URL("../tests/fixtures/table-cell-fill-parser-edit.pptx", import.meta.url);
+  const nativeUrl = new URL("../tests/fixtures/table-cell-fill-powerpoint-edit.pptx", import.meta.url);
+  const [input, native] = await Promise.all([readFile(sourceUrl), readFile(nativeUrl)]);
+  assert.equal(hash(input), "7732726023aa642b623959190b9d5499d62b5574f1c97bdc3e47eaf0b454ddda");
+  assert.equal(hash(native), "22d38308754d97e368781046754697b05860abb2f88fa26b6003eb9a066392e3");
+  const slidePart = "ppt/slides/slide1.xml";
+  const cellFills = contents => [...contents.toString().matchAll(/<a:tcPr\b[^>]*>([\s\S]*?)<\/a:tcPr>/g)].map(([, body]) => {
+    const rgb = body.match(/<a:solidFill><a:srgbClr val="([0-9A-F]+)"(?:\/>|>([\s\S]*?)<\/a:srgbClr>)<\/a:solidFill>/);
+    return [rgb?.[1], rgb?.[2]?.match(/<a:alpha val="(\d+)"\/>/)?.[1]];
+  });
+  assert.deepEqual(cellFills(readGeneratedZip(input).get(slidePart)), [["D94618", "60000"], ["673EA5", "35000"], ["73C396", undefined]]);
+  const before = readGeneratedZip(native);
+  assert.deepEqual(cellFills(before.get(slidePart)), [["246CBD", "45098"], ["673EA5", "35000"], ["73C396", undefined]]);
+  const options = { ...profile, tableCellFillSaveProfile: "solid-rgb-v1" };
+  const session = await importPptx(native, options);
+  t.after(() => session.dispose());
+  assert.deepEqual(session.report.tableCellFillSources.map(item => [item.field.cellIndex, item.field.property, item.expected]), [
+    [0, "color", "246CBD"], [0, "opacity", 0.45098], [1, "color", "673EA5"], [1, "opacity", 0.35], [2, "color", "73C396"],
+  ]);
+  const slide = session.document.slides[0], table = structuredClone(slide.elements.find(item => item.type === "table"));
+  table.rows[0].cells[0].style.fill = { type: "solid", color: "D94618", opacity: 0.6 };
+  slide.replaceElement(table.id, table);
+  const { bytes } = await save(session);
+  const after = readGeneratedZip(bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  for (const [part, contents] of before) {
+    if (part === slidePart) assert.equal(after.get(part).toString(), contents.toString().replace('val="246CBD"><a:alpha val="45098"', 'val="D94618"><a:alpha val="60000"'));
     else assert.deepEqual(after.get(part), contents, part);
   }
 });

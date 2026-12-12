@@ -52,6 +52,7 @@ const group = content => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="8" name="Group"/><p
 const marginProfile = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
 const sizeProfile = { ...marginProfile, tableGridSizeSaveProfile: "exact-v1" };
 const textLayoutProfile = { ...profile, tableCellTextLayoutSaveProfile: "direct-v1" };
+const fillProfile = { ...profile, tableCellFillSaveProfile: "solid-rgb-v1" };
 const withMargins = strict => tableFixture(group(merged().replace(
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr/>',
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr marL="012700" marR=\'25400\' marT="38100" marB="50800" xmlns:q="urn:opaque" q:keep="yes"><!--unchanged--></a:tcPr>',
@@ -249,17 +250,18 @@ test("all supported cell direction tokens bind and replace without adding source
 
 test("merged cell layout targets the existing anchor and preserves competing continuation attributes", async () => {
   const fixture = tableFixture(merged().replace("Anchor</a:t></a:r></a:p></a:txBody><a:tcPr/>",
-    'Anchor</a:t></a:r></a:p></a:txBody><a:tcPr anchor="t" vert="horz"/>')
+    'Anchor</a:t></a:r></a:p></a:txBody><a:tcPr anchor="t" vert="horz"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:tcPr>')
     .replace('hMerge="1"><a:tcPr/>', 'hMerge="1"><a:tcPr anchor="b" vert="vert"/>'));
-  const session = await open(fixture, textLayoutProfile);
+  const session = await open(fixture, { ...textLayoutProfile, ...fillProfile });
   try {
     assert.equal(session.report.tableCellTextLayoutSources.length, 2);
     assert.ok(session.report.tableCellTextLayoutSources.every(item => item.field.cellIndex === 0 && item.field.rowIndex === 0));
-    modify(session, 2, table => Object.assign(table.rows[0].cells[0].style, { verticalAlign: "middle", textDirection: "rotate270" }));
+    modify(session, 2, table => Object.assign(table.rows[0].cells[0].style,
+      { verticalAlign: "middle", textDirection: "rotate270", fill: { type: "solid", color: "445566" } }));
     const { bytes } = await save(session);
     const xml = readGeneratedZip(bytes).get("deck/z.xml").toString();
     assert.match(xml, /hMerge="1"><a:tcPr anchor="b" vert="vert"\/>/);
-    assert.equal(xml, fixture.parts["deck/z.xml"].replace('anchor="t" vert="horz"', 'anchor="ctr" vert="vert270"'));
+    assert.equal(xml, fixture.parts["deck/z.xml"].replace('anchor="t" vert="horz"', 'anchor="ctr" vert="vert270"').replace('val="112233"', 'val="445566"'));
   } finally { session.dispose(); }
 });
 
@@ -300,24 +302,114 @@ test("unbound or competing cell text layout blocks mixed edits and permits suppo
   } finally { session.dispose(); }
 });
 
+test("direct RGB fills preserve exact attributes through three mixed saves in both dialects", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withMargins(strict);
+    let color = "a1b2c3", alpha = strict ? "60.000%" : "060000", text = "Bottom right";
+    fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('q:keep="yes"><!--unchanged--></a:tcPr>',
+      `q:keep="yes"><!--unchanged--><a:solidFill><a:srgbClr val='${color}'><!--inside color--><a:alpha val="${alpha}"/></a:srgbClr></a:solidFill></a:tcPr>`);
+    let bytes = encodeStructure(fixture), xml = fixture.parts["deck/z.xml"];
+    let opacity = 0.6;
+    for (const [replacement, units, percent] of [["1234AB", "0", "0"], ["3299CC", "100000", "100"], ["FF00A1", "43219", "43.219"]]) {
+      const session = await importPptx(bytes, { ...sizeProfile, ...fillProfile });
+      try {
+        const sources = session.report.tableCellFillSources;
+        assert.ok(Object.isFrozen(sources));
+        assert.deepEqual(sources.map(({ field, expected }) => [field, expected]), [
+          [{ kind: "fill", rowIndex: 1, cellIndex: 0, property: "color" }, color.toUpperCase()],
+          [{ kind: "fill", rowIndex: 1, cellIndex: 0, property: "opacity" }, opacity],
+        ]);
+        assert.ok(sources.every(item => item.source.path.includes("/a:tr[2]/a:tc[3]/")));
+        assert.ok(session.report.tableScalarSources.every(item => item.field.kind !== "fill"));
+        const nextOpacity = strict ? Number(percent) / 100 : Number(units) / 100000;
+        modify(session, 2, table => { table.rows[1].cells[0].style.fill = { type: "solid", color: replacement, opacity: nextOpacity }; });
+        edit(session, 1, 0, text + "!");
+        const saved = await save(session);
+        const nextAlpha = strict ? percent + "%" : units;
+        xml = xml.replace(`val='${color}'><!--inside color--><a:alpha val="${alpha}"`,
+          `val='${replacement}'><!--inside color--><a:alpha val="${nextAlpha}"`).replace(`>${text}</a:t>`, `>${text}!</a:t>`);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), xml);
+        unchanged(bytes, saved.bytes);
+        const changes = saved.report.changes.filter(change => change.tableCellFill);
+        assert.deepEqual(changes.map(change => change.tableCellFill), [
+          { property: "color", before: color.toUpperCase(), after: replacement },
+          { property: "opacity", before: opacity, after: nextOpacity },
+        ]);
+        assert.match(changes[0].source.path, /\/a:solidFill\[1\]\/a:srgbClr\[1\]\/@val$/);
+        assert.match(changes[1].source.path, /\/a:srgbClr\[1\]\/a:alpha\[1\]\/@val$/);
+        const reopened = await importPptx(saved.bytes, fillProfile);
+        try {
+          assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document));
+          assert.deepEqual(reopened.report.tableCellFillSources.map(item => item.expected), [replacement, nextOpacity]);
+        } finally { reopened.dispose(); }
+        [bytes, color, alpha, opacity, text] = [saved.bytes, replacement, nextAlpha, nextOpacity, text + "!"];
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("fill preservation rejects implicit alpha, transformed colors and mixed unbound properties", async () => {
+  const fills = [
+    '<a:solidFill><a:srgbClr val="112233"/></a:solidFill>',
+    '<a:solidFill><a:srgbClr val="223344"><a:tint val="10000"/></a:srgbClr></a:solidFill>',
+    '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>',
+    '<a:solidFill><a:srgbClr val="445566"><a:alpha val="50000"/></a:srgbClr></a:solidFill>',
+  ];
+  const fixture = tableFixture(table({ columns: [25, 25, 25, 25], rows: [tableRow(fills.map((fill, index) =>
+    cell({ text: String(index), properties: `<a:tcPr>${fill}</a:tcPr>` })), 50)] }));
+  await assert.rejects(open(fixture, { ...fillProfile, editSaveProfile: "text-runs-v2" }), TypeError);
+  const ordinary = await open(fixture);
+  try {
+    assert.equal(ordinary.report.tableCellFillSources, undefined);
+    modify(ordinary, 2, table => { table.rows[0].cells[0].style.fill.color = "000000"; });
+    assert.equal((await ordinary.prepareSave({ mode: "edit" })).status, "blocked");
+  } finally { ordinary.dispose(); }
+  const session = await open(fixture, fillProfile);
+  try {
+    assert.deepEqual(session.report.tableCellFillSources.map(item => [item.field.cellIndex, item.field.property]), [[0, "color"], [3, "color"], [3, "opacity"]]);
+    const slide = session.document.slides[0], original = slide.elements[0];
+    for (const [index, fill] of [
+      [0, { type: "solid", color: "000000", opacity: 0.8 }],
+      [1, { type: "solid", color: "000000" }],
+      [2, { type: "solid", color: "000000" }],
+      [3, { type: "solid", color: "000000", opacity: 0.123456 }],
+      [3, { type: "none" }],
+    ]) {
+      slide.replaceElement(original.id, original);
+      edit(session, 0, 0, "Mixed");
+      modify(session, 2, table => { table.rows[0].cells[index].style.fill = fill; });
+      const plan = await session.prepareSave({ mode: "edit" });
+      assert.equal(plan.status, "blocked");
+      assert.ok(plan.report.diagnostics.some(item => item.code === "save-edit-unsupported"));
+    }
+    slide.replaceElement(original.id, original);
+    modify(session, 2, table => { table.rows[0].cells[0].style.fill.color = "000000"; });
+    await assert.rejects(session.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+    const saved = await save(session);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), fixture.parts["deck/z.xml"].replace('val="112233"', 'val="000000"'));
+  } finally { session.dispose(); }
+});
+
 test("Node file entry captures all table attribute profiles and publishes only a current plan", async t => {
   const dir = await mkdtemp(join(tmpdir(), "pptkit-table-margin-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
   const fixture = withMargins(false);
-  fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor="t" marL="012700"');
+  fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor="t" marL="012700"')
+    .replace('<!--unchanged--></a:tcPr>', '<!--unchanged--><a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill></a:tcPr>');
   const bytes = encodeStructure(fixture);
   await writeFile(src, bytes);
-  const options = { ...sizeProfile, ...textLayoutProfile };
+  const options = { ...sizeProfile, ...textLayoutProfile, ...fillProfile };
   const loading = importPptxFile(src, options);
   delete options.tableCellMarginSaveProfile;
   delete options.tableGridSizeSaveProfile;
   delete options.tableCellTextLayoutSaveProfile;
+  delete options.tableCellFillSaveProfile;
   const { session } = await loading;
   t.after(() => session.dispose());
   modify(session, 2, table => {
     const style = table.rows[1].cells[0].style;
-    style.margin.left = 2; style.verticalAlign = "bottom";
+    style.margin.left = 2; style.verticalAlign = "bottom"; style.fill.color = "123456";
     table.rows[0].height += 2; table.box.height += 2;
   });
   const { plan } = await save(session);

@@ -9,7 +9,7 @@ import type { TextRunBinding } from "./text-run-bindings.js";
 import type { DrawingDescriptionBinding } from "./drawing-description-binding.js";
 import { sourceIntegerAccepts, sourceRealAccepts } from "./project-custom-properties.js";
 import { formatExactCurrency } from "../metadata/currency-text.js";
-import { encodeTableValue, tableScalarTarget, type TableScalarBinding } from "./table-scalar-bindings.js";
+import { encodeTableValue, isTableTextLayoutValue, tableScalarTarget, type TableScalarBinding } from "./table-scalar-bindings.js";
 
 export interface TextEditGuard {
   readonly part?: string;
@@ -168,7 +168,8 @@ export async function analyzeTextEdits(
     const customBinding = customPaths.get(path), customNameBinding = customNamePaths.get(path);
     const binding = runPaths.get(path), strings = typeof left === "string" && typeof right === "string";
     const tableBinding = tableScalarPaths.get(path), tableField = tableBinding?.field;
-    const tableEdit = tableField ? encodeTableValue(tableField, right) : undefined;
+    const tableEdit = tableBinding ? encodeTableValue(tableBinding.field, right, tableBinding.expected) : undefined;
+    const source = binding?.source ?? tableBinding?.source;
     const kind: PptxSaveChange["kind"] = /^\/assets(?:\/|$)/.test(path) ? "asset" : arrayStructure ? "structure" : /\/customData(?:\/|$)/.test(path) ? "other" : binding || /\/(?:content|notes)(?:\/.*)?\/text$/.test(path) ? "text"
       : /^\/assets(?:\/|$)/.test(path) || /\/assetId$/.test(path) ? "asset"
       : /\/(?:box|transform|coordinateSize|size)(?:\/|$)/.test(path) || /\/(?:columns\/\d+|rows\/\d+\/height)$/.test(path) ? "geometry"
@@ -192,7 +193,9 @@ export async function analyzeTextEdits(
         ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
-      ...(tableField?.kind === "text-layout" && typeof tableBinding?.baseline === "string" && typeof tableEdit?.value === "string"
+      ...(tableField?.kind === "fill" && tableBinding && tableEdit
+        ? { tableCellFill: { property: tableField.property, before: tableBinding.baseline, after: tableEdit.value } } : {}),
+      ...(tableField?.kind === "text-layout" && isTableTextLayoutValue(tableBinding?.baseline) && isTableTextLayoutValue(tableEdit?.value)
         ? { tableCellTextLayout: { property: tableField.property, before: tableBinding.baseline, after: tableEdit.value } } : {}),
     };
     changes.push(change);
@@ -223,10 +226,11 @@ export async function analyzeTextEdits(
     else if (binding && strings && binding.status === "bound" && binding.sourceElementIndex && left === binding.baselineText) proposals.set(path, right);
     else if (tableBinding && left === tableBinding.baseline && tableEdit) tableScalars.push({ binding: tableBinding, ...tableEdit });
     else addDiagnostic({
-      code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(binding ? { source: binding.source } : {}),
+      code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(source ? { source } : {}),
       message: (tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
-        ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField
-          ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
+        ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField?.kind === "fill"
+          ? "Cell fill requires an existing simple RGB or alpha attribute and an exactly representable value." : tableField
+            ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
     });
   };
   while (values.length) {

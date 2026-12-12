@@ -439,6 +439,7 @@ export async function prepareTextCandidate(
       margins: analysis.tableScalars.some(edit => edit.binding.field.kind === "margin"),
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
+      fill: analysis.tableScalars.some(edit => edit.binding.field.kind === "fill"),
       bindings: [],
     } : undefined;
     await projectContent(projection.document, projection.report, context, limits, checkpoint, { ...validationOptions, fieldTextProfile, tableScalars: reboundTableScalars }, undefined, undefined, diagramPreview, rebound, textFontProfile, notesTextProfile, undefined, false, false, false, false, false, false, false, false, false, false, false, undefined, undefined, false, false, false, false, false, analysis.chartValues.some(proposal => proposal.binding.sparseProfile), analysis.chartValues.some(proposal => proposal.binding.v3Profile), reboundLabels, analysis.chartLabels?.some(proposal => proposal.binding.seriesIndex !== undefined), reboundOrders, analysis.chartOrders?.some(proposal => proposal.binding.researchColumnLegend) ?? false);

@@ -217,6 +217,8 @@ export interface ImportReport {
   readonly tableScalarSources?: readonly ImportedTableScalarSource[];
   /** Existing direct cell text layout selected by the opt-in profile. */
   readonly tableCellTextLayoutSources?: readonly ImportedTableCellTextLayoutSource[];
+  /** Existing literal cell fill fields selected by the opt-in profile. */
+  readonly tableCellFillSources?: readonly ImportedTableCellFillSource[];
 }
 export type TableScalarField =
   | { readonly kind: "margin"; readonly rowIndex: number; readonly cellIndex: number; readonly side: "left" | "right" | "top" | "bottom" }
@@ -239,6 +241,19 @@ export interface ImportedTableCellTextLayoutSource {
   readonly elementId: string;
   readonly field: TableCellTextLayoutField;
   readonly expected: NonNullable<TableCellStyleInput[TableCellTextLayoutField["property"]]>;
+  readonly source: PptxSourceLocation;
+}
+export interface TableCellFillField {
+  readonly kind: "fill";
+  readonly rowIndex: number;
+  readonly cellIndex: number;
+  readonly property: "color" | "opacity";
+}
+export interface ImportedTableCellFillSource {
+  readonly slideId: string;
+  readonly elementId: string;
+  readonly field: TableCellFillField;
+  readonly expected: string | number;
   readonly source: PptxSourceLocation;
 }
 export interface ImportedDiagramPreview {
@@ -311,6 +326,11 @@ export interface PptxSaveChange {
     readonly property: TableCellTextLayoutField["property"];
     readonly before: ImportedTableCellTextLayoutSource["expected"];
     readonly after: ImportedTableCellTextLayoutSource["expected"];
+  };
+  readonly tableCellFill?: {
+    readonly property: TableCellFillField["property"];
+    readonly before: string | number;
+    readonly after: string | number;
   };
   /** Existing presentation numbering change, when both values are present. */
   readonly firstSlideNumber?: { readonly before?: number; readonly after?: number };
@@ -456,6 +476,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableGridSizeSaveProfile?: "exact-v1";
   /** Content with text-runs-v3 only. Replace existing direct alignment and text direction. */
   tableCellTextLayoutSaveProfile?: "direct-v1";
+  /** Content with text-runs-v3 only. Replace existing literal RGB fills and explicit alpha. */
+  tableCellFillSaveProfile?: "solid-rgb-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */
