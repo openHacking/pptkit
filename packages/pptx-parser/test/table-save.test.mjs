@@ -51,6 +51,7 @@ const group = content => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="8" name="Group"/><p
 
 const marginProfile = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
 const sizeProfile = { ...marginProfile, tableGridSizeSaveProfile: "exact-v1" };
+const textLayoutProfile = { ...profile, tableCellTextLayoutSaveProfile: "direct-v1" };
 const withMargins = strict => tableFixture(group(merged().replace(
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr/>',
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr marL="012700" marR=\'25400\' marT="38100" marB="50800" xmlns:q="urn:opaque" q:keep="yes"><!--unchanged--></a:tcPr>',
@@ -185,19 +186,140 @@ test("direct margin source writes reject implicit sides, inexact values and unsu
   }
 });
 
-test("Node file entry captures the margin and size profiles and publishes only a current plan", async t => {
+test("existing cell alignment and text direction survive three scoped save and reopen rounds in both dialects", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withMargins(strict);
+    fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor=\'t\' vert="horz" marL="012700"');
+    let bytes = encodeStructure(fixture), xml = fixture.parts["deck/z.xml"];
+    let anchor = "t", direction = "horz", text = "Bottom right";
+    for (const [verticalAlign, textDirection, newAnchor, newDirection] of [
+      ["bottom", "rotate90", "b", "vert"],
+      ["middle", "eastAsianVertical", "ctr", "eaVert"],
+      ["top", "horizontal", "t", "horz"],
+    ]) {
+      const session = await importPptx(bytes, { ...sizeProfile, ...textLayoutProfile });
+      try {
+        const sources = session.report.tableCellTextLayoutSources;
+        assert.ok(Object.isFrozen(sources));
+        assert.deepEqual(sources.map(({ field }) => field), [
+          { kind: "text-layout", rowIndex: 1, cellIndex: 0, property: "verticalAlign" },
+          { kind: "text-layout", rowIndex: 1, cellIndex: 0, property: "textDirection" },
+        ]);
+        assert.equal(session.report.tableScalarSources.some(item => item.field.kind === "text-layout"), false);
+        modify(session, 2, table => Object.assign(table.rows[1].cells[0].style, { verticalAlign, textDirection }));
+        edit(session, 1, 0, text + "!");
+        const saved = await save(session);
+        xml = xml.replace(`anchor='${anchor}' vert="${direction}"`, `anchor='${newAnchor}' vert="${newDirection}"`)
+          .replace(`>${text}</a:t>`, `>${text}!</a:t>`);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), xml);
+        unchanged(bytes, saved.bytes);
+        const changes = saved.report.changes.filter(change => change.tableCellTextLayout);
+        assert.equal(changes.length, 2);
+        for (const { source, tableCellTextLayout: { before, after, property } } of changes) {
+          assert.match(source.path, /a:tr\[2\]\/a:tc\[3\]\/a:tcPr\[1\]\/@(?:anchor|vert)$/);
+          assert.equal(before, sources.find(item => item.field.property === property).expected);
+          assert.equal(after, { verticalAlign, textDirection }[property]);
+        }
+        const reopened = await importPptx(saved.bytes, textLayoutProfile);
+        try {
+          assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document));
+          assert.deepEqual(reopened.report.tableCellTextLayoutSources.map(item => item.expected), [verticalAlign, textDirection]);
+          assert.equal(reopened.report.tableScalarSources, undefined);
+        } finally { reopened.dispose(); }
+        [bytes, anchor, direction, text] = [saved.bytes, newAnchor, newDirection, text + "!"];
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("all supported cell direction tokens bind and replace without adding source attributes", async () => {
+  const directions = [["vert270", "rotate270"], ["mongolianVert", "mongolianVertical"],
+    ["wordArtVert", "stackedVertical"], ["wordArtVertRtl", "stackedVerticalRtl"]];
+  const before = directions.map(([token], i) => cell({ text: String(i), properties: `<a:tcPr vert="${token}"/>` }));
+  const fixture = tableFixture(table({ columns: [25, 25, 25, 25], rows: [tableRow(before, 50)] }));
+  const session = await open(fixture, textLayoutProfile);
+  try {
+    assert.deepEqual(session.report.tableCellTextLayoutSources.map(item => item.expected), directions.map(([, value]) => value));
+    modify(session, 2, table => table.rows[0].cells.forEach((cell, i) => { cell.style.textDirection = directions.at(i - 1)[1]; }));
+    const { bytes } = await save(session);
+    const expected = fixture.parts["deck/z.xml"].replace(/vert="([^"]+)"/g, (_, token) => `vert="${directions.at(directions.findIndex(item => item[0] === token) - 1)[0]}"`);
+    assert.equal(readGeneratedZip(bytes).get("deck/z.xml").toString(), expected);
+  } finally { session.dispose(); }
+});
+
+test("merged cell layout targets the existing anchor and preserves competing continuation attributes", async () => {
+  const fixture = tableFixture(merged().replace("Anchor</a:t></a:r></a:p></a:txBody><a:tcPr/>",
+    'Anchor</a:t></a:r></a:p></a:txBody><a:tcPr anchor="t" vert="horz"/>')
+    .replace('hMerge="1"><a:tcPr/>', 'hMerge="1"><a:tcPr anchor="b" vert="vert"/>'));
+  const session = await open(fixture, textLayoutProfile);
+  try {
+    assert.equal(session.report.tableCellTextLayoutSources.length, 2);
+    assert.ok(session.report.tableCellTextLayoutSources.every(item => item.field.cellIndex === 0 && item.field.rowIndex === 0));
+    modify(session, 2, table => Object.assign(table.rows[0].cells[0].style, { verticalAlign: "middle", textDirection: "rotate270" }));
+    const { bytes } = await save(session);
+    const xml = readGeneratedZip(bytes).get("deck/z.xml").toString();
+    assert.match(xml, /hMerge="1"><a:tcPr anchor="b" vert="vert"\/>/);
+    assert.equal(xml, fixture.parts["deck/z.xml"].replace('anchor="t" vert="horz"', 'anchor="ctr" vert="vert270"'));
+  } finally { session.dispose(); }
+});
+
+test("unbound or competing cell text layout blocks mixed edits and permits supported retry", async () => {
+  const direct = cell({ text: "Direct", properties: '<a:tcPr anchor="t" vert="vert"/>' });
+  const competing = cell({ body: tableBody("<a:p><a:r><a:t>Competing</a:t></a:r></a:p>", 'anchor="b" vert="horz"'), properties: '<a:tcPr anchor="t" vert="vert"/>' });
+  const fixture = tableFixture(table({ rows: [tableRow([direct, competing]), tableRow([cell({ text: "Implicit" }), cell() ], 30)] }));
+  await assert.rejects(open(fixture, { ...textLayoutProfile, editSaveProfile: "text-runs-v2" }), TypeError);
+  const ordinary = await open(fixture);
+  try {
+    assert.equal(ordinary.report.tableCellTextLayoutSources, undefined);
+    modify(ordinary, 2, table => { table.rows[0].cells[0].style.verticalAlign = "bottom"; });
+    assert.equal((await ordinary.prepareSave({ mode: "edit" })).status, "blocked");
+  } finally { ordinary.dispose(); }
+  const session = await open(fixture, textLayoutProfile);
+  try {
+    assert.equal(session.report.tableCellTextLayoutSources.length, 2);
+    assert.ok(session.report.tableCellTextLayoutSources.every(item => item.field.cellIndex === 0 && item.field.rowIndex === 0));
+    const original = session.document.slides[0].elements[0];
+    for (const [row, index, mutate] of [
+      [0, 0, style => { delete style.textDirection; }],
+      [0, 1, style => { style.textDirection = "rotate270"; }],
+      [1, 0, style => { style.verticalAlign = "middle"; }],
+    ]) {
+      session.document.slides[0].replaceElement(original.id, original);
+      edit(session, 0, 0, "Mixed");
+      modify(session, 2, table => mutate(table.rows[row].cells[index].style));
+      const plan = await session.prepareSave({ mode: "edit" });
+      assert.equal(plan.status, "blocked");
+      assert.ok(plan.report.diagnostics.some(item => item.code === "save-edit-unsupported"));
+    }
+    session.document.slides[0].replaceElement(original.id, original);
+    modify(session, 2, table => { table.rows[0].cells[0].style.textDirection = "rotate270"; });
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(session.prepareSave({ mode: "edit", signal: controller.signal }), code("operation-aborted"));
+    await save(session);
+  } finally { session.dispose(); }
+});
+
+test("Node file entry captures all table attribute profiles and publishes only a current plan", async t => {
   const dir = await mkdtemp(join(tmpdir(), "pptkit-table-margin-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
-  const bytes = encodeStructure(withMargins(false));
+  const fixture = withMargins(false);
+  fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor="t" marL="012700"');
+  const bytes = encodeStructure(fixture);
   await writeFile(src, bytes);
-  const options = { ...sizeProfile };
+  const options = { ...sizeProfile, ...textLayoutProfile };
   const loading = importPptxFile(src, options);
   delete options.tableCellMarginSaveProfile;
   delete options.tableGridSizeSaveProfile;
+  delete options.tableCellTextLayoutSaveProfile;
   const { session } = await loading;
   t.after(() => session.dispose());
-  modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 2; table.rows[0].height += 2; table.box.height += 2; });
+  modify(session, 2, table => {
+    const style = table.rows[1].cells[0].style;
+    style.margin.left = 2; style.verticalAlign = "bottom";
+    table.rows[0].height += 2; table.box.height += 2;
+  });
   const { plan } = await save(session);
   modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 3; });
   await assert.rejects(writePptxFile(session, plan, dest, { mode: "create" }), code("save-snapshot-stale"));

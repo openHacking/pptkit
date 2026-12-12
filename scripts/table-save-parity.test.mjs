@@ -16,7 +16,7 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 async function source() {
   const parts = readGeneratedZip((await generatePptx(createTableSaveFixture(createPresentation, png))).bytes);
   const name = "ppt/slides/slide1.xml", xml = parts.get(name).toString();
-  parts.set(name, Buffer.from(xml.replace("<a:tcPr", '<a:tcPr xmlns:x="urn:future" x:opaque="cell-control"')));
+  parts.set(name, Buffer.from(xml.replace("<a:tcPr", '<a:tcPr vert="horz" xmlns:x="urn:future" x:opaque="cell-control"')));
   parts.set("orphan.xml", Buffer.from('<future xmlns="urn:future">retained</future>'));
   return zip([...parts].map(([name, body]) => ({ name, body }))).bytes;
 }
@@ -39,14 +39,16 @@ async function save(session) {
   return session.save(plan.plan);
 }
 
-test("direct cell margin and matching grid size saves are identical in Node and the browser bundle", async t => {
-  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1" };
+test("direct cell layout, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
+  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1" };
   const node = await importPptx(input, options);
   t.after(() => node.dispose());
   const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
   const table = structuredClone(original);
-  const margin = table.rows[0].cells[0].style.margin;
-  margin.left += 3;
+  const style = table.rows[0].cells[0].style;
+  style.margin.left += 3;
+  style.verticalAlign = "bottom";
+  style.textDirection = "rotate270";
   table.columns[0] += 5;
   table.box.width += 5;
   slide.replaceElement(table.id, table);
@@ -67,6 +69,38 @@ test("direct cell margin and matching grid size saves are identical in Node and 
   }, { input: Array.from(input), options, table });
   assert.deepEqual(actual.bytes, Array.from(expected.bytes));
   assert.deepEqual(actual.changes, expected.report.changes);
+});
+
+test("PowerPoint-interactive cell layout rebinds for another source-preserving save", async t => {
+  const sourceUrl = new URL("../tests/fixtures/table-cell-text-layout-parser-edit.pptx", import.meta.url);
+  const nativeUrl = new URL("../tests/fixtures/table-cell-text-layout-powerpoint-edit.pptx", import.meta.url);
+  const [input, native] = await Promise.all([readFile(sourceUrl), readFile(nativeUrl)]);
+  assert.equal(hash(input), "31391b023b16d683dd70df8addf5a0ec541d6475291af216f98e9d60e66a0a84");
+  assert.equal(hash(native), "85f3dab1e35df47fc495bf3830883451aa6c3c66d2ad421e4c78acaf0b86f795");
+  const slidePart = "ppt/slides/slide1.xml";
+  const cellProperties = bytes => [...bytes.toString().matchAll(/<a:tcPr\b[^>]*>/g)].map(([tag]) =>
+    ["anchor", "vert"].map(name => tag.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1]));
+  assert.deepEqual(cellProperties(readGeneratedZip(input).get(slidePart)), [["b", "horz"], ["ctr", "vert"], ["t", "vert"]]);
+  const before = readGeneratedZip(native);
+  assert.deepEqual(cellProperties(before.get(slidePart)), [["ctr", "vert270"], ["ctr", "vert"], [undefined, "vert"]]);
+
+  const options = { ...profile, tableCellTextLayoutSaveProfile: "direct-v1" };
+  const session = await importPptx(native, options);
+  t.after(() => session.dispose());
+  assert.deepEqual(session.report.tableCellTextLayoutSources.map(item => [item.field.cellIndex, item.field.property, item.expected]), [
+    [0, "verticalAlign", "middle"], [0, "textDirection", "rotate270"],
+    [1, "verticalAlign", "middle"], [1, "textDirection", "rotate90"], [2, "textDirection", "rotate90"],
+  ]);
+  const slide = session.document.slides[0], table = structuredClone(slide.elements.find(item => item.type === "table"));
+  Object.assign(table.rows[0].cells[0].style, { verticalAlign: "bottom", textDirection: "horizontal" });
+  slide.replaceElement(table.id, table);
+  const { bytes } = await save(session);
+  const after = readGeneratedZip(bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  for (const [part, contents] of before) {
+    if (part === slidePart) assert.equal(after.get(part).toString(), contents.toString().replace('vert="vert270" anchor="ctr"', 'vert="horz" anchor="b"'));
+    else assert.deepEqual(after.get(part), contents, part);
+  }
 });
 
 test("three mixed-owner v3 rounds retain chart/workbook/images/unknown parts and both table grids", async () => {

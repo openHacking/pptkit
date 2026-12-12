@@ -99,6 +99,8 @@ The opt-in [direct table margin profile](../api/table-text-save.md#existing-dire
 
 The [table grid size profile](../api/table-text-save.md#existing-table-grid-dimensions) uses the same binding and transaction pipeline for existing tracks and frame extents. Only source axes whose grid and frame agree are eligible. Parser checks EMU totals before staging the mutation and verifies the same source identity on reopen.
 
+The [cell text layout profile](../api/table-text-save.md#existing-direct-cell-text-layout) uses the same physical cell binding and lexical writer for the direct alignment and text-direction attributes. Parser owns the native token mapping and blocks competing text-body declarations. The public source inventory reports existing Core values, and candidate verification checks the raw attribute identity and semantic value together.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.

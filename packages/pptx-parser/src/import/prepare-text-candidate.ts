@@ -228,10 +228,10 @@ export async function prepareTextCandidate(
       const existing = replacementByName.get(inventory.entryName);
       const current = existing?.bytes ?? payload;
       const requests = edits.map(({ binding, value }) => ({ elementIndex: binding.elementIndex!, elementNamespace: binding.property === 'decorative' ? 'http://schemas.microsoft.com/office/drawing/2017/decorative' : binding.namespace, elementLocal: binding.property === 'decorative' ? 'decorative' : 'cNvPr', attributeNamespace: '', attributeLocal: binding.property === 'decorative' ? 'val' : binding.property ?? 'descr', ...(binding.expected !== undefined ? { expected: binding.expected } : {}), ...(value !== undefined ? { replacement: value } : {}) }));
-      for (const { binding, emu } of tableScalarsByPart.get(part) ?? []) {
+      for (const { binding, replacement } of tableScalarsByPart.get(part) ?? []) {
         const target = tableScalarTarget(binding.field);
         requests.push({ elementIndex: binding.source.elementIndex, elementNamespace: binding.namespace, elementLocal: target.local,
-          attributeNamespace: "", attributeLocal: target.attribute, expected: binding.expected, replacement: String(emu) });
+          attributeNamespace: "", attributeLocal: target.attribute, expected: binding.expected, replacement });
       }
       if (visibility) requests.push({ elementIndex: visibility.binding.elementIndex, elementNamespace: visibility.binding.namespace, elementLocal: 'sld', attributeNamespace: '', attributeLocal: 'show', ...(visibility.binding.expected !== undefined ? { expected: visibility.binding.expected } : {}), replacement: visibility.hidden ? '0' : '1' });
       await checkpoint();
@@ -438,6 +438,7 @@ export async function prepareTextCandidate(
     const reboundTableScalars: TableScalarCapture | undefined = analysis.tableScalars?.length ? {
       margins: analysis.tableScalars.some(edit => edit.binding.field.kind === "margin"),
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
+      textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
       bindings: [],
     } : undefined;
     await projectContent(projection.document, projection.report, context, limits, checkpoint, { ...validationOptions, fieldTextProfile, tableScalars: reboundTableScalars }, undefined, undefined, diagramPreview, rebound, textFontProfile, notesTextProfile, undefined, false, false, false, false, false, false, false, false, false, false, false, undefined, undefined, false, false, false, false, false, analysis.chartValues.some(proposal => proposal.binding.sparseProfile), analysis.chartValues.some(proposal => proposal.binding.v3Profile), reboundLabels, analysis.chartLabels?.some(proposal => proposal.binding.seriesIndex !== undefined), reboundOrders, analysis.chartOrders?.some(proposal => proposal.binding.researchColumnLegend) ?? false);
@@ -451,12 +452,12 @@ export async function prepareTextCandidate(
         if (bySource.has(id)) throw new PptxImportError("save-candidate-invalid", "Candidate table scalar target is ambiguous.", binding.source);
         bySource.set(id, binding);
       }
-      for (const { binding, emu } of analysis.tableScalars!) {
+      for (const { binding, replacement, value } of analysis.tableScalars!) {
         await checkpoint();
         const actual = bySource.get(key(binding));
         if (!actual || actual.slideId !== binding.slideId || actual.elementId !== binding.elementId ||
           tableScalarTarget(actual.field).path !== tableScalarTarget(binding.field).path || actual.namespace !== binding.namespace ||
-          actual.expected !== String(emu) || actual.baseline !== emu / 12700) {
+          actual.expected !== replacement || actual.baseline !== value) {
           throw new PptxImportError("save-candidate-invalid", "Candidate table scalar value or source identity differs from its binding.", binding.source);
         }
       }

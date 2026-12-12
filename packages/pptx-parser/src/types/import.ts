@@ -1,4 +1,4 @@
-import type { PresentationDocument } from "@pptkit/core";
+import type { PresentationDocument, TableCellStyleInput } from "@pptkit/core";
 import type { PptxInspection } from "./structure.js";
 import type { PptxInspectionOptions } from "./structure.js";
 import type { PptxPlaceholderInheritance, PptxTextStyleInheritance, PptxTableStyleInheritance } from "./inheritance.js";
@@ -215,6 +215,8 @@ export interface ImportReport {
   readonly tableTextRuns?: readonly ImportedTableTextRunSource[];
   /** Existing table scalars selected by the opt-in profiles. Preparation still verifies save eligibility. */
   readonly tableScalarSources?: readonly ImportedTableScalarSource[];
+  /** Existing direct cell text layout selected by the opt-in profile. */
+  readonly tableCellTextLayoutSources?: readonly ImportedTableCellTextLayoutSource[];
 }
 export type TableScalarField =
   | { readonly kind: "margin"; readonly rowIndex: number; readonly cellIndex: number; readonly side: "left" | "right" | "top" | "bottom" }
@@ -224,6 +226,19 @@ export interface ImportedTableScalarSource {
   readonly elementId: string;
   readonly field: TableScalarField;
   readonly expectedEmu: number;
+  readonly source: PptxSourceLocation;
+}
+export interface TableCellTextLayoutField {
+  readonly kind: "text-layout";
+  readonly rowIndex: number;
+  readonly cellIndex: number;
+  readonly property: "verticalAlign" | "textDirection";
+}
+export interface ImportedTableCellTextLayoutSource {
+  readonly slideId: string;
+  readonly elementId: string;
+  readonly field: TableCellTextLayoutField;
+  readonly expected: NonNullable<TableCellStyleInput[TableCellTextLayoutField["property"]]>;
   readonly source: PptxSourceLocation;
 }
 export interface ImportedDiagramPreview {
@@ -292,6 +307,11 @@ export interface PptxSaveChange {
   readonly tableCellMargin?: { readonly before: number; readonly after: number; readonly side: "left" | "right" | "top" | "bottom" };
   /** Existing table track or frame size, in points. An absent index identifies the frame. */
   readonly tableGridSize?: { readonly before: number; readonly after: number; readonly axis: "width" | "height"; readonly index?: number };
+  readonly tableCellTextLayout?: {
+    readonly property: TableCellTextLayoutField["property"];
+    readonly before: ImportedTableCellTextLayoutSource["expected"];
+    readonly after: ImportedTableCellTextLayoutSource["expected"];
+  };
   /** Existing presentation numbering change, when both values are present. */
   readonly firstSlideNumber?: { readonly before?: number; readonly after?: number };
 }
@@ -434,6 +454,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableCellMarginSaveProfile?: "direct-v1";
   /** Content with text-runs-v3 only. Adjust existing table tracks and the matching frame extents. */
   tableGridSizeSaveProfile?: "exact-v1";
+  /** Content with text-runs-v3 only. Replace existing direct alignment and text direction. */
+  tableCellTextLayoutSaveProfile?: "direct-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

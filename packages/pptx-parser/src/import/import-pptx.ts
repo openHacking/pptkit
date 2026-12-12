@@ -125,6 +125,10 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (tableGridSizeSaveProfile !== undefined && (tableGridSizeSaveProfile !== "exact-v1" || profile !== "text-runs-v3")) {
     throw new TypeError("Table grid size preservation requires exact-v1 with text-runs-v3 content projection.");
   }
+  const tableCellTextLayoutSaveProfile = options.tableCellTextLayoutSaveProfile;
+  if (tableCellTextLayoutSaveProfile !== undefined && (tableCellTextLayoutSaveProfile !== "direct-v1" || profile !== "text-runs-v3")) {
+    throw new TypeError("Table cell text layout preservation requires direct-v1 with text-runs-v3 content projection.");
+  }
   const captured = snapshotOptions(options);
   const diagramLimits = captureDiagramLimits(options.diagramLimits);
   const diagramTextComparison = captureDiagramTextComparison(options.diagramTextComparison);
@@ -132,10 +136,10 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (sessionLimits !== undefined && (!sessionLimits || typeof sessionLimits !== "object" || Array.isArray(sessionLimits))) throw new TypeError("Invalid session limits.");
   const limits = { ...DEFAULT_SESSION_LIMITS, ...sessionLimits };
   for (const [name, value] of Object.entries(limits)) if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid session limit ${name}.`);
-  return { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile };
+  return { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile };
 }
 export async function importPresentation(bytes: Uint8Array, options: PptxImportOptions): Promise<ImportedPresentation> {
-  const { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile } = captureImportOptions(options), signal = captured.signal;
+  const { mode, profile, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile } = captureImportOptions(options), signal = captured.signal;
   const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
   if (!(bytes instanceof Uint8Array)) throw new TypeError("Import input must be Uint8Array.");
   const view = byteViewInfo(bytes);
@@ -155,8 +159,8 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
     const sectionNames = sectionNameSaveProfile ? await bindSectionNames(context, inspection, checkpoint) : undefined;
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames);
-    const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile
-      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, bindings: [] } : undefined;
+    const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile
+      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, bindings: [] } : undefined;
     const bindings: TextRunBinding[] | undefined = profile ? [] : undefined;
     const chartBindings: ChartValueBinding[] | undefined = chartEditSaveProfile ? [] : undefined;
     const chartLabelBindings: import("./chart-label-bindings.js").ChartLabelBinding[] | undefined = (chartEditSaveProfile === "existing-values-and-labels-v4" || chartEditSaveProfile === "existing-values-and-series-names-v5" || chartEditSaveProfile === "existing-series-order-v6") ? [] : undefined;

@@ -9,7 +9,7 @@ import type { TextRunBinding } from "./text-run-bindings.js";
 import type { DrawingDescriptionBinding } from "./drawing-description-binding.js";
 import { sourceIntegerAccepts, sourceRealAccepts } from "./project-custom-properties.js";
 import { formatExactCurrency } from "../metadata/currency-text.js";
-import { exactTableEmu, tableScalarTarget, type TableScalarBinding } from "./table-scalar-bindings.js";
+import { encodeTableValue, tableScalarTarget, type TableScalarBinding } from "./table-scalar-bindings.js";
 
 export interface TextEditGuard {
   readonly part?: string;
@@ -41,7 +41,7 @@ export interface TextEditAnalysis {
   readonly metadataInsertions?: readonly { readonly binding: CoreMetadataBinding; readonly value: string }[];
   readonly metadataRemovals?: readonly CoreMetadataBinding[];
   readonly slideVisibility?: readonly { readonly binding: SlideVisibilityBinding; readonly hidden: boolean }[];
-  readonly tableScalars?: readonly { readonly binding: TableScalarBinding; readonly emu: number }[];
+  readonly tableScalars?: readonly { readonly binding: TableScalarBinding; readonly replacement: string; readonly value: TableScalarBinding["baseline"] }[];
 }
 export interface CoreMetadataBinding { readonly field: "title" | "author" | "subject" | "description" | "language" | "revision" | "keywords" | "company" | "createdAt" | "modifiedAt"; readonly part: string; readonly elementIndex: number; readonly rootElementIndex: number; readonly namespace: string; readonly local: string; readonly baseline: string | undefined; readonly lexical?: string; readonly insert?: true; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string }; readonly extendedRootNamespace?: string; readonly removable?: true }
 export interface CustomPropertyInsertionSource { readonly part: string; readonly rootNamespace: string; readonly valueNamespace: string; readonly usedIds: ReadonlySet<number>; readonly reservedNames: ReadonlySet<string>; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string } }
@@ -168,7 +168,7 @@ export async function analyzeTextEdits(
     const customBinding = customPaths.get(path), customNameBinding = customNamePaths.get(path);
     const binding = runPaths.get(path), strings = typeof left === "string" && typeof right === "string";
     const tableBinding = tableScalarPaths.get(path), tableField = tableBinding?.field;
-    const tableEmu = tableField ? exactTableEmu(right, tableField.kind) : undefined;
+    const tableEdit = tableField ? encodeTableValue(tableField, right) : undefined;
     const kind: PptxSaveChange["kind"] = /^\/assets(?:\/|$)/.test(path) ? "asset" : arrayStructure ? "structure" : /\/customData(?:\/|$)/.test(path) ? "other" : binding || /\/(?:content|notes)(?:\/.*)?\/text$/.test(path) ? "text"
       : /^\/assets(?:\/|$)/.test(path) || /\/assetId$/.test(path) ? "asset"
       : /\/(?:box|transform|coordinateSize|size)(?:\/|$)/.test(path) || /\/(?:columns\/\d+|rows\/\d+\/height)$/.test(path) ? "geometry"
@@ -192,6 +192,8 @@ export async function analyzeTextEdits(
         ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
+      ...(tableField?.kind === "text-layout" && typeof tableBinding?.baseline === "string" && typeof tableEdit?.value === "string"
+        ? { tableCellTextLayout: { property: tableField.property, before: tableBinding.baseline, after: tableEdit.value } } : {}),
     };
     changes.push(change);
     if (path === "/firstSlideNumber" && firstNumberBinding && Object.is(left, firstNumberBinding.baseline) && ((right === undefined && firstNumberBinding.allowPresenceChange) || (typeof right === "number" && Number.isSafeInteger(right) && right >= 0 && right <= 9999))) firstSlideNumber = { ...firstNumberBinding, ...(right !== undefined ? { value: right } : {}) };
@@ -219,11 +221,12 @@ export async function analyzeTextEdits(
       chartLabels.push({ binding: labelBinding, value: right });
     }
     else if (binding && strings && binding.status === "bound" && binding.sourceElementIndex && left === binding.baselineText) proposals.set(path, right);
-    else if (tableBinding && left === tableBinding.baseline && tableEmu !== undefined) tableScalars.push({ binding: tableBinding, emu: tableEmu });
+    else if (tableBinding && left === tableBinding.baseline && tableEdit) tableScalars.push({ binding: tableBinding, ...tableEdit });
     else addDiagnostic({
       code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(binding ? { source: binding.source } : {}),
-      message: (tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField
-        ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
+      message: (tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
+        ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField
+          ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
     });
   };
   while (values.length) {
@@ -277,11 +280,11 @@ export async function analyzeTextEdits(
   }
   const parts = new Map<string, BoundXmlTextEdit[]>(), reportedGuards = new Set<TextEditGuard>();
   const sizeDeltas = new Map<string, { total: bigint; binding: TableScalarBinding }>();
-  for (const { binding, emu } of tableScalars) {
+  for (const { binding, replacement } of tableScalars) {
     await charge(1);
     if (binding.field.kind === "size") {
       const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.axis]);
-      const delta = BigInt(emu) - BigInt(binding.expected), total = sizeDeltas.get(key)?.total ?? 0n;
+      const delta = BigInt(replacement) - BigInt(binding.expected), total = sizeDeltas.get(key)?.total ?? 0n;
       sizeDeltas.set(key, { total: total + (binding.field.index === undefined ? -delta : delta), binding });
     }
     for (const key of new Set([guardKey(), guardKey(binding.source.part), guardKey(binding.source.part, binding.source.sourceObjectId), guardKey(undefined, binding.source.sourceObjectId)])) {

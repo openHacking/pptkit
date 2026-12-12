@@ -1,5 +1,6 @@
 import type { Box, ElementAction, NativeTableStyleFlags, StrokeStyleInput, TableCellEdge, TableCellInput, TableCellStyleInput, TableElementInput, TableRowInput } from "@pptkit/core";
 import { attribute, children, invalidStructure } from "../presentation/structure-xml.js";
+import { tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
 import type { XmlElement } from "../xml/read-xml.js";
 import type { ContentReader } from "./content-reader.js";
 import type { SourceTableStyle } from "./table-style-inheritance.js";
@@ -226,12 +227,12 @@ async function cellStyle(cell: XmlElement, body: XmlElement | undefined, r: Cont
       if (value >= 0) margin[(["left", "right", "top", "bottom"] as const)[i]!] = value / 12700;
       else r.note(parent, "Negative table text insets have no nonnegative Core cell-margin mapping.");
     }
-    const alignment = r.enumValue(parent, "anchor", { t: "top", ctr: "middle", b: "bottom" } as const);
+    const alignment = r.enumValue(parent, "anchor", tableVerticalAlign);
     if (alignment) style.verticalAlign = alignment;
   }
   style.margin = margin;
   if (properties) {
-    const direction = r.enumValue(properties, "vert", { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const);
+    const direction = r.enumValue(properties, "vert", tableTextDirection);
     if (direction !== undefined) style.textDirection = direction;
     const fill = sourceStyle ? await sourceStyle.paint(properties) : r.paint(properties);
     if (fill !== undefined) style.fill = fill;

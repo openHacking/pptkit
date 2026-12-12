@@ -331,14 +331,14 @@ export async function projectContent(document: ManagedPresentationDocument, base
           const tableRuns: ContentTableTextRun[] | undefined = bindings && profile === "text-runs-v3" ? [] : undefined;
           const scalars = options.tableScalars;
           const scalarSource = scalars && slidePartCounts.get(at.part) === 1
-            ? await tableScalarSource(context, at, slide.id, id, node, binding => {
+            ? await tableScalarSource(context, at, slide.id, id, node, scalars, binding => {
               if (scalars.bindings.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Table scalar bindings exceed maxReportFindings.", at);
               scalars.bindings.push(binding);
             }) : undefined;
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins ? scalarSource?.recordCell : undefined);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout ? scalarSource?.recordCell : undefined);
           if ("reason" in result) return unsupported(result.reason);
           if (scalars?.gridSize) await scalarSource?.recordGrid(geometry.box, result.fields, checkpoint);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
@@ -646,8 +646,12 @@ export async function projectContent(document: ManagedPresentationDocument, base
   const chartLabels = chartLabelBindings?.filter(binding => binding.categoryIndex !== undefined).map(binding => ({ ...labelSource(binding), categoryIndex: binding.categoryIndex! }));
   const chartSeriesNamesReport = chartSeriesNames ? chartLabelBindings?.filter(binding => binding.seriesIndex !== undefined).map(binding => ({ ...labelSource(binding), seriesIndex: binding.seriesIndex! })) : undefined;
   const chartSeriesOrders = chartOrderBindings?.map(binding => ({ slideId: binding.slideId, elementId: binding.elementId, source: { part: binding.part }, status: binding.complete ? "bound" as const : "unmapped" as const, ...(!binding.complete ? { reason: binding.localDependencyReason ?? "Series source identity or dependency coverage is incomplete." } : {}), series: binding.complete ? [...binding.sources].sort((a, b) => a.order - b.order).map((source, seriesIndex) => ({ seriesIndex, sourceId: source.identity })) : [] }));
-  const tableScalarSources = options.tableScalars?.bindings.map(({ slideId, elementId, field, source, expected }) => ({
-    slideId, elementId, field, source, expectedEmu: Number(expected),
-  }));
-  return freezeReport({ ...report, ...(tableScalarSources ? { tableScalarSources } : {}), ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", slideDrawingCoverage, ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
+  const tableCapture = options.tableScalars;
+  const tableScalarSources = tableCapture && (tableCapture.margins || tableCapture.gridSize)
+    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, expected }) => field.kind === "text-layout"
+      ? [] : [{ slideId, elementId, field, source, expectedEmu: Number(expected) }]) : undefined;
+  const tableCellTextLayoutSources = tableCapture?.textLayout
+    ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, baseline }) => field.kind === "text-layout" && typeof baseline === "string"
+      ? [{ slideId, elementId, field, source, expected: baseline }] : []) : undefined;
+  return freezeReport({ ...report, ...(tableScalarSources ? { tableScalarSources } : {}), ...(tableCellTextLayoutSources ? { tableCellTextLayoutSources } : {}), ...(audio ? { audioSources: audio.result } : {}), ...(video ? { videoSources: video.result } : {}), ...(pictureSources ? { pictureSources } : {}), ...(fieldTextProfile ? { fieldTextProfile } : {}), ...(textFontProfile ? { textFontProfile } : {}), ...(notesTextProfile ? { notesTextProfile } : {}), ...(chartValues ? { chartValues } : {}), ...(chartLabels ? { chartLabels } : {}), ...(chartSeriesNamesReport ? { chartSeriesNames: chartSeriesNamesReport } : {}), ...(chartSeriesOrders ? { chartSeriesOrders } : {}), ...(diagramPreviewMode ? { diagramPreviews } : {}), inspection: { ...report.inspection, markupCompatibility: structuredClone(context.reports) }, projection: "content", slideDrawingCoverage, ...(bindings ? { textRuns, ...(includeTextOwners ? { notesTextRuns } : {}), ...(profile === "text-runs-v3" ? { tableTextRuns } : {}) } : {}), placeholderInheritance: inheritance.report(), textStyleInheritance: textCascade.report(), tableStyleInheritance: tableCascade.report(), findings, identities, diagnostics });
 }

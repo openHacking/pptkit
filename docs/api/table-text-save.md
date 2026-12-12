@@ -2,7 +2,7 @@
 
 `importPptx(source, { projection: "content", editSaveProfile: "text-runs-v3" })` adds fixed-topology character changes on existing mapped table anchor runs. V3 also admits the existing [V1 text-box](text-edit-save.md) and [V2 shape/notes](text-owner-save.md) operations. Earlier profiles retain their original owner scope and report shape; structure projection rejects all edit profiles.
 
-This is the first implementation slice of **IMP-09.2.5**. It does not admit cell formatting, row heights, column widths, merge changes, insert/delete/copy of rows/columns, table styles, chart data or arbitrary table reconstruction. These mutations block the entire plan when mixed with supported characters.
+The base V3 profile covers characters. Separate opt-in profiles below extend **IMP-09.2.5** to direct cell margins, grid dimensions, and cell text layout. Merge changes, row/column structure, table styles, and any edit outside the selected profiles block the transaction.
 
 ## Source cells and Core anchors
 
@@ -122,3 +122,64 @@ LibreOfficeDev 26.8.0.0.alpha0 on macOS 26.5 arm64 resaved a two-slide deck from
 | Native rounds 2 and 3 | 1155600, 1777680 | 406080, 711000 | 2932920 × 1117080 |
 
 Impress preserved the merge flags and changed the slide-number cache from `017` to `1`. It reopened the first and third outputs to PDF. Round 3 had a 360 EMU width mismatch and explicit text formatting on the covered cell. Parser reports that table as source-only because of the covered cell's markup and retains the package byte for byte through no-op save. The interactive edit, exact native dimensions, PowerPoint verification and structural writes remain open.
+
+## Existing direct cell text layout
+
+Add `tableCellTextLayoutSaveProfile: "direct-v1"` alongside content projection and `editSaveProfile: "text-runs-v3"`. The profile replaces existing `a:tcPr@anchor` and `a:tcPr@vert` attributes on physical cells represented in Core. The source attributes remain on the merge anchor when the cell spans more than one row or column.
+
+| Core property | Values | Source tokens in the same order |
+| --- | --- | --- |
+| `style.verticalAlign` | `top`, `middle`, `bottom` | `t`, `ctr`, `b` |
+| `style.textDirection` | `horizontal`, `rotate90`, `rotate270`, `eastAsianVertical`, `mongolianVertical`, `stackedVertical`, `stackedVerticalRtl` | `horz`, `vert`, `vert270`, `eaVert`, `mongolianVert`, `wordArtVert`, `wordArtVertRtl` |
+
+Inspect the frozen `session.report.tableCellTextLayoutSources` to find the baseline Core value in `expected`, the raw attribute location in `source`, and the slide, table and compact cell indices. When the opt-in profile is selected, an empty array means no eligible direct layout attributes were bound. For example, to update an already bound vertical alignment on a top-level table:
+
+```ts
+const session = await importPptx(bytes, {
+  projection: "content",
+  editSaveProfile: "text-runs-v3",
+  tableCellTextLayoutSaveProfile: "direct-v1",
+});
+try {
+  const target = session.report.tableCellTextLayoutSources?.find(
+    item => item.field.property === "verticalAlign" && item.expected !== "bottom",
+  );
+  if (target) {
+    const slide = session.document.slides.find(item => item.id === target.slideId);
+    const original = slide?.elements.find(item => item.id === target.elementId);
+    if (slide && original?.type === "table") {
+      const table = structuredClone(original);
+      const cell = table.rows[target.field.rowIndex]!.cells[target.field.cellIndex]!;
+      cell.style = { ...cell.style, verticalAlign: "bottom" };
+      slide.replaceElement(table.id, table);
+      const prepared = await session.prepareSave({ mode: "edit" });
+      if (prepared.status === "ready") {
+        const { bytes: editedBytes } = await session.save(prepared.plan);
+        // Use editedBytes, or publish the plan through the Node file adapter.
+      }
+    }
+  }
+} finally {
+  session.dispose();
+}
+```
+
+The change report exposes the property and semantic before/after values under `tableCellTextLayout`. The existing ownership and subtarget guards apply. Missing, inherited and unsupported values, competing text-body properties, and merge continuation cells have no write binding. Replacement can share one transaction with existing text, margin and size edits. Parser verifies each raw replacement and the full normalized candidate on reimport.
+
+### LibreOfficeDev text layout resave
+
+LibreOfficeDev 26.8.0.0.alpha0 (2c87e51eeaa2b413ff4ae097b2705eea1995d8e5) on macOS 26.5 (25F71) resaved one generated three-cell table three times through headless Impress, with a fresh profile each time. Independent ZIP/XML checks observed these attribute pairs.
+
+| Cell | Generated source | Parser edit | Each of three native resaves |
+| --- | --- | --- | --- |
+| First | `t`, `vert270` | `b`, `horz` | `b`, implicit horizontal |
+| Second | `t`, `vert270` | `ctr`, `vert` | `ctr`, `vert` |
+| Control | `t`, `vert` | `t`, `vert` | `t`, `vert` |
+
+PyMuPDF verified that the one-page PDFs exported from the Parser edit and the third resave had the same three cell strings, text directions, and span bounding boxes to 0.001 pt. Because Impress removed the first cell's explicit `vert` attribute, its resaved copy has no direct direction value for this profile to edit. This control covers one headless producer and three cells.
+
+### PowerPoint interactive text layout edit
+
+Microsoft PowerPoint for Mac 16.104 (16.104.25121423) on macOS 26.5 opened the same [Parser-edited sample](../../tests/fixtures/table-cell-text-layout-parser-edit.pptx) without a visible repair prompt. In the first cell, the Table Layout ribbon changed vertical alignment from bottom to middle and rotated the text from horizontal to 270°. The presentation was saved, closed and reopened. The ribbon still showed vertical centering and the cell displayed the new rotation. Independent XML inspection confirmed `anchor="ctr"` and `vert="vert270"`. PowerPoint also omitted the control cell's explicit top anchor, leaving its effective alignment at the default.
+
+The [retained PowerPoint package](../../tests/fixtures/table-cell-text-layout-powerpoint-edit.pptx) has the local account name removed from core metadata. All other package payloads, including the slide XML, match the native save. The [regression test](../../scripts/table-save-parity.test.mjs) reimports it, verifies the re-bound values, and changes the first cell back while preserving all other payloads. This single interactive round covers the three cells in the generated Transitional table. Other native producers, scripts and directions still need individual verification.
