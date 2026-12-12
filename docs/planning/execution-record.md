@@ -3408,3 +3408,9 @@ Review covered inexact EMU, omitted inset bindings, unsupported mixed geometry, 
 Review checked mismatched source axes, inexact EMU, changed totals without matching extents, unsupported moves and merge topology changes. A mismatched width axis still allows a valid height edit. Integer delta verification and candidate rebinding protect the source relationship between the grid and the frame.
 
 A separate [LibreOfficeDev observation](../api/table-text-save.md#libreofficedev-resave-observation) resaved one edited deck three times. It quantized the track sizes, introduced a frame width discrepancy on the second save, updated the page-number cache and wrote text formatting onto a merge continuation. Parser retained the third package through byte-exact no-op and left the table source-only.
+
+## CLI discovery and save for table insets and grid dimensions — ECO-02.2
+
+[Table edit manifests](../api/cli-save.md#table-margins-and-dimensions) use Parser's opt-in raw inset and dimension bindings. The CLI surfaces exact EMU baselines through inspect, stages nested table edits with optional v3 text edits, and delegates candidate verification and create-only publication to Parser. Both dialects pass independent process publication, lexical comparison and reopened table checks.
+
+Review checked source fingerprint and value mismatch, duplicate and unbound identities, invalid numeric data, inconsistent extents, occupied destinations, output limits and cancellation. The installed npm shim also discovers and publishes existing size and inset changes.

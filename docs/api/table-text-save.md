@@ -109,6 +109,8 @@ Each value is in points and must round-trip exactly through a positive integer E
 
 The candidate must rebind each changed attribute and match the requested document after reopening. Grid topology, offsets, transforms, cell spans and source relationships stay under the existing preservation guard. Mismatched source axes, inexact dimensions, inconsistent totals and unsupported mixed edits block the transaction. Evidence covers three reopen rounds in both dialects with a grouped, merged table, Node file output and Chromium byte parity.
 
+The [CLI table edit workflow](cli-save.md#table-margins-and-dimensions) discovers bound values in EMU and prepares a versioned, source-hash-bound manifest. Parser exposes the raw attribute locations through `ImportReport.tableScalarSources` when either of the opt-in table scalar profiles is selected.
+
 ### LibreOfficeDev resave observation
 
 LibreOfficeDev 26.8.0.0.alpha0 on macOS 26.5 arm64 resaved a two-slide deck from `rebuildTableFixture()` three times through headless Impress. The Parser edit set columns to 91 and 140 points, rows to 32 and 56 points, and the frame to 231 by 88 points. Each native resave used a fresh profile. Independent ZIP and XML inspection gave these EMU values.

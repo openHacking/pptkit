@@ -22,6 +22,8 @@ pptkit save deck.pptx rebuilt.pptx --mode rebuild --dry-run --json
 pptkit save deck.pptx rebuilt.pptx --mode rebuild --accept-rebuild "$reviewed_sha256" --json
 pptkit save deck.pptx numbered.pptx --mode edit --first-slide-number 17 --json
 pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --json
+pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values --json
+pptkit save deck.pptx edited.pptx --mode edit --table-edits table.json --json
 pptkit save deck.pptx chart-edited.pptx --mode edit --chart-edits charts.json --json
 pptkit save deck.pptx picture-edited.pptx --mode edit --picture-edit picture.json --picture-bytes image.gif --json
 pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --dry-run --json

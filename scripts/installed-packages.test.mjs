@@ -412,6 +412,21 @@ test("packed packages work in an isolated npm consumer through every declared en
     const v3Saved = invoke(["save", "cli-v3.pptx", "cli-v3-saved.pptx", "--mode", "edit", "--text-edits", "cli-v3-edits.json", "--json"]); assert.equal(v3Saved.status, 0, v3Saved.stderr);
     const checkV3 = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-v3-saved.pptx'),{projection:'content'}); console.log(s.document.slides[0].elements[0].rows[0].cells[0].content[0].runs[0].text); s.dispose();`;
     assert.equal(command(process.execPath, ["--input-type=module", "-e", checkV3], consumer).trim(), "Cell edited");
+    const tableInspection = invoke(["inspect", "cli-v3.pptx", "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values", "--json"]);
+    assert.equal(tableInspection.status, 0, tableInspection.stderr);
+    const tableCandidates = JSON.parse(tableInspection.stdout).tableEditCandidates;
+    const tableRow = tableCandidates.targets.find(target => target.field.kind === "size" && target.field.axis === "height" && target.field.index === 0);
+    const tableFrame = tableCandidates.targets.find(target => target.field.kind === "size" && target.field.axis === "height" && target.field.index === undefined);
+    const tableInset = tableCandidates.targets.find(target => target.field.kind === "margin" && target.field.side === "left");
+    assert.ok(tableRow && tableFrame && tableInset);
+    await writeFile(path.join(consumer, "cli-table-edits.json"), JSON.stringify({
+      version: tableCandidates.version, sourceSha256: tableCandidates.sourceSha256,
+      edits: [{ ...tableRow, replacementEmu: 635000 }, { ...tableFrame, replacementEmu: 635000 }, { ...tableInset, replacementEmu: 38100 }],
+    }));
+    const tableSaved = invoke(["save", "cli-v3.pptx", "cli-table-saved.pptx", "--mode", "edit", "--table-edits", "cli-table-edits.json", "--json"]);
+    assert.equal(tableSaved.status, 0, tableSaved.stderr);
+    const checkTable = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-table-saved.pptx'),{projection:'content'});const table=s.document.slides[0].elements[0];console.log(JSON.stringify([table.rows[0].height,table.box.height,table.rows[0].cells[0].style.margin.left]));s.dispose();`;
+    assert.deepEqual(JSON.parse(command(process.execPath, ["--input-type=module", "-e", checkTable], consumer)), [50, 50, 3]);
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);

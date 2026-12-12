@@ -219,3 +219,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Direct table margin preservation](../api/table-text-save.md#existing-direct-cell-margins) advances IMP-09.2.5.1. Existing direct insets now have a verified source writer with three-round evidence in both dialects and Node file and Chromium checks. Other cell styles, grid dimensions, structure and native application checks remain open.
 
 [Table grid dimension preservation](../api/table-text-save.md#existing-table-grid-dimensions) advances IMP-09.2.5.1. Existing row heights, column widths and matching source extents can change together, including with bound margins and text. Three rounds in both dialects and file and Chromium checks verify source retention. Native application checks and structural writes remain open.
+
+[CLI table edits](../api/cli-save.md#table-margins-and-dimensions) advance ECO-02.2. Inspect lists source-bound insets, track sizes and extents. Save accepts a versioned manifest with exact EMU baselines, can combine it with v3 text edits, and verifies the candidate before create-only publication.

@@ -15,6 +15,34 @@ Publishing prepares the current source again. The approval digest covers the cap
 
 Dry run returns 0 for a ready plan and 1 for a blocked plan. Publishing with a blocked plan or missing, stale or surplus approval returns 3. Missing and mismatched approval use `rebuild-approval-required` and `rebuild-approval-mismatch`. Invalid option syntax returns 2, resource limits return 4 and cancellation returns 130. A successful publish reports `semantic-rebuild` assurance and the accepted losses. If the report exceeds the output bound after publication, the committed summary retains the loss count. Native application verification is outside this command's scope.
 
+## Table margins and dimensions
+
+```sh
+pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --json
+```
+
+Copy the `version` and `sourceSha256` from `tableEditCandidates`. Copy each selected target into `edits` and supply its `replacementEmu`. The following example resizes one column and its matching frame, and changes a direct cell inset.
+
+```json
+{
+  "version": "pptkit-table-edits-v1",
+  "sourceSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "edits": [
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "size", "axis": "width", "index": 1 }, "expectedEmu": 762000, "replacementEmu": 889000 },
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "size", "axis": "width" }, "expectedEmu": 1270000, "replacementEmu": 1397000 },
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "margin", "rowIndex": 0, "cellIndex": 0, "side": "left" }, "expectedEmu": 12700, "replacementEmu": 38100 }
+  ]
+}
+```
+
+The size axis `width` indexes columns and `height` indexes rows. Omitting the track index selects the corresponding frame dimension. Margin indices select the zero-based Core row and compact anchor cell. Each raw attribute location appears in `report.tableScalarSources`. Candidates list bound attributes and values, while dry run checks source ownership, topology, references, combined grid totals and the reopened candidate. `--text-edits` can join the transaction with a v3 manifest for the same source. [Parser table preservation](table-text-save.md#existing-table-grid-dimensions).
+
+Publishing requires a new destination and re-prepares the whole candidate from the captured source. Stale hashes or expected values, duplicate targets, unbound changes and rejected Parser plans block publication. Native application checks remain separate.
+
+## Other preservation edits
+
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.
 
 `pptkit save source.pptx destination.pptx --mode edit --text-edits edits.json --json` applies an explicit batch of existing text-run character replacements through [text-runs-v1](text-edit-save.md). The UTF-8 manifest has this shape:

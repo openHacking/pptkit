@@ -1,17 +1,15 @@
 import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
-import type { PptxSourceLocation } from "../types/import.js";
+import type { PptxSourceLocation, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 type Side = keyof typeof marginAttributes;
-type TableField = { kind: "margin"; rowIndex: number; cellIndex: number; side: Side } |
-  { kind: "size"; axis: "width" | "height"; index?: number };
 export interface TableScalarBinding {
   slideId: string;
   elementId: string;
-  field: TableField;
+  field: TableScalarField;
   namespace: string;
   mainPart: string;
   source: PptxSourceLocation & { elementIndex: number };
@@ -25,14 +23,14 @@ export interface TableScalarCapture {
   bindings: TableScalarBinding[];
 }
 
-export function exactTableEmu(value: unknown, kind: TableField["kind"]): number | undefined {
+export function exactTableEmu(value: unknown, kind: TableScalarField["kind"]): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const emu = Math.round(value * 12700);
   const [min, max] = kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
   return emu >= min && emu <= max && Object.is(emu / 12700, value) ? emu : undefined;
 }
 
-export function tableScalarTarget(field: TableField) {
+export function tableScalarTarget(field: TableScalarField) {
   if (field.kind === "margin") return { local: "tcPr", attribute: marginAttributes[field.side],
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/margin/${field.side}` };
   if (field.index === undefined) return { local: "ext", attribute: field.axis === "width" ? "cx" : "cy", path: `box/${field.axis}` };
@@ -66,7 +64,7 @@ export async function tableScalarSource(
   const tablePath = `${source.path}/${graphic.name}[1]/${data.name}[1]/${table.name}[1]`;
   const rows = roots(table, a, "tr");
   let lastRow = -1, rawCells: XmlElement[] = [];
-  const makeBinding = (field: TableField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
+  const makeBinding = (field: TableScalarField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
     const name = tableScalarTarget(field).attribute, expected = attribute(target.node, name);
     if (typeof baseline !== "number" || expected === undefined || expected !== attribute(effective, name) ||
       !/^\d{1,14}$/.test(expected) || exactTableEmu(baseline, field.kind) !== Number(expected)) return undefined;

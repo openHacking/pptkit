@@ -213,6 +213,18 @@ export interface ImportReport {
   readonly notesTextRuns?: readonly ImportedNotesTextRunSource[];
   /** text-runs-v3 only. Compact Core cell identity plus physical source column. */
   readonly tableTextRuns?: readonly ImportedTableTextRunSource[];
+  /** Existing table scalars selected by the opt-in profiles. Preparation still verifies save eligibility. */
+  readonly tableScalarSources?: readonly ImportedTableScalarSource[];
+}
+export type TableScalarField =
+  | { readonly kind: "margin"; readonly rowIndex: number; readonly cellIndex: number; readonly side: "left" | "right" | "top" | "bottom" }
+  | { readonly kind: "size"; readonly axis: "width" | "height"; readonly index?: number };
+export interface ImportedTableScalarSource {
+  readonly slideId: string;
+  readonly elementId: string;
+  readonly field: TableScalarField;
+  readonly expectedEmu: number;
+  readonly source: PptxSourceLocation;
 }
 export interface ImportedDiagramPreview {
   readonly slideId: string;
