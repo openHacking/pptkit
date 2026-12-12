@@ -39,14 +39,16 @@ async function save(session) {
   return session.save(plan.plan);
 }
 
-test("direct cell margin saves are identical in Node and the browser bundle", async t => {
-  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
+test("direct cell margin and matching grid size saves are identical in Node and the browser bundle", async t => {
+  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1" };
   const node = await importPptx(input, options);
   t.after(() => node.dispose());
   const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
   const table = structuredClone(original);
   const margin = table.rows[0].cells[0].style.margin;
   margin.left += 3;
+  table.columns[0] += 5;
+  table.box.width += 5;
   slide.replaceElement(table.id, table);
   const expected = await save(node);
   const browser = await chromium.launch();

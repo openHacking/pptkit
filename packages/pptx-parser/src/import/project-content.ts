@@ -26,7 +26,7 @@ import { connectorAttachment, contentConnector, type ContentConnection, type Con
 import { contentRoundPath } from "./content-round-path.js";
 import { contentNotes } from "./content-notes.js";
 import { contentTable, type ContentTableTextRun } from "./content-table.js";
-import { tableMarginRecorder, type TableMarginBinding } from "./table-margin-bindings.js";
+import { tableScalarSource, type TableScalarCapture } from "./table-scalar-bindings.js";
 import { contentCharts } from "./content-chart.js";
 import { placeholderInheritance } from "./placeholder-inheritance.js";
 import { tableStyleInheritance } from "./table-style-inheritance.js";
@@ -53,13 +53,13 @@ export type MediaProjectionOptions = Pick<PptxImportOptions, "audioProjection" |
 
 type ContentProjectionOptions = OpcInspectionOptions & MediaProjectionOptions & Pick<PptxImportOptions, "audioSourceProfile" | "videoSourceProfile"> & {
   fieldTextProfile?: PptxImportOptions["fieldTextProfile"];
-  tableMarginBindings?: TableMarginBinding[] | undefined;
+  tableScalars?: TableScalarCapture | undefined;
 };
 
 export async function projectContent(document: ManagedPresentationDocument, base: ImportReport, context: Awaited<ReturnType<typeof structureContext>>, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, options: ContentProjectionOptions, bindings?: TextRunBinding[], profile?: PptxImportOptions["editSaveProfile"], diagramPreviewMode?: PptxImportOptions["diagramPreview"], chartBindings?: ChartValueBinding[], textFontProfile?: PptxImportOptions["textFontProfile"], notesTextProfile?: PptxImportOptions["notesTextProfile"], masterOwners?: readonly MasterOwner[], masterShapes = false, masterText = false, masterTextTheme = false, masterPaintTheme = false, backgrounds = false, backgroundMatrix = false, backgroundGradient = false, shapeGradient = false, slideShapeGradient = false, shapePattern = false, shapeShadow = false, pictureSources?: ImportedPictureSource[], descriptionBindings?: DrawingDescriptionBinding[], descriptionAllowPresenceChange = false, drawingName = false, descriptionAndName = false, decorativeEnabled = false, decorativeOnly = false, chartSparseWrites = false, chartV3Writes = false, chartLabelBindings?: ChartLabelBinding[], chartSeriesNames = false, chartOrderBindings?: ChartSeriesOrderBinding[], researchColumnLegend = false, mediaPreviewMode?: PptxImportOptions["mediaPreview"]): Promise<ImportReport> {
   const { audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, fieldTextProfile } = options;
   const slidePartCounts = new Map<string, number>();
-  if (options.tableMarginBindings) for (const { part } of base.inspection.slides) {
+  if (options.tableScalars) for (const { part } of base.inspection.slides) {
     await checkpoint();
     slidePartCounts.set(part, (slidePartCounts.get(part) ?? 0) + 1);
   }
@@ -329,17 +329,18 @@ export async function projectContent(document: ManagedPresentationDocument, base
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
         } else {
           const tableRuns: ContentTableTextRun[] | undefined = bindings && profile === "text-runs-v3" ? [] : undefined;
-          const margins = options.tableMarginBindings;
-          const recordCell = margins && slidePartCounts.get(at.part) === 1
-            ? await tableMarginRecorder(context, at, slide.id, id, node, binding => {
-              if (margins.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Table margin bindings exceed maxReportFindings.", at);
-              margins.push(binding);
+          const scalars = options.tableScalars;
+          const scalarSource = scalars && slidePartCounts.get(at.part) === 1
+            ? await tableScalarSource(context, at, slide.id, id, node, binding => {
+              if (scalars.bindings.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Table scalar bindings exceed maxReportFindings.", at);
+              scalars.bindings.push(binding);
             }) : undefined;
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, recordCell);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins ? scalarSource?.recordCell : undefined);
           if ("reason" in result) return unsupported(result.reason);
+          if (scalars?.gridSize) await scalarSource?.recordGrid(geometry.box, result.fields, checkpoint);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
           if (bindings && tableRuns) for (const run of tableRuns) {
             const target = { slideId: slide.id, elementId: id, owner: "table-cell" as const, rowIndex: run.rowIndex, cellIndex: run.cellIndex, columnIndex: run.columnIndex };

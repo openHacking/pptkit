@@ -9,7 +9,7 @@ import type { TextRunBinding } from "./text-run-bindings.js";
 import type { DrawingDescriptionBinding } from "./drawing-description-binding.js";
 import { sourceIntegerAccepts, sourceRealAccepts } from "./project-custom-properties.js";
 import { formatExactCurrency } from "../metadata/currency-text.js";
-import { exactTableMargin, type TableMarginBinding } from "./table-margin-bindings.js";
+import { exactTableEmu, tableScalarTarget, type TableScalarBinding } from "./table-scalar-bindings.js";
 
 export interface TextEditGuard {
   readonly part?: string;
@@ -41,7 +41,7 @@ export interface TextEditAnalysis {
   readonly metadataInsertions?: readonly { readonly binding: CoreMetadataBinding; readonly value: string }[];
   readonly metadataRemovals?: readonly CoreMetadataBinding[];
   readonly slideVisibility?: readonly { readonly binding: SlideVisibilityBinding; readonly hidden: boolean }[];
-  readonly tableMargins?: readonly { readonly binding: TableMarginBinding; readonly emu: number }[];
+  readonly tableScalars?: readonly { readonly binding: TableScalarBinding; readonly emu: number }[];
 }
 export interface CoreMetadataBinding { readonly field: "title" | "author" | "subject" | "description" | "language" | "revision" | "keywords" | "company" | "createdAt" | "modifiedAt"; readonly part: string; readonly elementIndex: number; readonly rootElementIndex: number; readonly namespace: string; readonly local: string; readonly baseline: string | undefined; readonly lexical?: string; readonly insert?: true; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string }; readonly extendedRootNamespace?: string; readonly removable?: true }
 export interface CustomPropertyInsertionSource { readonly part: string; readonly rootNamespace: string; readonly valueNamespace: string; readonly usedIds: ReadonlySet<number>; readonly reservedNames: ReadonlySet<string>; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string } }
@@ -58,7 +58,7 @@ export async function analyzeTextEdits(
   baseline: NormalizedPresentation, candidate: NormalizedPresentation,
   bindings: readonly TextRunBinding[], guards: readonly TextEditGuard[],
   limits: Readonly<PptxSessionLimits>, checkpoint: () => Promise<void>, chartBindings: readonly ChartValueBinding[] = [], firstNumberBinding?: FirstSlideNumberBinding, slideVisibilityBindings: readonly SlideVisibilityBinding[] = [], metadataBindings: readonly CoreMetadataBinding[] = [], customPropertyBindings: readonly CustomPropertyBinding[] = [], chartLabelBindings: readonly ChartLabelBinding[] = [], sectionBindings: readonly SectionNameBinding[] = [],
-  tableMarginBindings: readonly TableMarginBinding[] = [],
+  tableScalarBindings: readonly TableScalarBinding[] = [],
 ): Promise<TextEditAnalysis> {
   const maxWork = limits.maxSaveAnalysisWork!, maxChanges = limits.maxSaveChanges!;
   let work = 0;
@@ -75,13 +75,13 @@ export async function analyzeTextEdits(
   const byIdentity = new Map(bindings.map(binding => [identity(binding), binding]));
   const tableOwners = new Set(bindings.filter(binding => binding.owner === "table-cell").map(binding => JSON.stringify([binding.slideId, binding.elementId])));
   const runPaths = new Map<string, TextRunBinding>(), owners = new Map<string, { slideId: string; elementId?: string }>(), textOwners = new Set<string>();
-  const tableMarginOwners = new Map<string, TableMarginBinding[]>(), tableMarginPaths = new Map<string, TableMarginBinding>();
-  for (const binding of tableMarginBindings) {
+  const tableScalarOwners = new Map<string, TableScalarBinding[]>(), tableScalarPaths = new Map<string, TableScalarBinding>();
+  for (const binding of tableScalarBindings) {
     await charge(1);
-    const key = JSON.stringify([binding.slideId, binding.elementId]), group = tableMarginOwners.get(key) ?? [];
-    group.push(binding); tableMarginOwners.set(key, group);
+    const key = JSON.stringify([binding.slideId, binding.elementId]), group = tableScalarOwners.get(key) ?? [];
+    group.push(binding); tableScalarOwners.set(key, group);
   }
-  const tableMargins: NonNullable<TextEditAnalysis["tableMargins"]>[number][] = [];
+  const tableScalars: NonNullable<TextEditAnalysis["tableScalars"]>[number][] = [];
   const recordRuns = async (content: readonly NormalizedTextParagraph[], path: string, slideId: string, elementId?: string, cell?: { rowIndex: number; cellIndex: number }) => {
     for (let p = 0; p < content.length; p++) for (let r = 0; r < content[p]!.runs.length; r++) {
       const runPath = `${path}/${p}/runs/${r}/text`; await charge(runPath.length + 1);
@@ -109,11 +109,11 @@ export async function analyzeTextEdits(
       labelPaths.set(labelPath, binding);
     }
     if (element.type === "group") for (let i = 0; i < element.children.length; i++) elements.push({ element: element.children[i]!, path: `${path}/children/${i}`, slideId });
-    if (element.type === "table") for (const binding of tableMarginOwners.get(JSON.stringify([slideId, element.id])) ?? []) {
-      const target = `${path}/rows/${binding.rowIndex}/cells/${binding.cellIndex}/style/margin/${binding.side}`;
+    if (element.type === "table") for (const binding of tableScalarOwners.get(JSON.stringify([slideId, element.id])) ?? []) {
+      const target = `${path}/${tableScalarTarget(binding.field).path}`;
       await charge(target.length + 1);
-      if (tableMarginPaths.has(target)) throw new PptxImportError("save-candidate-invalid", "Duplicate table margin binding.", binding.source);
-      tableMarginPaths.set(target, binding);
+      if (tableScalarPaths.has(target)) throw new PptxImportError("save-candidate-invalid", "Duplicate table scalar binding.", binding.source);
+      tableScalarPaths.set(target, binding);
     }
     if (element.type === "table" && tableOwners.has(JSON.stringify([slideId, element.id]))) {
       for (let rowIndex = 0; rowIndex < element.rows.length; rowIndex++) {
@@ -167,8 +167,8 @@ export async function analyzeTextEdits(
     const metadataBinding = metadataPaths.get(path);
     const customBinding = customPaths.get(path), customNameBinding = customNamePaths.get(path);
     const binding = runPaths.get(path), strings = typeof left === "string" && typeof right === "string";
-    const marginBinding = tableMarginPaths.get(path);
-    const marginEmu = marginBinding ? exactTableMargin(right) : undefined;
+    const tableBinding = tableScalarPaths.get(path), tableField = tableBinding?.field;
+    const tableEmu = tableField ? exactTableEmu(right, tableField.kind) : undefined;
     const kind: PptxSaveChange["kind"] = /^\/assets(?:\/|$)/.test(path) ? "asset" : arrayStructure ? "structure" : /\/customData(?:\/|$)/.test(path) ? "other" : binding || /\/(?:content|notes)(?:\/.*)?\/text$/.test(path) ? "text"
       : /^\/assets(?:\/|$)/.test(path) || /\/assetId$/.test(path) ? "asset"
       : /\/(?:box|transform|coordinateSize|size)(?:\/|$)/.test(path) || /\/(?:columns\/\d+|rows\/\d+\/height)$/.test(path) ? "geometry"
@@ -187,8 +187,11 @@ export async function analyzeTextEdits(
       ...(chartBinding ? { source: chartBinding.source, ...(typeof left === "number" && typeof right === "number" ? { chartValue: { before: left, after: right, seriesIndex: chartBinding.seriesIndex, pointIndex: chartBinding.pointIndex, ...(chartBinding.coordinate ? { coordinate: chartBinding.coordinate } : {}) } } : {}) } : {}),
       ...(labelBinding && typeof left === "string" && typeof right === "string" ? labelBinding.seriesIndex === undefined ? { chartLabel: { before: left, after: right, categoryIndex: labelBinding.categoryIndex } } : { chartSeriesName: { before: left, after: right, seriesIndex: labelBinding.seriesIndex } } : {}),
       ...(kind === "text" && strings ? { text: { before: left, after: right } } : {}),
-      ...(marginBinding ? { source: marginBinding.source, ...(typeof left === "number" && typeof right === "number"
-        ? { tableCellMargin: { before: left, after: right, side: marginBinding.side } } : {}) } : {}),
+      ...(tableBinding ? { source: tableBinding.source } : {}),
+      ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "margin"
+        ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
+      ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
+        ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
     };
     changes.push(change);
     if (path === "/firstSlideNumber" && firstNumberBinding && Object.is(left, firstNumberBinding.baseline) && ((right === undefined && firstNumberBinding.allowPresenceChange) || (typeof right === "number" && Number.isSafeInteger(right) && right >= 0 && right <= 9999))) firstSlideNumber = { ...firstNumberBinding, ...(right !== undefined ? { value: right } : {}) };
@@ -216,10 +219,11 @@ export async function analyzeTextEdits(
       chartLabels.push({ binding: labelBinding, value: right });
     }
     else if (binding && strings && binding.status === "bound" && binding.sourceElementIndex && left === binding.baselineText) proposals.set(path, right);
-    else if (marginBinding && left === marginBinding.baseline && marginEmu !== undefined) tableMargins.push({ binding: marginBinding, emu: marginEmu });
+    else if (tableBinding && left === tableBinding.baseline && tableEmu !== undefined) tableScalars.push({ binding: tableBinding, emu: tableEmu });
     else addDiagnostic({
       code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(binding ? { source: binding.source } : {}),
-      message: (marginBinding ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
+      message: (tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField
+        ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
     });
   };
   while (values.length) {
@@ -272,13 +276,24 @@ export async function analyzeTextEdits(
     let visibilityGuards = visibilityGuardIndex.get(guard.part); if (!visibilityGuards) { visibilityGuards = []; visibilityGuardIndex.set(guard.part, visibilityGuards); } visibilityGuards.push(guard);
   }
   const parts = new Map<string, BoundXmlTextEdit[]>(), reportedGuards = new Set<TextEditGuard>();
-  for (const { binding } of tableMargins) {
+  const sizeDeltas = new Map<string, { total: bigint; binding: TableScalarBinding }>();
+  for (const { binding, emu } of tableScalars) {
+    await charge(1);
+    if (binding.field.kind === "size") {
+      const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.axis]);
+      const delta = BigInt(emu) - BigInt(binding.expected), total = sizeDeltas.get(key)?.total ?? 0n;
+      sizeDeltas.set(key, { total: total + (binding.field.index === undefined ? -delta : delta), binding });
+    }
     for (const key of new Set([guardKey(), guardKey(binding.source.part), guardKey(binding.source.part, binding.source.sourceObjectId), guardKey(undefined, binding.source.sourceObjectId)])) {
       for (const guard of guardIndex.get(key) ?? []) {
         await charge(1);
         if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
       }
     }
+  }
+  for (const { total, binding } of sizeDeltas.values()) if (total !== 0n) {
+    addDiagnostic({ code: "save-edit-unsupported", severity: "error", source: binding.source, slideId: binding.slideId, elementId: binding.elementId,
+      message: "The total table track size must equal the frame extent after the edit." });
   }
   for (const { binding } of [...slideVisibility, ...metadataEdits, ...metadataRemovals.map(binding => ({ binding })), ...customEdits, ...customNames]) {
     for (const guard of [...(visibilityGuardIndex.get(undefined) ?? []), ...(visibilityGuardIndex.get(binding.part) ?? [])]) {
@@ -328,5 +343,5 @@ export async function analyzeTextEdits(
     else visibilityByPart.set(binding.part, current.hidden);
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
-  return { changes, diagnostics, parts, chartValues, ...(tableMargins.length ? { tableMargins } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  return { changes, diagnostics, parts, chartValues, ...(tableScalars.length ? { tableScalars } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

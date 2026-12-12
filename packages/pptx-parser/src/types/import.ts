@@ -278,6 +278,8 @@ export interface PptxSaveChange {
   readonly sectionName?: { readonly before?: string; readonly after?: string };
   /** Existing direct table cell inset, in points. */
   readonly tableCellMargin?: { readonly before: number; readonly after: number; readonly side: "left" | "right" | "top" | "bottom" };
+  /** Existing table track or frame size, in points. An absent index identifies the frame. */
+  readonly tableGridSize?: { readonly before: number; readonly after: number; readonly axis: "width" | "height"; readonly index?: number };
   /** Existing presentation numbering change, when both values are present. */
   readonly firstSlideNumber?: { readonly before?: number; readonly after?: number };
 }
@@ -418,6 +420,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   editSaveProfile?: "text-runs-v1" | "text-runs-v2" | "text-runs-v3";
   /** Content with text-runs-v3 only. Replace existing direct table cell insets. */
   tableCellMarginSaveProfile?: "direct-v1";
+  /** Content with text-runs-v3 only. Adjust existing table tracks and the matching frame extents. */
+  tableGridSizeSaveProfile?: "exact-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

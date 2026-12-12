@@ -50,10 +50,85 @@ const merged = () => table({ columns: [30, 30, 40], rows: [
 const group = content => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="8" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="900000" flipH="1"><a:off x="127000" y="254000"/><a:ext cx="2540000" cy="1270000"/><a:chOff x="63500" y="88900"/><a:chExt cx="1270000" cy="635000"/></a:xfrm></p:grpSpPr>${content}</p:grpSp>`;
 
 const marginProfile = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
+const sizeProfile = { ...marginProfile, tableGridSizeSaveProfile: "exact-v1" };
 const withMargins = strict => tableFixture(group(merged().replace(
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr/>',
   '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr marL="012700" marR=\'25400\' marT="38100" marB="50800" xmlns:q="urn:opaque" q:keep="yes"><!--unchanged--></a:tcPr>',
 )), strict);
+
+test("table grid sizes and matching extents save exact XML through three mixed-edit rounds in both dialects", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withMargins(strict);
+    let input = encodeStructure(fixture), expected = fixture.parts["deck/z.xml"];
+    let previousWidths = [30, 30, 40], previousHeights = [20, 30];
+    const sum = values => values.reduce((a, b) => a + b, 0);
+    for (const [widths, heights] of [
+      [[24, 36, 40], [22, 28]],
+      [[24, 38, 45], [22, 35]],
+      [[28, 36, 43], [25, 32]],
+    ]) {
+      const session = await importPptx(input, sizeProfile);
+      try {
+        modify(session, 2, table => {
+          table.columns = widths;
+          table.rows.forEach((row, index) => { row.height = heights[index]; });
+          table.box.width = sum(widths);
+          table.box.height = sum(heights);
+          table.rows[1].cells[0].style.margin.left = 4;
+        });
+        edit(session, 1, 0, "Size and inset");
+        const saved = await save(session);
+        let colIndex = 0, rowIndex = 0;
+        const sizes = (xml, items, index) => Number(xml) === items[index] * 12700;
+        expected = expected.replace(/<a:gridCol w="(\d+)"\/>/g, (_, old) => {
+          assert.ok(sizes(old, previousWidths, colIndex));
+          return `<a:gridCol w="${widths[colIndex++] * 12700}"/>`;
+        }).replace(/<a:tr h="(\d+)">/g, (_, old) => {
+          assert.ok(sizes(old, previousHeights, rowIndex));
+          return `<a:tr h="${heights[rowIndex++] * 12700}">`;
+        }).replace(`<a:ext cx="${sum(previousWidths) * 12700}" cy="${sum(previousHeights) * 12700}"/></p:xfrm>`,
+          `<a:ext cx="${sum(widths) * 12700}" cy="${sum(heights) * 12700}"/></p:xfrm>`)
+          .replace('marL="012700"', 'marL="50800"').replace(">Bottom right</a:t>", ">Size and inset</a:t>");
+        assert.equal(colIndex, 3);
+        assert.equal(rowIndex, 2);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), expected);
+        unchanged(input, saved.bytes);
+        const sizesChanged = saved.report.changes.filter(change => change.tableGridSize);
+        assert.ok(sizesChanged.some(change => change.tableGridSize.index !== undefined));
+        assert.equal(sizesChanged.filter(change => change.tableGridSize.index === undefined).length, sum(widths) === sum(previousWidths) ? 0 : 2);
+        const reopened = await importPptx(saved.bytes, sizeProfile);
+        try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+        finally { reopened.dispose(); }
+        [previousWidths, previousHeights, input] = [widths, heights, saved.bytes];
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("table grid size preservation rejects inconsistent axes, inexact dimensions and unsupported topology", async () => {
+  const input = withMargins(false);
+  for (const mutate of [
+    table => { table.columns[0] += 1; },
+    table => { table.box.height += 1; },
+    table => { table.rows[0].height += 1 / 10_000; table.box.height += 1 / 10_000; },
+    table => { table.columns[0] += 1; table.box.width += 1; table.rows[0].cells[0].colSpan = 1; },
+    table => { table.columns[0] += 1; table.box.width += 1; table.box.x += 1; },
+  ]) {
+    const session = await open(input, sizeProfile);
+    try {
+      modify(session, 2, mutate);
+      assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+    } finally { session.dispose(); }
+  }
+  input.parts["deck/z.xml"] = input.parts["deck/z.xml"].replace('<a:ext cx="1270000" cy="635000"/></p:xfrm>', '<a:ext cx="1270001" cy="635000"/></p:xfrm>');
+  const mismatched = await open(input, sizeProfile);
+  try {
+    modify(mismatched, 2, table => { table.rows[0].height += 1; table.box.height += 1; });
+    await save(mismatched);
+    modify(mismatched, 2, table => { table.columns[0] += 1; table.box.width = 101; });
+    assert.equal((await mismatched.prepareSave({ mode: "edit" })).status, "blocked");
+  } finally { mismatched.dispose(); }
+});
 
 test("direct table cell margins and adjacent text preserve the lexical source over three rounds in both dialects", async () => {
   for (const strict of [false, true]) {
@@ -110,18 +185,19 @@ test("direct margin source writes reject implicit sides, inexact values and unsu
   }
 });
 
-test("Node file entry captures the margin profile and publishes only a current plan", async t => {
+test("Node file entry captures the margin and size profiles and publishes only a current plan", async t => {
   const dir = await mkdtemp(join(tmpdir(), "pptkit-table-margin-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
   const bytes = encodeStructure(withMargins(false));
   await writeFile(src, bytes);
-  const options = { ...marginProfile };
+  const options = { ...sizeProfile };
   const loading = importPptxFile(src, options);
   delete options.tableCellMarginSaveProfile;
+  delete options.tableGridSizeSaveProfile;
   const { session } = await loading;
   t.after(() => session.dispose());
-  modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 2; });
+  modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 2; table.rows[0].height += 2; table.box.height += 2; });
   const { plan } = await save(session);
   modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 3; });
   await assert.rejects(writePptxFile(session, plan, dest, { mode: "create" }), code("save-snapshot-stale"));

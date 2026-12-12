@@ -99,4 +99,24 @@ Add `tableCellMarginSaveProfile: "direct-v1"` alongside content projection and `
 
 Each approved change identifies the Core side and before/after values under `tableCellMargin`, with the raw attribute path and owning drawing in `source`. Parser checks the slide's source ownership, binds direct physical cell anchors, patches the existing attribute values and rebinds the independently reopened output. Inherited or omitted sides, attributes on merge continuations, sub-object timing references, shared slide parts with multiple raw presentation owners, and mixed unsupported changes block preparation. The full normalized candidate must match the requested document.
 
-Node file publication and Chromium yield the same scoped preservation result as the byte API. Three reopen rounds in both dialects check exact lexical changes, including a merge anchor at a different physical column than its compact index. Native application checks for margin edits, other direct styles and structural operations remain open under IMP-09.2.5.
+Node file publication and Chromium yield the same scoped preservation result as the byte API. Three reopen rounds in both dialects check exact lexical changes, including a merge anchor at a different physical column than its compact index. Native application checks for margin edits and other direct styles remain open under IMP-09.2.5.
+
+## Existing table grid dimensions
+
+Add `tableGridSizeSaveProfile: "exact-v1"` alongside content projection and `editSaveProfile: "text-runs-v3"`. Set the existing columns or row heights on the table and keep the corresponding frame width or height equal to their total. When redistributing existing tracks at a fixed total, leave the frame unchanged. Commit the table with `slide.replaceElement` and prepare an `edit` save. This can share a plan with supported text and direct margin edits.
+
+Each value is in points and must round-trip exactly through a positive integer EMU within the DrawingML coordinate range. Each axis is bound independently and must already have a complete direct grid whose EMU total equals its source frame extent. Parser checks each requested total with integer arithmetic before writing the existing `gridCol@w`, `tr@h`, or frame `ext@cx` and `ext@cy` attributes. A `tableGridSize` change reports before and after values, the axis, and a zero-based track index for track edits. The source record locates the raw attribute.
+
+The candidate must rebind each changed attribute and match the requested document after reopening. Grid topology, offsets, transforms, cell spans and source relationships stay under the existing preservation guard. Mismatched source axes, inexact dimensions, inconsistent totals and unsupported mixed edits block the transaction. Evidence covers three reopen rounds in both dialects with a grouped, merged table, Node file output and Chromium byte parity.
+
+### LibreOfficeDev resave observation
+
+LibreOfficeDev 26.8.0.0.alpha0 on macOS 26.5 arm64 resaved a two-slide deck from `rebuildTableFixture()` three times through headless Impress. The Parser edit set columns to 91 and 140 points, rows to 32 and 56 points, and the frame to 231 by 88 points. Each native resave used a fresh profile. Independent ZIP and XML inspection gave these EMU values.
+
+| File | Column widths | Row heights | Frame width × height |
+| --- | --- | --- | --- |
+| Parser edit | 1155700, 1778000 | 406400, 711200 | 2933700 × 1117600 |
+| Native round 1 | 1155600, 1777680 | 406080, 711000 | 2933280 × 1117080 |
+| Native rounds 2 and 3 | 1155600, 1777680 | 406080, 711000 | 2932920 × 1117080 |
+
+Impress preserved the merge flags and changed the slide-number cache from `017` to `1`. It reopened the first and third outputs to PDF. Round 3 had a 360 EMU width mismatch and explicit text formatting on the covered cell. Parser reports that table as source-only because of the covered cell's markup and retains the package byte for byte through no-op save. The interactive edit, exact native dimensions, PowerPoint verification and structural writes remain open.

@@ -3400,3 +3400,11 @@ Core's table transaction now validates native run fields using the same predicat
 [Direct margin preservation](../api/table-text-save.md#existing-direct-cell-margins) adds the four existing cell inset attributes to the scoped text-v3 transaction. Three edit and reopen rounds in Strict and Transitional verify exact lexical replacements next to a merged continuation, preserve an opaque attribute and comment, and compare every unrelated payload. Chromium matches Node bytes and change records. The file entry captures its options at invocation and rejects a stale plan before writing.
 
 Review covered inexact EMU, omitted inset bindings, unsupported mixed geometry, an inactive duplicate slide relationship, a raw table subtarget and cancellation followed by a successful retry. Candidate read-back rebinds the raw inset and compares the complete normalized state. Evidence uses generated files.
+
+## Existing table grid dimensions and matching extents — IMP-09.2.5.1
+
+[Grid size preservation](../api/table-text-save.md#existing-table-grid-dimensions) binds existing row heights, column widths and frame extents on an exact source axis. It admits redistributing tracks at a fixed extent or changing them with the matching frame dimension. Three rounds in Strict and Transitional alter a grouped, merged table alongside text and a direct inset, verify each lexical difference and compare unrelated payloads. Node file publication and Chromium byte parity also pass.
+
+Review checked mismatched source axes, inexact EMU, changed totals without matching extents, unsupported moves and merge topology changes. A mismatched width axis still allows a valid height edit. Integer delta verification and candidate rebinding protect the source relationship between the grid and the frame.
+
+A separate [LibreOfficeDev observation](../api/table-text-save.md#libreofficedev-resave-observation) resaved one edited deck three times. It quantized the track sizes, introduced a frame width discrepancy on the second save, updated the page-number cache and wrote text formatting onto a merge continuation. Parser retained the third package through byte-exact no-op and left the table source-only.
