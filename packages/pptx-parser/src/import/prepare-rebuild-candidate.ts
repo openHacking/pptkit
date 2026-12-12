@@ -10,6 +10,7 @@ import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxImp
 import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent, type MediaProjectionOptions } from "./project-content.js";
+import { projectExactDecimals } from "./project-custom-properties.js";
 import { projectStructure } from "./project-structure.js";
 import { chartXmlOmissions } from "./rebuild-chart-xml-losses.js";
 import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
@@ -18,7 +19,7 @@ import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
 type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; diagnostics: ImportDiagnostic[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
-export type RebuildProjectionOptions = MediaProjectionOptions & Pick<PptxImportOptions, "sectionProjection">;
+export type RebuildProjectionOptions = MediaProjectionOptions & Pick<PptxImportOptions, "sectionProjection" | "customDecimalProjection">;
 
 /** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
@@ -115,12 +116,13 @@ export async function prepareRebuildCandidate(
     return remaining;
   };
   const captured = snapshotOptions(options);
-  const project = async (input: Uint8Array, sectionProjection = options.sectionProjection) => {
+  const project = async (input: Uint8Array, sectionProjection = options.sectionProjection, exactDecimals = options.customDecimalProjection !== undefined) => {
     const projectOptions = { ...options, zipLimits: { ...captured.zipLimits, maxExpandedBytes: Math.min(captured.zipLimits.maxExpandedBytes, remainingBytes()) } };
     const context = await structureContext(input, projectOptions, true);
     const inspection = await readImportStructure(context);
     validationBytes += inspection.package.archive.expandedBytes;
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, undefined, undefined, sectionProjection);
+    const decimalValues = exactDecimals ? await projectExactDecimals(inspection.metadata.custom?.properties ?? [], checkpoint) : undefined;
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, undefined, decimalValues, sectionProjection);
     await projectContent(projection.document, projection.report, context, limits, checkpoint, projectOptions);
     return { document: projection.document, inspection };
   };
@@ -179,7 +181,8 @@ export async function prepareRebuildCandidate(
     }
     let identities: PptxRebuildIdentity[] | undefined;
     if (editedBaseline || timelineLosses.length || staticState.sections?.length) {
-      const reopened = await project(bytes, options.sectionProjection ?? "collection-v2"), removedKeys = new Set(removed.map(asciiKey));
+      const exactDecimals = options.customDecimalProjection !== undefined || staticState.metadata.customProperties?.some(property => property.type === "decimal");
+      const reopened = await project(bytes, options.sectionProjection ?? "collection-v2", exactDecimals), removedKeys = new Set(removed.map(asciiKey));
       if (reopened.inspection.package.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
       const nativeSections = reopened.inspection.sectionList?.sections ?? [];
       const expectedSections = staticState.sections ?? [];

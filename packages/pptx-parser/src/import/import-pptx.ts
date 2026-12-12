@@ -54,7 +54,21 @@ export function captureImportOptions(options: PptxImportOptions) {
   const customCurrencyProjection = options.customCurrencyProjection;
   if (customCurrencyProjection !== undefined && ((customCurrencyProjection !== "exact-v1" && customCurrencyProjection !== "exact-save-v2" && customCurrencyProjection !== "exact-save-v3") || mode !== "content" || (customCurrencyProjection === "exact-save-v3" ? options.customDecimalProjection !== "exact-save-v3" || !["append-and-remove-v4", "create-and-append-v5"].includes(options.customPropertySaveProfile ?? "") : customCurrencyProjection === "exact-save-v2" ? options.customPropertySaveProfile !== "scalar-v1" : options.customPropertySaveProfile !== undefined || [options.editSaveProfile, options.slideVisibilitySaveProfile, options.metadataSaveProfile].some(value => value !== undefined)) || [options.descriptionEditSaveProfile, options.drawingNameSaveProfile, options.decorativeSaveProfile, options.customPropertySourceProfile, options.firstSlideNumberSaveProfile, options.chartEditSaveProfile, options.pictureEditSaveProfile, options.pictureSourceProfile, options.masterArtwork, options.diagramPreview, options.mediaPreview, options.fieldTextProfile, options.textFontProfile, options.notesTextProfile, options.textTargetSaveProfile, options.audioSourceProfile, options.audioProjection, options.videoSourceProfile, options.videoProjection].some(value => value !== undefined))) throw new TypeError("Currency projection requires content import and matching source-save profiles.");
   const customDecimalProjection = options.customDecimalProjection;
-  if (customDecimalProjection !== undefined && ((customDecimalProjection !== "exact-v1" && customDecimalProjection !== "exact-save-v2" && customDecimalProjection !== "exact-save-v3") || mode !== "content" || (customDecimalProjection === "exact-save-v3" ? !["append-and-remove-v4", "create-and-append-v5"].includes(options.customPropertySaveProfile ?? "") : customDecimalProjection === "exact-save-v2" ? options.customPropertySaveProfile !== "scalar-v1" : options.customPropertySaveProfile !== undefined || [options.editSaveProfile, options.slideVisibilitySaveProfile, options.metadataSaveProfile].some(value => value !== undefined)) || (options.customCurrencyProjection !== undefined && !(customDecimalProjection === "exact-save-v3" && options.customCurrencyProjection === "exact-save-v3")) || [options.descriptionEditSaveProfile, options.drawingNameSaveProfile, options.decorativeSaveProfile, options.customPropertySourceProfile, options.firstSlideNumberSaveProfile, options.chartEditSaveProfile, options.pictureEditSaveProfile, options.pictureSourceProfile, options.masterArtwork, options.diagramPreview, options.mediaPreview, options.fieldTextProfile, options.textFontProfile, options.notesTextProfile, options.textTargetSaveProfile, options.audioSourceProfile, options.audioProjection, options.videoSourceProfile, options.videoProjection].some(value => value !== undefined))) throw new TypeError("Exact decimal projection requires content import and matching source-save profiles.");
+  if (customDecimalProjection !== undefined && (
+    !["exact-v1", "exact-save-v2", "exact-save-v3"].includes(customDecimalProjection) || mode !== "content" ||
+    (customDecimalProjection === "exact-save-v3"
+      ? !["append-and-remove-v4", "create-and-append-v5"].includes(options.customPropertySaveProfile ?? "")
+      : customDecimalProjection === "exact-save-v2"
+        ? options.customPropertySaveProfile !== "scalar-v1"
+        : [options.customPropertySaveProfile, options.editSaveProfile, options.slideVisibilitySaveProfile, options.metadataSaveProfile].some(value => value !== undefined)) ||
+    (customCurrencyProjection !== undefined && !(customDecimalProjection === "exact-save-v3" && customCurrencyProjection === "exact-save-v3")) ||
+    [options.descriptionEditSaveProfile, options.drawingNameSaveProfile, options.decorativeSaveProfile, options.customPropertySourceProfile,
+      options.firstSlideNumberSaveProfile, options.chartEditSaveProfile, options.pictureEditSaveProfile, options.pictureSourceProfile,
+      options.masterArtwork, options.diagramPreview, options.mediaPreview, options.fieldTextProfile, options.textFontProfile,
+      options.notesTextProfile, options.textTargetSaveProfile].some(value => value !== undefined) ||
+    (customDecimalProjection !== "exact-v1" && [options.audioSourceProfile, options.audioProjection, options.videoSourceProfile,
+      options.videoProjection].some(value => value !== undefined))
+  )) throw new TypeError("Exact decimal projection requires content import and matching source-save profiles.");
   const pictureSourceProfile = options.pictureSourceProfile;
   const audioSourceProfile = options.audioSourceProfile;
   const videoSourceProfile = options.videoSourceProfile;
@@ -307,6 +321,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     return createSession(projection.document, projection.report, source, limits, {
       limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...mediaProjection,
       ...(sectionProjection === undefined ? {} : { sectionProjection }),
+      ...(customDecimalProjection === undefined ? {} : { customDecimalProjection }),
     }, editState);
   } catch (cause) {
     if (cause instanceof PptxImportError && cause.code === "save-limit-exceeded") throw new PptxImportError("import-limit-exceeded", cause.message, cause.source, { cause });

@@ -9,11 +9,71 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 import { nativeTimingSpecimen } from "../../../scripts/research/native-timing-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
+
+test("rebuild verifies exact custom decimals across three edits and reopens", async () => {
+  const { source } = await rebuildDecimalFixture();
+  let bytes = source;
+  for (const profile of [
+    { customDecimalProjection: "exact-v1" },
+    { customDecimalProjection: "exact-save-v2", customPropertySaveProfile: "scalar-v1" },
+    { customDecimalProjection: "exact-save-v3", customPropertySaveProfile: "append-and-remove-v4" },
+  ]) {
+    const options = { projection: "content", ...profile };
+    const session = await importPptx(bytes, options);
+    try {
+      const before = session.document.metadata.customProperties;
+      const initial = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(initial.status, "ready", JSON.stringify(initial.report?.diagnostics.at(-1)));
+      assert.deepEqual(initial.plan.report.losses, []);
+      assert.equal(Buffer.compare((await session.save(initial.plan)).bytes, bytes), 0);
+      const revision = (session.document.metadata.revision ?? 0) + 1;
+      const edited = [{ ...before[0], value: `-9007199254740993.000${revision}` }, before[1]];
+      session.document.setMetadata({ ...session.document.metadata, revision, customProperties: edited });
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+      assert.deepEqual(prepared.plan.report.losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+      bytes = (await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) })).bytes;
+      assert.ok(readGeneratedZip(bytes).get("docProps/custom.xml").toString().includes(`<vt:decimal>${edited[0].value}</vt:decimal>`));
+      const reopened = await importPptx(bytes, options);
+      try { assert.deepEqual(reopened.document.metadata.customProperties, edited); }
+      finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }
+});
+
+test("rebuild admits newly authored decimals and leaves unverified decimal source XML intact", async () => {
+  const { candidate } = await rebuildFixture();
+  const authoring = await open(candidate);
+  try {
+    authoring.document.setMetadata({ ...authoring.document.metadata, customProperties: [rebuildDecimalProperty] });
+    const prepared = await authoring.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { bytes } = await authoring.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+    assert.ok(readGeneratedZip(bytes).get("docProps/custom.xml").toString().includes(`<vt:decimal>${rebuildDecimalProperty.value}</vt:decimal>`));
+  } finally { authoring.dispose(); }
+  const { source, withCustomXml } = await rebuildDecimalFixture();
+  for (const [input, options] of [
+    [source, { projection: "content" }],
+    [withCustomXml(xml => xml.replace(rebuildDecimalProperty.value, "+" + rebuildDecimalProperty.value)), { projection: "content", customDecimalProjection: "exact-v1" }],
+    [withCustomXml(xml => xml.replace("<vt:decimal>", "<vt:decimal><!--opaque-->")), { projection: "content", customDecimalProjection: "exact-v1" }],
+  ]) {
+    const session = await importPptx(input, options);
+    try {
+      const blocked = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(blocked.status, "blocked");
+      assert.equal(blocked.report.diagnostics.at(-1).source.part, "/docProps/custom.xml");
+      assert.deepEqual(blocked.report.losses, []);
+      const noop = await session.prepareSave({ mode: "no-op" });
+      assert.equal(noop.status, "ready");
+      assert.equal(Buffer.compare((await session.save(noop.plan)).bytes, input), 0);
+    } finally { session.dispose(); }
+  }
+});
 
 test("rebuild issues a verified candidate and requires exact consent for the isolated part and serialization", async () => {
   const { source, candidate } = await rebuildFixture();

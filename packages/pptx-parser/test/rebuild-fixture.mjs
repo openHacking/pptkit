@@ -52,11 +52,16 @@ export async function rebuildAuthoredTimelineFixture() {
 
 export const rebuildMediaOptions = { projection: "content", audioProjection: "wave-pcm-v1", videoProjection: "iso-bmff-v1" };
 
-export async function rebuildMediaFixture() {
+export const rebuildDecimalProperty = { name: "Ledger", type: "decimal", value: "9007199254740993.0001" };
+
+export async function rebuildMediaFixture(customProperties) {
   const specimen = await readFile(new URL("../../../tests/fixtures/pptkit-mixed-av.pptx", import.meta.url));
   const imported = await importPptx(specimen, rebuildMediaOptions);
   let candidate;
-  try { ({ bytes: candidate } = await generatePptx(imported.document, { audioMode: "wave-pcm-v1", videoMode: "iso-bmff-v1" })); }
+  try {
+    if (customProperties) imported.document.setMetadata({ ...imported.document.metadata, customProperties });
+    ({ bytes: candidate } = await generatePptx(imported.document, { audioMode: "wave-pcm-v1", videoMode: "iso-bmff-v1" }));
+  }
   finally { imported.dispose(); }
   const parts = readGeneratedZip(candidate);
   const types = parts.get("[Content_Types].xml");
@@ -66,6 +71,21 @@ export async function rebuildMediaFixture() {
     `<a:${kind}File ${link} contentType="${kind === "audio" ? "audio/x-wav" : "video/mp4"}"/>`);
   const packWithMedia = (next = xml, extras = []) => pack(Object.fromEntries(new Map([...parts, [slide, next], ...extras])), types);
   return { source: packWithMedia(), candidate, slide, xml, packWithMedia };
+}
+
+export async function rebuildDecimalFixture() {
+  const document = createPresentation({ metadata: {
+    customProperties: [rebuildDecimalProperty, { name: "Rate", type: "real", value: 0.125 }],
+  } });
+  document.addSlide();
+  const { bytes: source } = await generatePptx(document);
+  const parts = readGeneratedZip(source);
+  const types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const customPart = "docProps/custom.xml";
+  const withCustomXml = transform => pack(Object.fromEntries(new Map(parts).set(customPart,
+    transform(parts.get(customPart).toString()))), types);
+  return { source, withCustomXml };
 }
 
 export async function rebuildShapeEffectFixture() {

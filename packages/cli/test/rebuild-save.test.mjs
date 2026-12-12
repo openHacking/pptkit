@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCliAsync } from "../dist/index.js";
 import { inspectPptx } from "../../pptx-parser/dist/index.js";
-import { rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildDecimalProperty, rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -84,8 +84,8 @@ test("loss-free section rebuild needs no approval and preserves native identitie
   assert.deepEqual(reopened.sectionList.sections.map(section => section.id), guids);
 });
 
-test("CLI rebuild preserves embedded WAVE and MP4 while listing omitted media hints", async t => {
-  const { source, candidate } = await rebuildMediaFixture();
+test("CLI rebuild preserves exact decimals and embedded WAVE and MP4 while listing omitted media hints", async t => {
+  const { source, candidate } = await rebuildMediaFixture([rebuildDecimalProperty]);
   const f = await setup(t, source);
   const reviewed = readReport(await f.run("--dry-run"), 0);
   const hints = reviewed.report.losses.filter(loss => loss.feature === "rebuild.media.content-type-hint");
@@ -94,6 +94,9 @@ test("CLI rebuild preserves embedded WAVE and MP4 while listing omitted media hi
   assert.ok(reviewed.report.diagnostics.some(diagnostic => diagnostic.code === "rebuild-video-playback-unverified"));
   assert.equal(readReport(await f.run("--accept-rebuild", reviewed.approvalSha256), 0).report.status, "committed");
   assert.deepEqual(await readFile(f.destination), Buffer.from(candidate));
+  const reopened = await inspectPptx(await readFile(f.destination));
+  assert.equal(reopened.metadata.custom.properties[0].valueType, "decimal");
+  assert.equal(reopened.metadata.custom.properties[0].value.value, rebuildDecimalProperty.value);
 });
 
 test("blocked, cancelled, over-budget and invalid rebuild requests do not publish", async t => {
