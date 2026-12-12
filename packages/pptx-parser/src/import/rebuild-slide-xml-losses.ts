@@ -197,6 +197,12 @@ async function textRunProperties(body: LocatedElement, sourceObjectId: string, a
         await omit.add(`rebuild.text-run.${attribute.local}`, `${propertyLocation.path}/@${attribute.name}`, sourceObjectId,
           `The source text run's explicit ${runAttributeLabels[attribute.local]} is omitted.`, impact);
       }
+      const outline = sole(properties, a, "ln");
+      if (outline && children(properties)[0] === outline && await simpleTextOutline(outline, a, work)) {
+        omit.elements.set(outline, 3);
+        await omit.add("rebuild.text-run.outline", located(propertyLocation, outline).path, sourceObjectId,
+          "The source text run's explicit glyph outline is omitted.", impact);
+      }
       const highlight = sole(properties, a, "highlight");
       if (!highlight || highlight.attributes.length || highlight.children.length !== 1) continue;
       const [color] = highlight.children;
@@ -206,4 +212,19 @@ async function textRunProperties(body: LocatedElement, sourceObjectId: string, a
         "The source text run's explicit highlight is omitted.", impact);
     }
   }
+}
+
+async function simpleTextOutline(outline: XmlElement, a: string, work: Work): Promise<boolean> {
+  if (outline.attributes.length !== 1 || outline.children.length !== 1) return false;
+  const width = attribute(outline, "w");
+  if (width === undefined) return false;
+  await work(width.length);
+  if (!/^\d{1,8}$/.test(width) || Number(width) > 20116800) return false;
+  const [fill] = outline.children;
+  if (fill?.kind !== "element" || fill.namespaceUri !== a || fill.local !== "solidFill" ||
+    fill.attributes.length || fill.children.length !== 1) return false;
+  const [color] = fill.children;
+  if (color?.kind !== "element") return false;
+  await work(attribute(color, "val")?.length ?? 0);
+  return plainSrgb(color, a);
 }

@@ -94,14 +94,17 @@ export async function rebuildTextRunFixture() {
   const types = parts.get("[Content_Types].xml");
   parts.delete("[Content_Types].xml");
   const slide = "ppt/slides/slide1.xml";
+  const outline = '<a:ln w="25400"><a:solidFill><a:srgbClr val="14A36C"/></a:solidFill></a:ln>';
   let run = 0;
   const xml = parts.get(slide).toString().replace(/<a:rPr [^>]*>.*?<\/a:rPr>/g, match => {
     const attr = ['kern="1200"', 'spc="100" baseline="30000"', 'cap="small"', 'baseline="-25000"'][run++];
     const decorated = match.replace("<a:rPr ", `<a:rPr ${attr} `);
-    return run === 3 ? decorated.replace("</a:solidFill>", '</a:solidFill><a:highlight><a:srgbClr val="FFE000"/></a:highlight>') : decorated;
+    if (run !== 3) return decorated;
+    return decorated.replace("</a:solidFill>", '</a:solidFill><a:highlight><a:srgbClr val="FFE000"/></a:highlight>')
+      .replace("<a:solidFill>", outline + "<a:solidFill>");
   }).replace("</p:spPr>", '<a:effectLst><a:softEdge rad="12700"/></a:effectLst></p:spPr>');
   const packWithText = (next = xml) => pack(Object.fromEntries(new Map(parts).set(slide, next)), types);
-  return { source: packWithText(), candidate, xml, packWithText };
+  return { source: packWithText(), candidate, xml, outline, packWithText };
 }
 
 export async function rebuildAssetFixture() {

@@ -151,6 +151,9 @@ test("rebuild accounts for local run formatting alongside a shape effect without
   ]);
   const session = await open(source);
   try {
+    const noop = await session.prepareSave({ mode: "no-op" });
+    assert.equal(noop.status, "ready");
+    assert.equal(Buffer.compare((await session.save(noop.plan)).bytes, source), 0);
     const prepared = await session.prepareSave({ mode: "rebuild" });
     assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
     const losses = prepared.plan.report.losses;
@@ -162,6 +165,7 @@ test("rebuild accounts for local run formatting alongside a shape effect without
         ["baseline", "a:p[1]/a:r[2]/a:rPr[1]/@baseline"],
         ["spc", "a:p[1]/a:r[2]/a:rPr[1]/@spc"],
         ["cap", "a:p[1]/a:r[3]/a:rPr[1]/@cap"],
+        ["outline", "a:p[1]/a:r[3]/a:rPr[1]/a:ln[1]"],
         ["highlight", "a:p[1]/a:r[3]/a:rPr[1]/a:highlight[1]"],
         ["baseline", "a:p[2]/a:r[1]/a:rPr[1]/@baseline"],
       ].map(([property, path]) => [`rebuild.text-run.${property}`, { part, path: shapePath + "/p:txBody[1]/" + path, sourceObjectId: "2" }]),
@@ -169,7 +173,8 @@ test("rebuild accounts for local run formatting alongside a shape effect without
     assert.equal(losses.at(-1).feature, "rebuild.package-serialization");
     assert.equal(new Set(losses.map(loss => loss.key)).size, losses.length);
     const acceptLossIds = losses.map(loss => loss.id);
-    await assert.rejects(session.save(prepared.plan, { acceptLossIds: acceptLossIds.filter(id => id !== losses[2].id) }),
+    const outlineId = losses.find(loss => loss.feature === "rebuild.text-run.outline").id;
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: acceptLossIds.filter(id => id !== outlineId) }),
       { code: "save-loss-consent-mismatch" });
     const saved = await session.save(prepared.plan, { acceptLossIds });
     assert.deepEqual(saved.bytes, candidate);
@@ -186,11 +191,19 @@ test("rebuild accounts for local run formatting alongside a shape effect without
 });
 
 test("rebuild leaves unclassified text formatting and hyperlink changes outside the run-loss profile", async () => {
-  const { xml, packWithText } = await rebuildTextRunFixture();
+  const { xml, outline, packWithText } = await rebuildTextRunFixture();
   for (const [label, altered] of [
     ["invalid kerning", xml.replace('kern="1200"', 'kern="-1"')],
     ["namespaced lookalike", xml.replace('kern="1200"', 'r:kern="1200"')],
     ["non-RGB highlight", xml.replace('<a:srgbClr val="FFE000"/>', '<a:schemeClr val="accent1"/>')],
+    ["outline width out of range", xml.replace('w="25400"', 'w="20116801"')],
+    ["outline with color transform", xml.replace('<a:srgbClr val="14A36C"/>', '<a:srgbClr val="14A36C"><a:alpha val="50000"/></a:srgbClr>')],
+    ["outline with comment", xml.replace("</a:ln>", "<!--retained--></a:ln>")],
+    ["outline with namespaced width", xml.replace('w="25400"', 'r:w="25400"')],
+    ["outline with namespaced declaration", xml.replace('w="25400"', 'xmlns:z="urn:foreign" w="25400"')],
+    ["duplicate outline", xml.replace(outline, outline + outline)],
+    ["outline after text fill", xml.replace(outline, "").replace("<a:highlight>", outline + "<a:highlight>")],
+    ["paragraph defaults outline", xml.replace(outline, "").replace(/(<a:endParaRPr [^>]*>)/, "$1" + outline)],
     ["insertion formatting", xml.replace("<a:endParaRPr ", '<a:endParaRPr baseline="30000" ')],
     ["hyperlink history", xml.replace("<a:hlinkClick ", '<a:hlinkClick history="0" ')],
   ]) {

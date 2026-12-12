@@ -207,3 +207,5 @@ The [presentation file-kind policy](../api/presentation-file-kinds.md) completes
 The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with encoded default-extension matching and package-level Node/Chromium acceptance for part names, type declarations, relationship targets and malformed input. IMP-02.3 also passes its dependency gate.
 
 [Layered inspection budget validation](../api/opc-inspection.md#result-budgets-and-failure-behavior) completes IMP-02.2. ZIP, XML and aggregate OPC checks reject unknown budget names before parsing and recover after cancellation or exact-boundary failures. The parent depends on IMP-01.
+
+[Glyph outline omission](../api/import-session.md#save-workflow) advances IMP-09.6.1. A bounded solid RGB outline on an ordinary slide text run has a located, individually authorized rebuild loss. Node and Chromium verify exact generated output, and no-op retains the original outline. The full object-loss inventory remains open.

@@ -925,7 +925,7 @@ test("standalone Chromium rebuild preserves native section GUIDs after reorderin
 
 for (const [description, fixture, omittedConsent, options = { projection: "content" }] of [
   ["shape effect", rebuildShapeEffectFixture, "rebuild.shape-effect.softEdge"],
-  ["mixed-text formatting property", rebuildTextRunFixture, "rebuild.text-run.highlight"],
+  ["mixed-text glyph outline", rebuildTextRunFixture, "rebuild.text-run.outline"],
   ["chart trendline", rebuildTrendlineFixture, "rebuild.chart-series.trendline"],
   ["media content type hint", rebuildMediaFixture, "rebuild.media.content-type-hint", rebuildMediaOptions],
   ["authored timeline stage", rebuildAuthoredTimelineFixture, "rebuild.authored-event-timeline.stage"],
