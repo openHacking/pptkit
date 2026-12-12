@@ -9,11 +9,87 @@ import { createPresentation, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 import { nativeTimingSpecimen } from "../../../scripts/research/native-timing-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
+
+test("native field rebuilds verify slide order, field identities and caches across three reopens", async () => {
+  const { source, fields, caches } = await rebuildFieldFixture();
+  let bytes = source;
+  const officeTypes = ["slidenum", "datetimeFigureOut", "datetime11", "datetime9"];
+  for (let round = 0; round < 3; round++) {
+    const session = await importPptx(bytes, rebuildFieldOptions);
+    try {
+      const unchanged = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(unchanged.status, "ready", JSON.stringify(unchanged.report?.diagnostics.at(-1)));
+      assert.deepEqual(unchanged.plan.report.losses, []);
+      assert.deepEqual((await session.save(unchanged.plan)).bytes, bytes);
+
+      const from = round % 2, slide = session.document.slides[from];
+      session.document.moveSlide(slide.id, 1 - from);
+      const text = structuredClone(slide.elements[0]);
+      text.content[0].runs[1].text = String(98 + round);
+      slide.replaceElement(text.id, text);
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+      assert.deepEqual(prepared.plan.report.losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+      const result = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+      assert.ok(result.report.rebuildIdentities.some(entry => entry.kind === "slide" && entry.requestedId === slide.id));
+      bytes = result.bytes;
+      const page = 2 - from;
+      const parts = readGeneratedZip(bytes);
+      const xml = parts.get(`ppt/slides/slide${page}.xml`).toString() + parts.get(`ppt/notesSlides/notesSlide${page}.xml`).toString();
+      assert.deepEqual([...xml.matchAll(/<a:fld id="\{([^}]+)\}" type="([^"]+)">[\s\S]*?<a:t>([^<]*)<\/a:t><\/a:fld>/g)]
+        .map(([, id, type, cache]) => [id, type, cache]),
+      fields.map((field, index) => [field.id.toUpperCase(), officeTypes[index], index === 0 ? String(98 + round) : caches[index]]));
+      const reopened = await importPptx(bytes, rebuildFieldOptions);
+      try {
+        const actual = normalizePresentation(reopened.document).slides[1 - from];
+        const expected = normalizePresentation(session.document).slides[1 - from];
+        const owners = value => [value.elements[0].content, value.elements[1].text.content, value.elements[2].children[0].content, value.notes];
+        assert.deepEqual(owners(actual), owners(expected));
+      } finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }
+});
+
+test("native field rebuilds verify newly authored fields and reject unmodeled source field payloads", async () => {
+  const { source, fields } = await rebuildFieldFixture();
+  const { candidate } = await rebuildFixture();
+  const authoring = await open(candidate);
+  try {
+    authoring.document.slides[0].setNotes([{ runs: [{ text: "00:00:01", field: fields[2] }] }]);
+    const prepared = await authoring.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { bytes } = await authoring.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+    assert.match(readGeneratedZip(bytes).get("ppt/notesSlides/notesSlide1.xml").toString(), /type="datetime11">[\s\S]*?<a:t>00:00:01<\/a:t>/);
+  } finally { authoring.dispose(); }
+
+  const parts = readGeneratedZip(source);
+  const types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const slidePart = "ppt/slides/slide1.xml", slide = parts.get(slidePart).toString();
+  const withSlide = xml => pack(Object.fromEntries(new Map(parts).set(slidePart, xml)), types);
+  for (const [input, options, expectedPart = slidePart] of [
+    [source, { projection: "content", fieldTextProfile: "slide-number-v1" }, "ppt/notesSlides/notesSlide1.xml"],
+    [withSlide(slide.replace('type="datetime11"', 'type="footer"')), rebuildFieldOptions],
+    [withSlide(slide.replace('type="datetime11">', 'type="datetime11" extra="1">')), rebuildFieldOptions],
+    [withSlide(slide.replace('type="datetime11">', 'type="datetime11"><!--opaque-->')), rebuildFieldOptions],
+  ]) {
+    const session = await importPptx(input, options);
+    try {
+      const blocked = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(blocked.status, "blocked");
+      assert.equal(blocked.report.diagnostics.at(-1).source.part, "/" + expectedPart);
+      assert.deepEqual(blocked.report.losses, []);
+      const noop = await session.prepareSave({ mode: "no-op" });
+      assert.equal(noop.status, "ready");
+      assert.equal(Buffer.compare((await session.save(noop.plan)).bytes, input), 0);
+    } finally { session.dispose(); }
+  }
+});
 
 test("rebuild verifies exact custom decimals across three edits and reopens", async () => {
   const { source } = await rebuildDecimalFixture();

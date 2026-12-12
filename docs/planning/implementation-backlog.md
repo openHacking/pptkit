@@ -211,3 +211,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Glyph outline omission](../api/import-session.md#save-workflow) advances IMP-09.6.1. A bounded solid RGB outline on an ordinary slide text run has a located, individually authorized rebuild loss. Node and Chromium verify exact generated output, and no-op retains the original outline. The full object-loss inventory remains open.
 
 [Exact decimal rebuild](../api/import-session.md#save-workflow) advances IMP-09 and ECO-02.2. Rebuild retains reproducible decimal custom properties and verifies edited values as exact strings. The CLI verifies a mixed decimal and embedded media deck through review and publication. Source lexical differences and opaque markup still block rebuild.
+
+[Native field rebuild](../api/import-session.md#save-workflow) advances AUT-08 and IMP-09. Rebuild verifies page-number and date/time field identities, formats and caches after slide reordering and edits. CLI publishes a byte-identical field and exact-decimal sample. Native application behavior and table style gates remain open.

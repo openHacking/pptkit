@@ -116,8 +116,15 @@ export async function prepareRebuildCandidate(
     return remaining;
   };
   const captured = snapshotOptions(options);
-  const project = async (input: Uint8Array, sectionProjection = options.sectionProjection, exactDecimals = options.customDecimalProjection !== undefined) => {
-    const projectOptions = { ...options, zipLimits: { ...captured.zipLimits, maxExpandedBytes: Math.min(captured.zipLimits.maxExpandedBytes, remainingBytes()) } };
+  const project = async (input: Uint8Array, editedOutput = false) => {
+    const sectionProjection = options.sectionProjection ?? (editedOutput ? "collection-v2" : undefined);
+    const exactDecimals = options.customDecimalProjection !== undefined ||
+      (editedOutput && staticState.metadata.customProperties?.some(property => property.type === "decimal"));
+    const fieldTextProfile = editedOutput ? "date-time-and-number-v1" : report.fieldTextProfile;
+    const projectOptions = {
+      ...options, fieldTextProfile,
+      zipLimits: { ...captured.zipLimits, maxExpandedBytes: Math.min(captured.zipLimits.maxExpandedBytes, remainingBytes()) },
+    };
     const context = await structureContext(input, projectOptions, true);
     const inspection = await readImportStructure(context);
     validationBytes += inspection.package.archive.expandedBytes;
@@ -181,8 +188,7 @@ export async function prepareRebuildCandidate(
     }
     let identities: PptxRebuildIdentity[] | undefined;
     if (editedBaseline || timelineLosses.length || staticState.sections?.length) {
-      const exactDecimals = options.customDecimalProjection !== undefined || staticState.metadata.customProperties?.some(property => property.type === "decimal");
-      const reopened = await project(bytes, options.sectionProjection ?? "collection-v2", exactDecimals), removedKeys = new Set(removed.map(asciiKey));
+      const reopened = await project(bytes, true), removedKeys = new Set(removed.map(asciiKey));
       if (reopened.inspection.package.parts.some(part => removedKeys.has(asciiKey(part.name)))) return blocked("The edited output reuses the name of an omitted source part.");
       const nativeSections = reopened.inspection.sectionList?.sections ?? [];
       const expectedSections = staticState.sections ?? [];

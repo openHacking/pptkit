@@ -61,7 +61,7 @@ test('internal content projection captures mapped source descriptions without gr
     const inspection = await readStructureFromContext(context);
     const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint);
     const bindings = [];
-    const report = await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(20).fill(undefined), bindings);
+    const report = await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(19).fill(undefined), bindings);
     assert.deepEqual(bindings.map(item => [item.sourceObjectId, item.status, item.expected]), [['2', 'bound', 'Description'], ['3', 'unmapped', undefined]]);
     assert.equal(report.findings.find(item => item.feature === 'drawing.shape.mapped-fields' && item.operation === 'edit-save').tier, 'unsupported');
     assert.equal(projection.document.slides[0].elements.length, 2);
@@ -110,7 +110,7 @@ test('group and nested child retain separate raw owners and bindings', async () 
 test('description snapshot analyzer admits one bound existing value and blocks unrelated changes', async () => {
   const context = await structureContext(bytes(shape({ id: '2' }) + shape({ id: '3' }))), checkpoint = async () => {};
   const projection = await projectStructure(await readStructureFromContext(context), DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), bindings = [];
-  await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(20).fill(undefined), bindings);
+  await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(19).fill(undefined), bindings);
   const document = projection.document, slide = document.slides[0], baseline = normalizePresentation(document), first = slide.elements[0], second = slide.elements[1];
   slide.replaceElement(first.id, { ...first, accessibility: { ...first.accessibility, description: '新的 & description 😀' } });
   const candidate = normalizePresentation(document), ready = await analyzeDescriptionEdit(baseline, candidate, bindings, DEFAULT_SESSION_LIMITS, checkpoint);
@@ -128,7 +128,7 @@ test('private candidate round-trips one bound description and preserves unrelate
     for (const value of ['A & B', '中文😀', 'tab\tquote"']) {
       const context = await structureContext(source), checkpoint = async () => {};
       const projection = await projectStructure(await readStructureFromContext(context), DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), bindings = [];
-      await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(20).fill(undefined), bindings);
+      await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(19).fill(undefined), bindings);
       const slide = projection.document.slides[0], element = slide.elements[0], baseline = normalizePresentation(projection.document);
       slide.replaceElement(element.id, { ...element, accessibility: { ...element.accessibility, description: value } });
       const candidate = normalizePresentation(projection.document), analysis = await analyzeDescriptionEdit(baseline, candidate, bindings, DEFAULT_SESSION_LIMITS, checkpoint);
@@ -369,7 +369,7 @@ test('batch-v3 rejects mixed changes, stale plans and exhausted budgets atomical
 test('batch description analysis detects disagreeing views of one raw source attribute', async () => {
   const context = await structureContext(bytes(shape({ id: '2' }) + shape({ id: '3' }))), checkpoint = async () => {};
   const projection = await projectStructure(await readStructureFromContext(context), DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), bindings = [];
-  await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(20).fill(undefined), bindings, true);
+  await projectContent(projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, ...Array(19).fill(undefined), bindings, true);
   const baseline = normalizePresentation(projection.document), slide = projection.document.slides[0], first = slide.elements[0];
   slide.replaceElement(first.id, { ...first, accessibility: { ...first.accessibility, description: 'changed' } });
   const alias = { ...bindings[1], part: bindings[0].part, elementIndex: bindings[0].elementIndex };

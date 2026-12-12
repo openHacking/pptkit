@@ -6,8 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCliAsync } from "../dist/index.js";
-import { inspectPptx } from "../../pptx-parser/dist/index.js";
-import { rebuildDecimalProperty, rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
+import { inspectPptx, inspectPptxNotes } from "../../pptx-parser/dist/index.js";
+import { rebuildDecimalProperty, rebuildFieldFixture, rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -97,6 +97,22 @@ test("CLI rebuild preserves exact decimals and embedded WAVE and MP4 while listi
   const reopened = await inspectPptx(await readFile(f.destination));
   assert.equal(reopened.metadata.custom.properties[0].valueType, "decimal");
   assert.equal(reopened.metadata.custom.properties[0].value.value, rebuildDecimalProperty.value);
+});
+
+test("CLI publishes native text and notes fields alongside exact decimals without losses", async t => {
+  const { source, fields, caches } = await rebuildFieldFixture([rebuildDecimalProperty]);
+  const f = await setup(t, source);
+  const preview = readReport(await f.run("--dry-run"), 0);
+  assert.equal(preview.status, "ready");
+  assert.deepEqual(preview.report.losses, []);
+  assert.equal(preview.approvalSha256, undefined);
+  assert.equal(readReport(await f.run(), 0).report.status, "committed");
+  const output = await readFile(f.destination);
+  assert.deepEqual(output, Buffer.from(source));
+  const notes = await inspectPptxNotes(output);
+  const first = notes.parts.find(part => part.part === notes.pages[0].notesPart);
+  assert.ok(first.fields.some(field => field.id === `{${fields[3].id.toUpperCase()}}` &&
+    field.type === "datetime9" && field.cachedTexts[0].value === caches[3]));
 });
 
 test("blocked, cancelled, over-budget and invalid rebuild requests do not publish", async t => {

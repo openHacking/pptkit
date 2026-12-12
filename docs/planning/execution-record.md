@@ -3382,3 +3382,9 @@ Review checked malformed width, foreign namespace declarations, color transforms
 [Verified rebuild](../api/import-session.md#save-workflow) uses the selected exact decimal profile for baseline and candidate verification. Three Node edit and reopen rounds cover the three profiles, an unchanged neighboring real value, and independently checked decimal XML. A separate test adds the first exact decimal to an import with no custom-properties part. Chromium matches the edited Node candidate byte for byte. The CLI publishes a deck containing an exact decimal, embedded WAVE and MP4 after reviewing the media-hint losses.
 
 Review checked default import compatibility, precision above binary64, exact no-op bytes, and blocking for a noncanonical decimal spelling and an opaque comment. Source comparison retains the custom property part and relationships. Evidence covers generated files.
+
+## Native text and notes fields in verified rebuilds — AUT-08 and IMP-09
+
+[Verified rebuild](../api/import-session.md#save-workflow) reuses the import field profile for its source baseline and reads the candidate with the full native date/time and number profile. Three Node rebuild rounds move a slide containing text, shape text, grouped text and notes, update one cache, and independently compare every field's serialized UUID, type and cache. Chromium produces the same edited bytes as Node. The CLI reviews and publishes a byte-identical deck containing native fields and an exact decimal.
+
+Review checked newly authored fields, narrower source projections, unsupported footer fields, extra attributes, opaque comments and byte-exact no-op saves. Field caches stay caller-owned after a reorder. A table control with a native style warning blocked as expected. Verification used generated files.

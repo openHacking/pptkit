@@ -348,8 +348,8 @@ test('content projection associates private label closures with the actual chart
   const bytes = await readFile(new URL('../../../tests/fixtures/chart-label-source.pptx', import.meta.url));
   const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context);
   const checkpoint = async () => {}, projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint);
-  const bindings = [], args = Array(35).fill(undefined);
-  [args[0], args[1], args[2], args[3], args[4], args[5], args[34]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, bindings];
+  const bindings = [], args = Array(34).fill(undefined);
+  [args[0], args[1], args[2], args[3], args[4], args[5], args[33]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, bindings];
   await projectContent(...args);
   const chart = projection.document.slides[0].elements.find(element => element.type === 'chart');
   assert.ok(chart); assert.equal(bindings.length, 3);
@@ -363,8 +363,8 @@ test('private candidate pipeline stages and rebinds category labels against the 
   const bytes = await readFile(new URL('../../../tests/fixtures/chart-label-source.pptx', import.meta.url));
   const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context);
   const checkpoint = async () => {}, projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint);
-  const bindings = [], args = Array(35).fill(undefined);
-  [args[0], args[1], args[2], args[3], args[4], args[5], args[34]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, bindings];
+  const bindings = [], args = Array(34).fill(undefined);
+  [args[0], args[1], args[2], args[3], args[4], args[5], args[33]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, bindings];
   await projectContent(...args);
   const baseline = snapshot(projection.document, DEFAULT_SESSION_LIMITS.maxSnapshotValues), candidate = structuredClone(baseline);
   const chart = candidate.slides[0].elements.find(element => element.type === 'chart'); chart.categories[1] = 'new & _x0041_';
@@ -380,8 +380,8 @@ test('private candidate pipeline stages and rebinds category labels against the 
 test('private full candidate rebinds reordered series with mixed name, value and category edits', async () => {
   const bytes = await readFile(new URL('../../../tests/fixtures/chart-label-source.pptx', import.meta.url));
   const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context), checkpoint = async () => {};
-  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(37).fill(undefined);
-  [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[34], args[35], args[36]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders];
+  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(36).fill(undefined);
+  [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[33], args[34], args[35]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders];
   await projectContent(...args); assert.equal(orders.length, 1); assert.equal(orders[0].complete, true);
   const baseline = snapshot(projection.document, DEFAULT_SESSION_LIMITS.maxSnapshotValues), scalarCandidate = structuredClone(baseline);
   const chart = scalarCandidate.slides[0].elements.find(element => element.type === 'chart'); chart.series[0].name = 'renamed'; chart.series[0].values[0] = 42; chart.categories[1] = 'category';
@@ -414,8 +414,8 @@ test('research full candidate rebinds legend identity and mixed series edits acr
   let bytes = await readFile(new URL('../../../tests/fixtures/chart-order-legend-before.pptx', import.meta.url));
   for (let round = 1; round <= 3; round++) {
     const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context), checkpoint = async () => {};
-    const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(38).fill(undefined);
-    [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[34], args[35], args[36], args[37]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders, true];
+    const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(37).fill(undefined);
+    [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[33], args[34], args[35], args[36]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders, true];
     await projectContent(...args); assert.equal(orders[0].complete, true); assert.equal(orders[0].researchColumnLegend, true);
     const baseline = snapshot(projection.document, DEFAULT_SESSION_LIMITS.maxSnapshotValues), candidate = structuredClone(baseline);
     const chart = candidate.slides[0].elements.find(item => item.type === 'chart');
@@ -438,8 +438,8 @@ test('research legend binding does not override other unsafe source semantics', 
     assert.notEqual(changed, xml);
     const input = await replaceArchiveEntries(bytes, [{ name, bytes: new TextEncoder().encode(changed) }], { maxOutputBytes: 10_000_000 });
     const context = await structureContext(input, undefined, true), inspection = await readStructureFromContext(context), checkpoint = async () => {};
-    const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), orders = [], args = Array(38).fill(undefined);
-    [args[0], args[1], args[2], args[3], args[4], args[5], args[36], args[37]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, orders, true];
+    const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), orders = [], args = Array(37).fill(undefined);
+    [args[0], args[1], args[2], args[3], args[4], args[5], args[35], args[36]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, orders, true];
     await projectContent(...args); assert.equal(orders[0].complete, false); assert.ok(orders[0].localDependencyReason);
   }
 });
@@ -447,8 +447,8 @@ test('research legend binding does not override other unsafe source semantics', 
 test('PowerPoint resaved chart extensions keep research legend ordering unmapped', async () => {
   const bytes = await readFile(new URL('../../../tests/fixtures/chart-order-legend-powerpoint-resave.pptx', import.meta.url));
   const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context), checkpoint = async () => {};
-  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), orders = [], args = Array(38).fill(undefined);
-  [args[0], args[1], args[2], args[3], args[4], args[5], args[36], args[37]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, orders, true];
+  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), orders = [], args = Array(37).fill(undefined);
+  [args[0], args[1], args[2], args[3], args[4], args[5], args[35], args[36]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, orders, true];
   await projectContent(...args); assert.equal(orders.length, 1); assert.equal(orders[0].complete, false); assert.match(orders[0].localDependencyReason, /extensions|foreign/);
 });
 

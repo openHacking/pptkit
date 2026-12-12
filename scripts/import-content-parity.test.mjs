@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -880,6 +880,36 @@ test("standalone Chromium verifies edited exact decimals with byte-identical Nod
     } finally { session.dispose(); }
   }, { source: Array.from(source), options, customProperties });
   assert.deepEqual(actual.properties, customProperties);
+  assert.deepEqual(actual.bytes, Array.from(expected.bytes));
+});
+
+test("standalone Chromium rebuild preserves native fields through an edited slide reorder", async t => {
+  const { source, fields } = await rebuildFieldFixture();
+  const session = await importPptx(source, rebuildFieldOptions);
+  t.after(() => session.dispose());
+  session.document.moveSlide(session.document.slides[0].id, 1);
+  session.document.setMetadata({ ...session.document.metadata, title: "Fields moved" });
+  const prepared = await session.prepareSave({ mode: "rebuild" });
+  assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+  const expected = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ source, options }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), options);
+    try {
+      session.document.moveSlide(session.document.slides[0].id, 1);
+      session.document.setMetadata({ ...session.document.metadata, title: "Fields moved" });
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
+      const { bytes } = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+      const reopened = await PPTKit.importPptx(bytes, options);
+      try { return { bytes: Array.from(bytes), notesField: reopened.document.slides[1].notes[0].runs[1].field }; }
+      finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }, { source: Array.from(source), options: rebuildFieldOptions });
+  assert.deepEqual(actual.notesField, fields[3]);
   assert.deepEqual(actual.bytes, Array.from(expected.bytes));
 });
 

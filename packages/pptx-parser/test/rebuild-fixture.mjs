@@ -88,6 +88,33 @@ export async function rebuildDecimalFixture() {
   return { source, withCustomXml };
 }
 
+export const rebuildFieldOptions = { projection: "content", fieldTextProfile: "date-time-and-number-v1" };
+
+export async function rebuildFieldFixture(customProperties) {
+  const fields = [
+    { id: "11000000-2222-3333-4444-555555555555", kind: "slide-number" },
+    { id: "22000000-2222-3333-4444-555555555555", kind: "dynamic-date", updateFormat: "automatic-month-day-year" },
+    { id: "33000000-2222-3333-4444-555555555555", kind: "dynamic-date", updateFormat: "time-24-seconds" },
+    { id: "44000000-2222-3333-4444-555555555555", kind: "dynamic-date", updateFormat: "month-day-year-time-12-seconds" },
+  ];
+  const caches = ["017", "Jul 2", "05:14:33", "12/13/26 5:15:02 AM"];
+  const style = { fontFamily: "Aptos", color: "#203050" };
+  const content = fields.map((field, index) => [{ runs: [
+    { text: "Label ", style }, { field, text: caches[index], style: { ...style, bold: true } },
+  ] }]);
+  const document = createPresentation({ firstSlideNumber: 17, ...(customProperties ? { metadata: { customProperties } } : {}) });
+  document.addSlide({ elements: [
+    { type: "text", box: { x: 10, y: 10, width: 220, height: 40 }, content: content[0] },
+    { type: "shape", shape: "rect", box: { x: 10, y: 60, width: 220, height: 40 }, text: { content: content[1] } },
+    { type: "group", box: { x: 10, y: 110, width: 220, height: 40 }, coordinateSize: { width: 220, height: 40 }, children: [
+      { type: "text", box: { x: 0, y: 0, width: 220, height: 40 }, content: content[2] },
+    ] },
+  ], notes: content[3] });
+  document.addSlide();
+  const { bytes: source } = await generatePptx(document);
+  return { source, fields, caches };
+}
+
 export async function rebuildShapeEffectFixture() {
   const { candidate, parts, types } = await rebuildFixture();
   const slide = "ppt/slides/slide1.xml";

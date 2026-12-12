@@ -15,8 +15,8 @@ const withLegend = process.argv[3] === 'legend';
 let bytes = await readFile(withLegend ? 'tests/fixtures/chart-order-legend-before.pptx' : 'tests/fixtures/chart-label-source.pptx');
 for (let round = 1; round <= 3; round++) {
   const context = await structureContext(bytes, undefined, true), inspection = await readStructureFromContext(context), checkpoint = async () => {};
-  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(38).fill(undefined);
-  [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[34], args[35], args[36], args[37]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders, withLegend];
+  const projection = await projectStructure(inspection, DEFAULT_SESSION_LIMITS.maxReportFindings, checkpoint), labels = [], numbers = [], orders = [], args = Array(37).fill(undefined);
+  [args[0], args[1], args[2], args[3], args[4], args[5], args[9], args[33], args[34], args[35], args[36]] = [projection.document, projection.report, context, DEFAULT_SESSION_LIMITS, checkpoint, {}, numbers, labels, true, orders, withLegend];
   await projectContent(...args);
   if (orders.length !== 1 || !orders[0].complete) throw Error('Chart order source is incomplete.');
   const baseline = snapshot(projection.document, DEFAULT_SESSION_LIMITS.maxSnapshotValues), candidate = structuredClone(baseline);

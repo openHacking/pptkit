@@ -91,6 +91,8 @@ Parser's [OPC comparator](../api/package-comparison.md) validates and compares o
 
 The verified rebuild uses an internal Parser omission policy to reconcile specific source properties with regenerated output. For example, a bounded glyph outline can be removed from the source-side comparison only at a regular slide text run. The full remaining XML and OPC graph still have to match the regenerated baseline, and the output requires separate consent for the outline at its raw source location. [Rebuild save workflow](../api/import-session.md#save-workflow).
 
+Field verification uses the same Parser content reader used at import. The independent baseline read uses the chosen input profile, while candidate read-back admits the native field types emitted by Exporter. Full normalized state comparison checks UUIDs, types and caches, and original field XML remains part of package comparison.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.
