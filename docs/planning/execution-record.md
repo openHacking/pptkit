@@ -3394,3 +3394,9 @@ Review checked newly authored fields, narrower source projections, unsupported f
 [Verified rebuild](../api/import-session.md#save-workflow) retains Exporter's slide-local preset table diagnostic after independent package comparison and edited-candidate read-back. Three Node rounds insert a row, expand a horizontal merge through a column insertion, and delete the inserted row. They verify native preset flags, grid dimensions, merged spans and the field's UUID and cache in raw XML. Chromium verifies a reordered grid and exact Node output. The CLI publishes a byte-identical sample using the other supported preset.
 
 Core's table transaction now validates native run fields using the same predicate as presentation validation. An empty field cache is protected by non-discard deletion and implicit merge guards. The explicit append operation preserves a detached field descriptor. Review also checked unknown table XML and the separate unsupported header-scope warning. Both still block rebuild. Evidence covers generated files.
+
+## Existing direct table cell margins — IMP-09.2.5.1
+
+[Direct margin preservation](../api/table-text-save.md#existing-direct-cell-margins) adds the four existing cell inset attributes to the scoped text-v3 transaction. Three edit and reopen rounds in Strict and Transitional verify exact lexical replacements next to a merged continuation, preserve an opaque attribute and comment, and compare every unrelated payload. Chromium matches Node bytes and change records. The file entry captures its options at invocation and rejects a stale plan before writing.
+
+Review covered inexact EMU, omitted inset bindings, unsupported mixed geometry, an inactive duplicate slide relationship, a raw table subtarget and cancellation followed by a successful retry. Candidate read-back rebinds the raw inset and compares the complete normalized state. Evidence uses generated files.

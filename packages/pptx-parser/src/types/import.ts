@@ -276,6 +276,8 @@ export interface PptxSaveChange {
   readonly metadata?: { readonly before: string; readonly after: string };
   /** Bound section rename; a missing side means the name attribute is absent. */
   readonly sectionName?: { readonly before?: string; readonly after?: string };
+  /** Existing direct table cell inset, in points. */
+  readonly tableCellMargin?: { readonly before: number; readonly after: number; readonly side: "left" | "right" | "top" | "bottom" };
   /** Existing presentation numbering change, when both values are present. */
   readonly firstSlideNumber?: { readonly before?: number; readonly after?: number };
 }
@@ -414,6 +416,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   projection: "structure" | "content";
   /** Fixed-topology characters: v1 boxes; v2 adds shapes/notes; v3 adds table anchors. */
   editSaveProfile?: "text-runs-v1" | "text-runs-v2" | "text-runs-v3";
+  /** Content with text-runs-v3 only. Replace existing direct table cell insets. */
+  tableCellMarginSaveProfile?: "direct-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

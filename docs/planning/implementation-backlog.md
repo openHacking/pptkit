@@ -215,3 +215,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Native field rebuild](../api/import-session.md#save-workflow) advances AUT-08 and IMP-09. Rebuild verifies page-number and date/time field identities, formats and caches after slide reordering and edits. CLI publishes a byte-identical field and exact-decimal sample. Native application behavior and table style gates remain open.
 
 [Preset table rebuild](../api/import-session.md#save-workflow) advances AUT-05.2 and IMP-09.6. Verified output retains the preset, merged cells and native cell fields after Core row and column transactions. The CLI publishes the reproducible source with a located appearance advisory. IMP-09.3.4 source-preserving structure writes and native application verification remain open.
+
+[Direct table margin preservation](../api/table-text-save.md#existing-direct-cell-margins) advances IMP-09.2.5.1. Existing direct insets now have a verified source writer with three-round evidence in both dialects and Node file and Chromium checks. Other cell styles, grid dimensions, structure and native application checks remain open.

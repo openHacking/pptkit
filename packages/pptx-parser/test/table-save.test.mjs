@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { normalizePresentation } from "../../core/dist/index.js";
 import { importPptx, compareOpcPackages, DEFAULT_SESSION_LIMITS } from "../dist/index.js";
+import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { analyzeTextEdits } from "../dist/import/analyze-text-edits.js";
 import { table, cell, tableBody, tableRow, tableFixture, tableTransform } from "./table-fixture.mjs";
 import { shape, body } from "./content-fixture.mjs";
@@ -44,6 +48,115 @@ const merged = () => table({ columns: [30, 30, 40], rows: [
   tableRow([cell({ body: "", attributes: 'vMerge="1"' }), cell({ body: "", attributes: 'vMerge="1" hMerge="1"' }), cell({ text: "Bottom right" })], 30),
 ] });
 const group = content => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="8" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="900000" flipH="1"><a:off x="127000" y="254000"/><a:ext cx="2540000" cy="1270000"/><a:chOff x="63500" y="88900"/><a:chExt cx="1270000" cy="635000"/></a:xfrm></p:grpSpPr>${content}</p:grpSp>`;
+
+const marginProfile = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
+const withMargins = strict => tableFixture(group(merged().replace(
+  '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr/>',
+  '>Bottom right</a:t></a:r></a:p></a:txBody><a:tcPr marL="012700" marR=\'25400\' marT="38100" marB="50800" xmlns:q="urn:opaque" q:keep="yes"><!--unchanged--></a:tcPr>',
+)), strict);
+
+test("direct table cell margins and adjacent text preserve the lexical source over three rounds in both dialects", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withMargins(strict);
+    let before = encodeStructure(fixture), expected = fixture.parts["deck/z.xml"];
+    let left = "012700", right = "25400", top = "38100", bottom = "50800", text = "Bottom right";
+    for (const round of [1, 2, 3]) {
+      const session = await importPptx(before, marginProfile);
+      try {
+        const margin = { left: (26000 + round) / 12700, right: 3 + round, top: 4 + round, bottom: 5 + round };
+        modify(session, 2, table => { table.rows[1].cells[0].style.margin = margin; });
+        edit(session, 1, 0, `edited ${round}`);
+        const saved = await save(session);
+        const newLeft = String(26000 + round), newRight = String(margin.right * 12700);
+        const newTop = String(margin.top * 12700), newBottom = String(margin.bottom * 12700);
+        expected = expected.replace(`marL="${left}" marR='${right}' marT="${top}" marB="${bottom}"`,
+          `marL="${newLeft}" marR='${newRight}' marT="${newTop}" marB="${newBottom}"`)
+          .replace(`>${text}</a:t>`, `>edited ${round}</a:t>`);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), expected);
+        unchanged(before, saved.bytes);
+        const changes = saved.report.changes.filter(change => change.tableCellMargin);
+        assert.equal(changes.length, 4);
+        for (const { tableCellMargin, source } of changes) {
+          assert.equal(tableCellMargin.after, margin[tableCellMargin.side]);
+          assert.match(source.path, /a:graphic\[1\]\/a:graphicData\[1\]\/a:tbl\[1\]\/a:tr\[2\]\/a:tc\[3\]\/a:tcPr\[1\]\/@mar[LRTB]$/);
+        }
+        const reopened = await importPptx(saved.bytes, marginProfile);
+        try { assert.deepEqual(normalizePresentation(reopened.document), normalizePresentation(session.document)); }
+        finally { reopened.dispose(); }
+        [left, right, top, bottom, text] = [newLeft, newRight, newTop, newBottom, `edited ${round}`];
+        before = saved.bytes;
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("direct margin source writes reject implicit sides, inexact values and unsupported mixed edits", async () => {
+  const fixture = withMargins(false), bytes = encodeStructure(fixture);
+  for (const options of [profile, marginProfile]) {
+    const session = await importPptx(bytes, options);
+    try {
+      modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 0.123456789; });
+      assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+      modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 4; table.rows[0].cells[0].style.margin.left = 3; });
+      assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+      const fresh = await importPptx(bytes, options);
+      try {
+        modify(fresh, 2, table => { table.rows[1].cells[0].style.margin.left = 4; });
+        assert.equal((await fresh.prepareSave({ mode: "edit" })).status, options === marginProfile ? "ready" : "blocked");
+        modify(fresh, 2, table => { table.columns[0] += 1; });
+        assert.equal((await fresh.prepareSave({ mode: "edit" })).status, "blocked");
+      } finally { fresh.dispose(); }
+    } finally { session.dispose(); }
+  }
+});
+
+test("Node file entry captures the margin profile and publishes only a current plan", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pptkit-table-margin-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
+  const bytes = encodeStructure(withMargins(false));
+  await writeFile(src, bytes);
+  const options = { ...marginProfile };
+  const loading = importPptxFile(src, options);
+  delete options.tableCellMarginSaveProfile;
+  const { session } = await loading;
+  t.after(() => session.dispose());
+  modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 2; });
+  const { plan } = await save(session);
+  modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 3; });
+  await assert.rejects(writePptxFile(session, plan, dest, { mode: "create" }), code("save-snapshot-stale"));
+  await assert.rejects(readFile(dest), { code: "ENOENT" });
+  const { plan: current, bytes: expected } = await save(session);
+  await writePptxFile(session, current, dest, { mode: "create" });
+  assert.equal(Buffer.compare(await readFile(dest), expected), 0);
+  assert.equal(Buffer.compare(await readFile(src), bytes), 0);
+});
+
+test("margin bindings fail closed for inactive shared slide owners and raw table subtargets", async () => {
+  const shared = withMargins(false);
+  shared.parts["deck/_rels/main.data.rels"] = shared.parts["deck/_rels/main.data.rels"].replace("</Relationships>",
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:q="urn:future"><mc:Choice Requires="q"><Relationship Id="alias" Type="${shared.R}/slide" Target="z.xml"/></mc:Choice><mc:Fallback/></mc:AlternateContent></Relationships>`);
+  const targeted = withMargins(false);
+  targeted.parts["deck/z.xml"] = targeted.parts["deck/z.xml"].replace(' xmlns:q="urn:opaque" q:keep="yes"', "").replace("</p:sld>",
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:q="urn:future"><mc:Choice Requires="q"><p:timing><p:spTgt spid="2"><p:graphicEl/></p:spTgt></p:timing></mc:Choice><mc:Fallback/></mc:AlternateContent></p:sld>');
+  for (const [fixture, reason] of [[shared, "save-source-closure-incomplete"], [targeted, "save-text-range-reference"]]) {
+    const session = await open(fixture, marginProfile);
+    try {
+      modify(session, 2, table => { table.rows[1].cells[0].style.margin.left = 4; });
+      const plan = await session.prepareSave({ mode: "edit" });
+      assert.equal(plan.status, "blocked");
+      assert.ok(plan.report.diagnostics.some(item => item.code === reason), JSON.stringify(plan.report.diagnostics));
+    } finally { session.dispose(); }
+  }
+  const valid = await open(withMargins(false), { ...marginProfile, sessionLimits: { maxLivePlans: 1 } });
+  try {
+    modify(valid, 2, table => { table.rows[1].cells[0].style.margin.left = 4; });
+    await assert.rejects(valid.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+    const saved = await save(valid);
+    saved.plan.dispose();
+    await save(valid);
+  } finally { valid.dispose(); }
+});
 
 test("v3 maps compact anchor cells to physical source columns and saves both dialects without touching merge continuations", async () => {
   for (const strict of [false, true]) {

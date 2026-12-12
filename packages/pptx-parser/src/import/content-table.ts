@@ -22,6 +22,7 @@ export async function contentTable(
   recordRun?: (run: ContentTableTextRun) => void,
   styleFactory?: (properties: XmlElement | undefined) => Promise<SourceTableStyle>,
   fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1",
+  recordCell?: (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput) => Promise<void>,
 ): Promise<{ fields: Fields; previewFallback: boolean } | { reason: string }> {
   const graphic = r.one(node, r.a, "graphic"), data = graphic ? r.one(graphic, r.a, "graphicData") : undefined;
   const uri = data ? attribute(data, "uri") : undefined;
@@ -120,6 +121,7 @@ export async function contentTable(
       if (!body) recordRun?.({ text: "", paragraphIndex: 0, runIndex: 0, cell, rowIndex: index, cellIndex: cells.length, columnIndex: merge.column });
       const edges = borderStyles.get(merge)!, style = await cellStyle(cell, body, r, edges, inherited?.style, sourceStyle);
       inherited?.record(style, edges);
+      if (recordCell) await recordCell(cell, index, cells.length, merge.column, style);
       cells.push({ content, rowSpan: merge.rows, colSpan: merge.columns, style });
     }
     rows.push({ height: heights[index]!, cells });

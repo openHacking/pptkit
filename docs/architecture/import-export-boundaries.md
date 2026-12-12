@@ -95,6 +95,8 @@ Field verification uses the same Parser content reader used at import. The indep
 
 In verified rebuilds, Parser retains Exporter's slide-local preset table warning as an appearance advisory after source and candidate checks succeed. The raw source table and its OPC dependencies remain in the comparison. For edits, normalized read-back checks the table grid and direct formatting against the requested state. Core independently owns cell topology and native text field validation during structural edits.
 
+The opt-in [direct table margin profile](../api/table-text-save.md#existing-direct-cell-margins) uses the existing scoped preservation transaction. Parser binds a physical cell anchor and its direct inset attributes, verifies raw slide ownership and subtarget guards, and rebinds the actual candidate. Core continues to express logical margins in points, while lexical integer EMU handling stays inside Parser.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.

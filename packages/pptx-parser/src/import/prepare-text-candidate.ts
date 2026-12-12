@@ -1,3 +1,4 @@
+import { tableMarginAttribute, type TableMarginBinding } from "./table-margin-bindings.js";
 import { SECTION_NS } from "../presentation/sections.js";
 import { bindSectionNames } from "./section-name-bindings.js";
 import { planPropertyCreation } from "../preservation/plan-property-creation.js";
@@ -81,11 +82,31 @@ export async function prepareTextCandidate(
       if (orderClosureBytes > limits.maxSaveValidationBytes || orderClosureWork > limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Chart order relationship scans exceed the shared validation budget.");
     }
     const sectionPart = analysis.sectionNames?.[0]?.binding.source.part;
-    const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
+    const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.tableMargins ?? []).map(item => item.binding.source.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
     await checkpoint();
     if (closure.findings.length) return { diagnostics: closure.findings.map(finding => ({
       code: "save-source-closure-incomplete", severity: "error" as const, source: { part: finding.relationshipPart, elementIndex: finding.elementIndex }, message: finding.reason,
     })) };
+    const marginsByPart = new Map<string, NonNullable<TextEditAnalysis["tableMargins"]>[number][]>();
+    for (const edit of analysis.tableMargins ?? []) {
+      await checkpoint();
+      const part = edit.binding.source.part, list = marginsByPart.get(part) ?? [];
+      list.push(edit); marginsByPart.set(part, list);
+    }
+    if (marginsByPart.size) {
+      const mainSlideOwners = new Map<string, number>();
+      for (const edge of [...closure.incomingRelationships, ...closure.relationships]) {
+        await checkpoint();
+        const margins = edge.targetPart ? marginsByPart.get(edge.targetPart) : undefined;
+        if (margins && edge.source === margins[0]!.binding.mainPart && edge.type?.endsWith("/slide")) {
+          mainSlideOwners.set(edge.targetPart!, (mainSlideOwners.get(edge.targetPart!) ?? 0) + 1);
+        }
+      }
+      for (const part of marginsByPart.keys()) if (!closure.coverage.incomingComplete || !closure.coverage.outgoingComplete || mainSlideOwners.get(part) !== 1) {
+        return { diagnostics: [{ code: "save-source-closure-incomplete", severity: "error", source: { part },
+          message: "Table cell margin edits require complete source relationship coverage and one raw presentation slide owner." }] };
+      }
+    }
     const original = await readOpcSource(source, options, false, true);
     const partByName = new Map(original.inspection.parts.map(part => [part.name, part]));
     const replacements: { name: string; bytes: Uint8Array }[] = [];
@@ -179,7 +200,7 @@ export async function prepareTextCandidate(
     for (const edit of analysis.descriptions ?? []) { const list = descriptionsByPart.get(edit.binding.part) ?? []; list.push(edit); descriptionsByPart.set(edit.binding.part, list); }
     const visibilityByPart = new Map<string, NonNullable<TextEditAnalysis['slideVisibility']>[number]>();
     for (const item of analysis.slideVisibility ?? []) { const prior = visibilityByPart.get(item.binding.part); if (prior && prior.hidden !== item.hidden) throw new PptxImportError('save-candidate-invalid', 'Shared slide visibility proposals disagree.', { part: item.binding.part }); visibilityByPart.set(item.binding.part, item); }
-    const drawingPropertyParts = [...new Set([...descriptionsByPart.keys(), ...visibilityByPart.keys()])].sort();
+    const drawingPropertyParts = [...new Set([...descriptionsByPart.keys(), ...visibilityByPart.keys(), ...marginsByPart.keys()])].sort();
     for (const part of drawingPropertyParts) {
       const edits = descriptionsByPart.get(part) ?? [], visibility = visibilityByPart.get(part);
       const inventory = partByName.get(part), payload = inventory && original.payloads!.get(inventory.entryName);
@@ -207,6 +228,10 @@ export async function prepareTextCandidate(
       const existing = replacementByName.get(inventory.entryName);
       const current = existing?.bytes ?? payload;
       const requests = edits.map(({ binding, value }) => ({ elementIndex: binding.elementIndex!, elementNamespace: binding.property === 'decorative' ? 'http://schemas.microsoft.com/office/drawing/2017/decorative' : binding.namespace, elementLocal: binding.property === 'decorative' ? 'decorative' : 'cNvPr', attributeNamespace: '', attributeLocal: binding.property === 'decorative' ? 'val' : binding.property ?? 'descr', ...(binding.expected !== undefined ? { expected: binding.expected } : {}), ...(value !== undefined ? { replacement: value } : {}) }));
+      for (const { binding, emu } of marginsByPart.get(part) ?? []) {
+        requests.push({ elementIndex: binding.source.elementIndex, elementNamespace: binding.namespace, elementLocal: "tcPr",
+          attributeNamespace: "", attributeLocal: tableMarginAttribute(binding.side), expected: binding.expected, replacement: String(emu) });
+      }
       if (visibility) requests.push({ elementIndex: visibility.binding.elementIndex, elementNamespace: visibility.binding.namespace, elementLocal: 'sld', attributeNamespace: '', attributeLocal: 'show', ...(visibility.binding.expected !== undefined ? { expected: visibility.binding.expected } : {}), replacement: visibility.hidden ? '0' : '1' });
       await checkpoint();
       const result = await editXmlTextAttributes(current, requests, { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: part, maxOutputBytes: limits.maxPreparedOutputBytes, maxEdits: limits.maxSaveChanges, maxWorkUnits: limits.maxSaveValidationWork - descriptionValidationWork });
@@ -343,7 +368,7 @@ export async function prepareTextCandidate(
     const chart = await prepareChartValues(original, analysis.chartValues, options, limits, checkpoint, replacementBytes, (analysis.chartLabels ?? []).map(({ binding, value }) => ({ closure: binding.closure, value })), (analysis.chartOrders ?? []).map(({ binding, requested }) => ({ part: binding.part, sources: binding.sources, complete: binding.complete, requested, ...(binding.researchColumnLegend ? { researchColumnLegend: true } : {}) })));
     replacements.push(...chart.replacements);
     if (new Set(replacements.map(item => item.name)).size !== replacements.length) return { diagnostics: [{ code: "save-text-candidate-unsupported", severity: "error", message: "Multiple edit domains cannot replace the same source part." }] };
-    const approvedParts = new Set([...analysis.parts.keys(), ...metadataInsertionsByPart.keys(), ...metadataRemovalsByPart.keys(), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...descriptionsByPart.keys(), ...visibilityByPart.keys(), ...customNamesByPart.keys(), ...customRemovalsByPart.keys(), ...customInsertionsByPart.keys(), ...chart.changedParts]);
+    const approvedParts = new Set([...analysis.parts.keys(), ...metadataInsertionsByPart.keys(), ...metadataRemovalsByPart.keys(), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...descriptionsByPart.keys(), ...visibilityByPart.keys(), ...marginsByPart.keys(), ...customNamesByPart.keys(), ...customRemovalsByPart.keys(), ...customInsertionsByPart.keys(), ...chart.changedParts]);
     const output = await replaceArchiveEntries(source, replacements, { ...(options.zipLimits ? { limits: options.zipLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), maxOutputBytes: limits.maxPreparedOutputBytes, additions });
     await checkpoint();
     const validationOptions = { ...options, zipLimits: { ...options.zipLimits, maxInputBytes: Math.max(options.zipLimits?.maxInputBytes ?? source.length, output.length) } };
@@ -409,8 +434,28 @@ export async function prepareTextCandidate(
     const rebound: ChartValueBinding[] | undefined = analysis.chartValues.length ? [] : undefined;
     const reboundLabels: ChartLabelBinding[] | undefined = analysis.chartLabels?.length ? [] : undefined;
     const reboundOrders: ChartSeriesOrderBinding[] | undefined = analysis.chartOrders?.length ? [] : undefined;
-    await projectContent(projection.document, projection.report, context, limits, checkpoint, { ...validationOptions, fieldTextProfile }, undefined, undefined, diagramPreview, rebound, textFontProfile, notesTextProfile, undefined, false, false, false, false, false, false, false, false, false, false, false, undefined, undefined, false, false, false, false, false, analysis.chartValues.some(proposal => proposal.binding.sparseProfile), analysis.chartValues.some(proposal => proposal.binding.v3Profile), reboundLabels, analysis.chartLabels?.some(proposal => proposal.binding.seriesIndex !== undefined), reboundOrders, analysis.chartOrders?.some(proposal => proposal.binding.researchColumnLegend) ?? false);
+    const reboundMargins: TableMarginBinding[] | undefined = analysis.tableMargins?.length ? [] : undefined;
+    await projectContent(projection.document, projection.report, context, limits, checkpoint, { ...validationOptions, fieldTextProfile, tableMarginBindings: reboundMargins }, undefined, undefined, diagramPreview, rebound, textFontProfile, notesTextProfile, undefined, false, false, false, false, false, false, false, false, false, false, false, undefined, undefined, false, false, false, false, false, analysis.chartValues.some(proposal => proposal.binding.sparseProfile), analysis.chartValues.some(proposal => proposal.binding.v3Profile), reboundLabels, analysis.chartLabels?.some(proposal => proposal.binding.seriesIndex !== undefined), reboundOrders, analysis.chartOrders?.some(proposal => proposal.binding.researchColumnLegend) ?? false);
     const orderByOwner = new Map<string, { oldIds: readonly number[]; positions: ReadonlyMap<number, number> }>();
+    if (reboundMargins) {
+      const key = (binding: TableMarginBinding) => JSON.stringify([binding.source.part, binding.source.elementIndex, binding.side]);
+      const bySource = new Map<string, TableMarginBinding>();
+      for (const binding of reboundMargins) {
+        await checkpoint();
+        const id = key(binding);
+        if (bySource.has(id)) throw new PptxImportError("save-candidate-invalid", "Candidate table margin target is ambiguous.", binding.source);
+        bySource.set(id, binding);
+      }
+      for (const { binding, emu } of analysis.tableMargins!) {
+        await checkpoint();
+        const actual = bySource.get(key(binding));
+        if (!actual || actual.slideId !== binding.slideId || actual.elementId !== binding.elementId ||
+          actual.rowIndex !== binding.rowIndex || actual.cellIndex !== binding.cellIndex || actual.namespace !== binding.namespace ||
+          actual.expected !== String(emu) || actual.baseline !== emu / 12700) {
+          throw new PptxImportError("save-candidate-invalid", "Candidate inset value or source identity differs from its binding.", binding.source);
+        }
+      }
+    }
     if (reboundOrders) {
       const key = (b: ChartSeriesOrderBinding) => JSON.stringify([b.slideId, b.elementId]);
       const actual = new Map<string, ChartSeriesOrderBinding>();

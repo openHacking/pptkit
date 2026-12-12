@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { chromium } from "@playwright/test";
 import { createPresentation, normalizePresentation } from "../packages/core/dist/index.js";
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { importPptx, compareOpcPackages, inspectOpcClosure } from "../packages/pptx-parser/dist/index.js";
@@ -36,6 +38,34 @@ async function save(session) {
   const plan = await session.prepareSave({ mode: "edit" }); assert.equal(plan.status, "ready", JSON.stringify(plan.report));
   return session.save(plan.plan);
 }
+
+test("direct cell margin saves are identical in Node and the browser bundle", async t => {
+  const input = await source(), options = { ...profile, tableCellMarginSaveProfile: "direct-v1" };
+  const node = await importPptx(input, options);
+  t.after(() => node.dispose());
+  const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
+  const table = structuredClone(original);
+  const margin = table.rows[0].cells[0].style.margin;
+  margin.left += 3;
+  slide.replaceElement(table.id, table);
+  const expected = await save(node);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ input, options, table }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      session.document.slides[0].replaceElement(table.id, table);
+      const prepared = await session.prepareSave({ mode: "edit" });
+      if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics));
+      const { bytes, report } = await session.save(prepared.plan);
+      return { bytes: Array.from(bytes), changes: report.changes };
+    } finally { session.dispose(); }
+  }, { input: Array.from(input), options, table });
+  assert.deepEqual(actual.bytes, Array.from(expected.bytes));
+  assert.deepEqual(actual.changes, expected.report.changes);
+});
 
 test("three mixed-owner v3 rounds retain chart/workbook/images/unknown parts and both table grids", async () => {
   let input = await source(), previousSize;

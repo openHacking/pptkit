@@ -26,6 +26,7 @@ import { connectorAttachment, contentConnector, type ContentConnection, type Con
 import { contentRoundPath } from "./content-round-path.js";
 import { contentNotes } from "./content-notes.js";
 import { contentTable, type ContentTableTextRun } from "./content-table.js";
+import { tableMarginRecorder, type TableMarginBinding } from "./table-margin-bindings.js";
 import { contentCharts } from "./content-chart.js";
 import { placeholderInheritance } from "./placeholder-inheritance.js";
 import { tableStyleInheritance } from "./table-style-inheritance.js";
@@ -52,10 +53,16 @@ export type MediaProjectionOptions = Pick<PptxImportOptions, "audioProjection" |
 
 type ContentProjectionOptions = OpcInspectionOptions & MediaProjectionOptions & Pick<PptxImportOptions, "audioSourceProfile" | "videoSourceProfile"> & {
   fieldTextProfile?: PptxImportOptions["fieldTextProfile"];
+  tableMarginBindings?: TableMarginBinding[] | undefined;
 };
 
 export async function projectContent(document: ManagedPresentationDocument, base: ImportReport, context: Awaited<ReturnType<typeof structureContext>>, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, options: ContentProjectionOptions, bindings?: TextRunBinding[], profile?: PptxImportOptions["editSaveProfile"], diagramPreviewMode?: PptxImportOptions["diagramPreview"], chartBindings?: ChartValueBinding[], textFontProfile?: PptxImportOptions["textFontProfile"], notesTextProfile?: PptxImportOptions["notesTextProfile"], masterOwners?: readonly MasterOwner[], masterShapes = false, masterText = false, masterTextTheme = false, masterPaintTheme = false, backgrounds = false, backgroundMatrix = false, backgroundGradient = false, shapeGradient = false, slideShapeGradient = false, shapePattern = false, shapeShadow = false, pictureSources?: ImportedPictureSource[], descriptionBindings?: DrawingDescriptionBinding[], descriptionAllowPresenceChange = false, drawingName = false, descriptionAndName = false, decorativeEnabled = false, decorativeOnly = false, chartSparseWrites = false, chartV3Writes = false, chartLabelBindings?: ChartLabelBinding[], chartSeriesNames = false, chartOrderBindings?: ChartSeriesOrderBinding[], researchColumnLegend = false, mediaPreviewMode?: PptxImportOptions["mediaPreview"]): Promise<ImportReport> {
   const { audioSourceProfile, audioProjection, videoSourceProfile, videoProjection, fieldTextProfile } = options;
+  const slidePartCounts = new Map<string, number>();
+  if (options.tableMarginBindings) for (const { part } of base.inspection.slides) {
+    await checkpoint();
+    slidePartCounts.set(part, (slidePartCounts.get(part) ?? 0) + 1);
+  }
   const includeTextOwners = profile === "text-runs-v2" || profile === "text-runs-v3";
   const report = structuredClone(base);
   const diagramPreviews: ImportedDiagramPreview[] = [];
@@ -322,10 +329,16 @@ export async function projectContent(document: ManagedPresentationDocument, base
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
         } else {
           const tableRuns: ContentTableTextRun[] | undefined = bindings && profile === "text-runs-v3" ? [] : undefined;
+          const margins = options.tableMarginBindings;
+          const recordCell = margins && slidePartCounts.get(at.part) === 1
+            ? await tableMarginRecorder(context, at, slide.id, id, node, binding => {
+              if (margins.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Table margin bindings exceed maxReportFindings.", at);
+              margins.push(binding);
+            }) : undefined;
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, recordCell);
           if ("reason" in result) return unsupported(result.reason);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
           if (bindings && tableRuns) for (const run of tableRuns) {
