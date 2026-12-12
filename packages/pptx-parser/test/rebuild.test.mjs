@@ -5,15 +5,89 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { importPptx, compareOpcPackages, inspectPptx } from "../dist/index.js";
 import { importPptxFile, writePptxFile } from "../dist/node.js";
-import { createPresentation, normalizePresentation } from "@pptkit/core";
+import { createPresentation, editTable, normalizePresentation } from "@pptkit/core";
 import { generatePptx } from "@pptkit/pptx-exporter";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 import { verifyRebuildIdentities } from "../dist/import/verify-rebuild-identities.js";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTableFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "./rebuild-fixture.mjs";
 import { pack, relationships } from "./opc-fixture.mjs";
 import { nativeTimingSpecimen } from "../../../scripts/research/native-timing-fixture.mjs";
 
 const open = (bytes, sessionLimits) => importPptx(bytes, { projection: "content", sessionLimits });
+
+test("verified rebuild retains preset tables, merged cells and native fields through grid edits", async () => {
+  const { source, field, cache } = await rebuildTableFixture();
+  let bytes = source;
+  for (let round = 0; round < 3; round++) {
+    const session = await importPptx(bytes, rebuildFieldOptions);
+    try {
+      const from = round % 2, slide = session.document.slides[from], table = slide.elements[0];
+      const initial = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(initial.status, "ready", JSON.stringify(initial.report?.diagnostics.at(-1)));
+      assert.deepEqual(initial.plan.report.losses, []);
+      assert.deepEqual((await session.save(initial.plan)).bytes, bytes);
+      assert.ok(initial.plan.report.diagnostics.some(item => item.code === "rebuild-native-table-preset-direct-formatting" &&
+        item.slideId === slide.id && item.elementId === table.id));
+
+      const cell = table.rows[0].cells[1];
+      const operation = [
+        { type: "insert-row", index: 1, height: 32, cell },
+        { type: "insert-column", index: 1, width: 50, cell },
+        { type: "delete-row", index: 1 },
+      ][round];
+      const edited = editTable(table, [operation], { frame: "fit-grid" }).table;
+      slide.replaceElement(table.id, edited);
+      session.document.moveSlide(slide.id, 1 - from);
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+      assert.deepEqual(prepared.plan.report.losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+      const result = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+      assert.ok(result.report.rebuildIdentities.some(item => item.kind === "element" && item.requestedId === table.id));
+      bytes = result.bytes;
+      const xml = readGeneratedZip(bytes).get(`ppt/slides/slide${2 - from}.xml`).toString();
+      assert.match(xml, /<a:tblPr firstRow="0" bandRow="0" lastRow="1"><a:tableStyleId>\{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0\}/);
+      assert.equal((xml.match(/<a:gridCol /g) ?? []).length, round === 0 ? 2 : 3);
+      assert.equal((xml.match(/<a:tr /g) ?? []).length, round === 2 ? 2 : 3);
+      assert.ok(xml.includes(`gridSpan="${round === 0 ? 2 : 3}"`));
+      assert.ok(xml.includes(`<a:fld id="{${field.id.toUpperCase()}}" type="slidenum">`));
+      assert.ok(xml.includes(`<a:t>${cache}</a:t></a:fld>`));
+      const reopened = await importPptx(bytes, rebuildFieldOptions);
+      try {
+        const actual = normalizePresentation(reopened.document).slides[1 - from].elements[0];
+        const expected = normalizePresentation(session.document).slides[1 - from].elements[0];
+        assert.deepEqual(actual, { ...expected, id: actual.id });
+      } finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }
+});
+
+test("table rebuild keeps unverified source XML and unmodeled header semantics outside the profile", async () => {
+  const { source } = await rebuildTableFixture();
+  const parts = readGeneratedZip(source), types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const slidePart = "ppt/slides/slide1.xml";
+  const annotated = parts.get(slidePart).toString().replace("<a:tblGrid>", "<a:tblGrid><!--retain-->");
+  const modified = pack(Object.fromEntries(new Map(parts).set(slidePart, annotated)), types);
+  const unknown = await importPptx(modified, rebuildFieldOptions);
+  try {
+    const blocked = await unknown.prepareSave({ mode: "rebuild" });
+    assert.equal(blocked.status, "blocked");
+    assert.equal(blocked.report.diagnostics.at(-1).source.part, "/" + slidePart);
+    const noop = await unknown.prepareSave({ mode: "no-op" });
+    assert.equal(noop.status, "ready");
+    assert.equal(Buffer.compare((await unknown.save(noop.plan)).bytes, modified), 0);
+  } finally { unknown.dispose(); }
+
+  const authored = await importPptx(source, rebuildFieldOptions);
+  try {
+    const slide = authored.document.slides[0], table = structuredClone(slide.elements[0]);
+    table.rows[0].cells[0].headerScope = "column";
+    slide.replaceElement(table.id, table);
+    const blocked = await authored.prepareSave({ mode: "rebuild" });
+    assert.equal(blocked.status, "blocked");
+    assert.deepEqual(blocked.report.losses, []);
+  } finally { authored.dispose(); }
+});
 
 test("native field rebuilds verify slide order, field identities and caches across three reopens", async () => {
   const { source, fields, caches } = await rebuildFieldFixture();

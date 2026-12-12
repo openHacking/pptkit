@@ -3388,3 +3388,9 @@ Review checked default import compatibility, precision above binary64, exact no-
 [Verified rebuild](../api/import-session.md#save-workflow) reuses the import field profile for its source baseline and reads the candidate with the full native date/time and number profile. Three Node rebuild rounds move a slide containing text, shape text, grouped text and notes, update one cache, and independently compare every field's serialized UUID, type and cache. Chromium produces the same edited bytes as Node. The CLI reviews and publishes a byte-identical deck containing native fields and an exact decimal.
 
 Review checked newly authored fields, narrower source projections, unsupported footer fields, extra attributes, opaque comments and byte-exact no-op saves. Field caches stay caller-owned after a reorder. A table control with a native style warning blocked as expected. Verification used generated files.
+
+## Preset table rebuild and structural edits with native fields — AUT-05.2 and IMP-09.6
+
+[Verified rebuild](../api/import-session.md#save-workflow) retains Exporter's slide-local preset table diagnostic after independent package comparison and edited-candidate read-back. Three Node rounds insert a row, expand a horizontal merge through a column insertion, and delete the inserted row. They verify native preset flags, grid dimensions, merged spans and the field's UUID and cache in raw XML. Chromium verifies a reordered grid and exact Node output. The CLI publishes a byte-identical sample using the other supported preset.
+
+Core's table transaction now validates native run fields using the same predicate as presentation validation. An empty field cache is protected by non-discard deletion and implicit merge guards. The explicit append operation preserves a detached field descriptor. Review also checked unknown table XML and the separate unsupported header-scope warning. Both still block rebuild. Evidence covers generated files.

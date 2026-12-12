@@ -17,7 +17,7 @@ import { png, gif } from "../packages/pptx-parser/test/image-fixture.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { encodeMetadata, metadataFixture } from "../packages/pptx-parser/test/metadata-fixture.mjs";
 import { contentFixture, group, shape } from "../packages/pptx-parser/test/content-fixture.mjs";
-import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildAssetFixture, rebuildAuthoredTimelineFixture, rebuildDecimalFixture, rebuildDecimalProperty, rebuildFieldFixture, rebuildFieldOptions, rebuildFixture, rebuildMediaFixture, rebuildMediaOptions, rebuildSectionFixture, rebuildSectionOptions, rebuildShapeEffectFixture, rebuildTableFixture, rebuildTextRunFixture, rebuildTrendlineFixture } from "../packages/pptx-parser/test/rebuild-fixture.mjs";
 import { mceDrawingFixture, slidePart, notesPart, mceNamespace } from "../packages/pptx-parser/test/mce-drawing-fixture.mjs";
 import { structureFixture, encodeStructure } from "../packages/pptx-parser/test/structure-fixture.mjs";
 import { withSections } from "../packages/pptx-parser/test/sections-fixture.mjs";
@@ -910,6 +910,43 @@ test("standalone Chromium rebuild preserves native fields through an edited slid
     } finally { session.dispose(); }
   }, { source: Array.from(source), options: rebuildFieldOptions });
   assert.deepEqual(actual.notesField, fields[3]);
+  assert.deepEqual(actual.bytes, Array.from(expected.bytes));
+});
+
+test("standalone Chromium rebuild verifies a reordered preset table grid and native cell field", async t => {
+  const { source, field, cache } = await rebuildTableFixture();
+  const node = await importPptx(source, rebuildFieldOptions);
+  t.after(() => node.dispose());
+  const slide = node.document.slides[0], table = structuredClone(slide.elements[0]);
+  table.rows.reverse();
+  slide.replaceElement(table.id, table);
+  const prepared = await node.prepareSave({ mode: "rebuild" });
+  assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+  const expected = await node.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ source, options, table }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(source), options);
+    try {
+      session.document.slides[0].replaceElement(table.id, table);
+      const prepared = await session.prepareSave({ mode: "rebuild" });
+      if (prepared.status !== "ready") throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
+      const { bytes, report } = await session.save(prepared.plan, { acceptLossIds: prepared.plan.report.losses.map(loss => loss.id) });
+      const reopened = await PPTKit.importPptx(bytes, options);
+      try {
+        const outputTable = reopened.document.slides[0].elements[0];
+        return { bytes: Array.from(bytes), diagnostics: report.diagnostics,
+          run: outputTable.rows[1].cells[0].content[0].runs[0],
+          merge: outputTable.rows[0].cells[0].colSpan };
+      } finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  }, { source: Array.from(source), options: rebuildFieldOptions, table });
+  assert.deepEqual(actual.run.field, field);
+  assert.equal(actual.run.text, cache);
+  assert.equal(actual.merge, 2);
+  assert.deepEqual(actual.diagnostics, expected.report.diagnostics);
   assert.deepEqual(actual.bytes, Array.from(expected.bytes));
 });
 

@@ -213,3 +213,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Exact decimal rebuild](../api/import-session.md#save-workflow) advances IMP-09 and ECO-02.2. Rebuild retains reproducible decimal custom properties and verifies edited values as exact strings. The CLI verifies a mixed decimal and embedded media deck through review and publication. Source lexical differences and opaque markup still block rebuild.
 
 [Native field rebuild](../api/import-session.md#save-workflow) advances AUT-08 and IMP-09. Rebuild verifies page-number and date/time field identities, formats and caches after slide reordering and edits. CLI publishes a byte-identical field and exact-decimal sample. Native application behavior and table style gates remain open.
+
+[Preset table rebuild](../api/import-session.md#save-workflow) advances AUT-05.2 and IMP-09.6. Verified output retains the preset, merged cells and native cell fields after Core row and column transactions. The CLI publishes the reproducible source with a located appearance advisory. IMP-09.3.4 source-preserving structure writes and native application verification remain open.

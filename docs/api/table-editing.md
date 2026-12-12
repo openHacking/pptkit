@@ -13,6 +13,8 @@ slide.replaceElement(table.id, result.table);
 
 See the [typed example](../examples/table-editing.ts) and [ADR0040](../architecture/decisions/0040-atomic-table-structure-edits.md). Public root/browser exports include `editTable`, `TableEditError`, operations, options, limits, mappings and result types.
 
+Native field runs move with their cell content and retain their UUID, format and caller-supplied cache. The non-discard deletion and implicit merge guards treat a field with an empty cache as content. Explicit paragraph append retains the field descriptor. A candidate with reproducible native table markup can be published through Parser's [verified rebuild](import-session.md#save-workflow).
+
 ## Coordinates and operations
 
 All row/column indices address the **physical grid**, not compact row cell arrays. Insertions use positions `0..length`; deletion and split use existing positions. Operations execute in array order against the preceding candidate state. Merge regions are rectangles `{ rowIndex, columnIndex, rowCount, columnCount }`, with positive counts. No implicit selection widening occurs.

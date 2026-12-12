@@ -90,6 +90,24 @@ export async function rebuildDecimalFixture() {
 
 export const rebuildFieldOptions = { projection: "content", fieldTextProfile: "date-time-and-number-v1" };
 
+export async function rebuildTableFixture(preset = "medium-2-accent-2") {
+  const document = createPresentation({ firstSlideNumber: 17 });
+  const cache = "017", field = { id: "11000000-2222-3333-4444-555555555555", kind: "slide-number" };
+  const style = { fontFamily: "Aptos", color: "#203050" };
+  const cell = (text, extra) => ({ content: [{ runs: [{ text, style }] }], ...extra });
+  document.addSlide({ elements: [{
+    type: "table", box: { x: 10, y: 10, width: 220, height: 80 }, columns: [100, 120],
+    nativeTableStylePreset: preset, nativeFirstRowStyle: false, nativeTableStyleFlags: { lastRow: true, bandedRows: false },
+    rows: [
+      { height: 40, cells: [{ content: [{ runs: [{ text: cache, field, style }] }] }, cell("unit")] },
+      { height: 40, cells: [cell("joined", { colSpan: 2 })] },
+    ],
+  }] });
+  document.addSlide();
+  const { bytes: source } = await generatePptx(document);
+  return { source, cache, field };
+}
+
 export async function rebuildFieldFixture(customProperties) {
   const fields = [
     { id: "11000000-2222-3333-4444-555555555555", kind: "slide-number" },

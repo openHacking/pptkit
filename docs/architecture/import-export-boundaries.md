@@ -93,6 +93,8 @@ The verified rebuild uses an internal Parser omission policy to reconcile specif
 
 Field verification uses the same Parser content reader used at import. The independent baseline read uses the chosen input profile, while candidate read-back admits the native field types emitted by Exporter. Full normalized state comparison checks UUIDs, types and caches, and original field XML remains part of package comparison.
 
+In verified rebuilds, Parser retains Exporter's slide-local preset table warning as an appearance advisory after source and candidate checks succeed. The raw source table and its OPC dependencies remain in the comparison. For edits, normalized read-back checks the table grid and direct formatting against the requested state. Core independently owns cell topology and native text field validation during structural edits.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.

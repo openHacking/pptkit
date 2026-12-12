@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runCliAsync } from "../dist/index.js";
 import { inspectPptx, inspectPptxNotes } from "../../pptx-parser/dist/index.js";
-import { rebuildDecimalProperty, rebuildFieldFixture, rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
+import { rebuildDecimalProperty, rebuildFieldFixture, rebuildFixture, rebuildMediaFixture, rebuildSectionFixture, rebuildShapeEffectFixture, rebuildTableFixture } from "../../pptx-parser/test/rebuild-fixture.mjs";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -113,6 +113,20 @@ test("CLI publishes native text and notes fields alongside exact decimals withou
   const first = notes.parts.find(part => part.part === notes.pages[0].notesPart);
   assert.ok(first.fields.some(field => field.id === `{${fields[3].id.toUpperCase()}}` &&
     field.type === "datetime9" && field.cachedTexts[0].value === caches[3]));
+});
+
+test("CLI preserves a preset table and reports its native appearance advisory", async t => {
+  const { source } = await rebuildTableFixture("medium-2-accent-1");
+  const f = await setup(t, source);
+  const preview = readReport(await f.run("--dry-run"), 0);
+  assert.deepEqual(preview.report.losses, []);
+  assert.equal(preview.approvalSha256, undefined);
+  const report = readReport(await f.run(), 0).report;
+  const advisory = diagnostic => diagnostic.code === "rebuild-native-table-preset-direct-formatting";
+  assert.deepEqual(report.diagnostics.filter(advisory), preview.report.diagnostics.filter(advisory));
+  assert.equal(report.diagnostics.filter(advisory).length, 1);
+  assert.ok(report.diagnostics.find(advisory).elementId);
+  assert.deepEqual(await readFile(f.destination), Buffer.from(source));
 });
 
 test("blocked, cancelled, over-budget and invalid rebuild requests do not publish", async t => {

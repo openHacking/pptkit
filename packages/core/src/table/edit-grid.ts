@@ -1,4 +1,5 @@
 import type { TableCellInput, TableElementInput, TextContentInput, TextParagraphInput } from "../types/element.js";
+import { isNativeRunField } from "../fields/native-run.js";
 import type { TableCellAddress } from "../types/table-edit.js";
 import { EditBudget, fail, fields, integer, object, positive } from "./edit-input.js";
 
@@ -24,8 +25,11 @@ export function textContent(value: unknown, path: string, budget: EditBudget): a
     const paragraph = fields(value[p], ["runs", "style"], `${path}/${p}`);
     if (!Array.isArray(paragraph.runs)) fail("invalid-table-edit-input", `${path}/${p}/runs`, "Expected paragraph runs.");
     for (let r = 0; r < paragraph.runs.length; r++) {
-      budget.step(); const run = fields(paragraph.runs[r], ["text", "style", "action"], `${path}/${p}/runs/${r}`);
-      if (typeof run.text !== "string") fail("invalid-table-edit-input", `${path}/${p}/runs/${r}/text`, "Expected scalar text.");
+      budget.step();
+      const runPath = `${path}/${p}/runs/${r}`;
+      const run = fields(paragraph.runs[r], ["text", "style", "action", "field"], runPath);
+      if (typeof run.text !== "string") fail("invalid-table-edit-input", `${runPath}/text`, "Expected scalar text.");
+      if (run.field !== undefined && !isNativeRunField(run.field)) fail("invalid-table-edit-input", `${runPath}/field`, "Expected a native text run field with a UUID and supported kind or date format.");
     }
   }
 }
@@ -107,7 +111,7 @@ export function readGrid(input: TableElementInput, budget: EditBudget): GridStat
 }
 export function hasContent(cell: TableCellInput, budget: EditBudget): boolean {
   if (typeof cell.content === "string") return cell.content.length > 0;
-  for (const paragraph of cell.content) for (const run of paragraph.runs) { budget.step(); if (run.text.length || run.action !== undefined) return true; }
+  for (const paragraph of cell.content) for (const run of paragraph.runs) { budget.step(); if (run.text.length || run.action !== undefined || run.field !== undefined) return true; }
   return false;
 }
 export function appendParagraphs(anchors: readonly Anchor[], budget: EditBudget, path: string): TextParagraphInput[] {

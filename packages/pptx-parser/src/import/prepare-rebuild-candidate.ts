@@ -93,7 +93,10 @@ export async function prepareRebuildCandidate(
         if (!expected || warning.slideId !== expected.slideId || warning.path !== expected.documentPath ||
           warning.stageId !== expected.stageId || warning.elementId !== expected.elementId) return undefined;
       } else if (options.audioProjection && warning.code === "audio-playback-unverified" ||
-        options.videoProjection && warning.code === "video-playback-unverified") {
+        options.videoProjection && warning.code === "video-playback-unverified" ||
+        // Both the reference and direct formatting remain subject to source and candidate verification.
+        warning.code === "native-table-preset-direct-formatting" && warning.slideId !== undefined &&
+          warning.elementId !== undefined && warning.layoutId === undefined && warning.masterId === undefined) {
         if (warnings.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.");
         warnings.push(warning);
       } else return undefined;

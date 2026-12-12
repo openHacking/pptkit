@@ -2,7 +2,7 @@ import { captureSlideReadingOrder } from "../accessibility/reading-order.js";
 import { bubbleDataIssue } from "../chart/bubble-data.js";
 import { isTextStylePresetResetProperty } from "../text/run-properties.js";
 import { inspectScatterData } from "../chart/scatter-data.js";
-import { isDynamicDateUpdateFormat } from "../fields/date-format.js";
+import { isNativeRunField } from "../fields/native-run.js";
 import { DEFAULT_LAYOUT_ID, DEFAULT_THEME } from "../constants/presentation.js";
 import { compileSlideEventTimeline } from "../document/slide-event-timeline.js";
 import { validateTableStyle } from "./table-style.js";
@@ -242,7 +242,7 @@ function validateText(context: Context, content: TextContentInput, path: string,
     if (!Array.isArray(paragraph.runs)) add(context, { code: "invalid-text-runs", message: "Paragraph runs must be an array.", path: `${path}.${paragraphIndex}.runs`, ...ids });
     else paragraph.runs.forEach((run, runIndex) => {
       if (typeof run.text !== "string") add(context, { code: "invalid-run-text", message: "Text run content must be a string.", path: `${path}.${paragraphIndex}.runs.${runIndex}.text`, ...ids });
-      if (run.field !== undefined && (!run.field || typeof run.field.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(run.field.id) || (run.field.kind === "slide-number" ? Object.keys(run.field).some(key => key !== "id" && key !== "kind") : run.field.kind === "dynamic-date" ? !isDynamicDateUpdateFormat(run.field.updateFormat) || Object.keys(run.field).some(key => key !== "id" && key !== "kind" && key !== "updateFormat") : true))) add(context, { code: "invalid-run-field", message: "A dynamic text field requires a UUID and a supported slide-number or explicit date-update format.", path: `${path}.${paragraphIndex}.runs.${runIndex}.field`, ...ids });
+      if (run.field !== undefined && !isNativeRunField(run.field)) add(context, { code: "invalid-run-field", message: "A dynamic text field requires a UUID and a supported slide-number or explicit date-update format.", path: `${path}.${paragraphIndex}.runs.${runIndex}.field`, ...ids });
       validateRunStyle(context, run.style, `${path}.${paragraphIndex}.runs.${runIndex}.style`, ids);
       validateAction(context, run.action, `${path}.${paragraphIndex}.runs.${runIndex}.action`, ids);
       if (decorative && run.action !== undefined) add(context, { code: "decorative-action", severity: "warning", message: "An action is inside a decorative object; its accessibility depends on the target renderer.", path: `${path}.${paragraphIndex}.runs.${runIndex}.action`, ...ids });

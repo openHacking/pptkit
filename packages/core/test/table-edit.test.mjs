@@ -144,6 +144,25 @@ test("explicit paragraph append preserves row-major rich text, empty paragraphs,
   error(() => editTable(source, [operation], fit), "table-edit-content-conflict");
 });
 
+test("structural edits preserve native fields and protect empty caches from implicit discard", () => {
+  const source = full(1, 2);
+  const field = { id: "11000000-2222-3333-4444-555555555555", kind: "dynamic-date", updateFormat: "time-24" };
+  const run = { text: "", field };
+  source.rows[0].cells[1].content = [{ runs: [run] }];
+  const before = structuredClone(source), region = { rowIndex: 0, columnIndex: 0, rowCount: 1, columnCount: 2 };
+  error(() => editTable(source, [{ type: "delete-column", index: 1, content: "reject" }], fit), "table-edit-content-conflict");
+  error(() => editTable(source, [{ type: "merge", region }], fit), "table-edit-content-conflict");
+  const result = editTable(source, [{ type: "merge", region, content: "append-paragraphs" }], fit);
+  const retained = result.table.rows[0].cells[0].content.at(-1).runs[0];
+  assert.deepEqual(retained, run);
+  assert.notEqual(retained.field, field);
+  assert.deepEqual(source, before);
+  for (const invalid of [{ ...field, id: "invalid" }, { ...field, updateFormat: "unknown" }, { ...field, extra: true }]) {
+    run.field = invalid;
+    assert.throws(() => editTable(source, [], fit), { code: "invalid-table-edit-input", path: "/table/rows/0/cells/1/content/0/runs/0/field" });
+  }
+});
+
 test("splitting from a covered coordinate preserves content only at the original anchor and clones empty styles into unit cells", () => {
   const source = fixture(), split = editTable(source, [{ type: "split", rowIndex: 1, columnIndex: 1 }], preserve);
   assert.deepEqual(labels(split.table), [["A", "", "B"], ["", "", "C"], ["D", "E", "F"]]);
