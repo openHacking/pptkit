@@ -1083,3 +1083,55 @@ test("shared-v3 charges every logical change and rejects cancelled and stale sav
   const saved = await save(session);
   assert.equal(saved.report.changes.length, 3);
 });
+
+test("unequal visible continuations yield to a corroborated anchor on both axes and preserve individual XML baselines", async t => {
+  const markup = conflictingBorders().replace(line("B", "63500"), line("B", "50800").replace("456789", "112233"))
+    .replace(line("R", "63500"), line("R", "38100"));
+  for (const strict of [false, true]) {
+    const fixture = tableFixture(markup, strict);
+    for (const options of [borderProfile, mergedBorderProfile, sharedBorderProfile]) {
+      const session = await open(fixture, options);
+      t.after(() => session.dispose());
+      const edges = session.document.slides[0].elements[0].rows[0].cells[0].style.borders;
+      assert.deepEqual([edges.right.width, edges.bottom.width, edges.bottom.paint.color], [1, 1, "456789"]);
+      const findings = session.report.findings.filter(f => f.operation === "import");
+      assert.equal(findings.filter(f => f.reason.includes("confirmed by all adjacent cells")).length, 2);
+      assert.ok(!findings.some(f => /Unequal or partially missing/.test(f.reason)));
+      const sources = session.report.tableCellBorderWidthSources;
+      if (options !== sharedBorderProfile) {
+        assert.deepEqual(sources.map(({ field }) => [field.rowIndex, field.cellIndex, field.side]), [[2, 2, "right"]]);
+        modify(session, 2, table => { table.rows[1].cells[0].style.borders.left.width = 3; });
+        assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+        continue;
+      }
+      const widths = side => sources.filter(s => s.field.sharedEdge?.side === side).map(s => s.expectedEmu);
+      assert.deepEqual(widths("bottom"), [50800, 63500, 12700, 12700, 12700]);
+      assert.deepEqual(widths("right"), [38100, 63500, 12700, 12700, 12700]);
+      const noop = await session.prepareSave({ mode: "no-op" });
+      assert.equal(noop.status, "ready");
+      assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), Buffer.from(encodeStructure(fixture)));
+      changeSharedWidths(session, [3, 3, 3], true);
+      const saved = await save(session);
+      const xml = readGeneratedZip(saved.bytes).get("deck/z.xml").toString();
+      assert.equal(xml, fixture.parts["deck/z.xml"].replace(/w='(12700|50800|63500)'/g, "w='38100'"));
+      const reopened = await importPptx(saved.bytes, sharedBorderProfile);
+      t.after(() => reopened.dispose());
+      assert.equal(reopened.report.tableCellBorderWidthSources.filter(s => s.field.sharedEdge && s.expectedEmu === 38100).length, 10);
+    }
+  }
+});
+
+test("missing, hidden, unsupported or unconfirmed segments never authorize a merged width", async t => {
+  const old = line("B", "63500"), varied = line("B", "50800");
+  for (const markup of [
+    ...["", line("B", "0"), '<a:lnB w="12700"><a:noFill/></a:lnB>', varied.replace("<a:lnB", '<a:lnB cmpd="dbl"')].map(part => conflictingBorders().replace(old, part)),
+    conflictingBorders(line("T", "38100")).replace(old, varied),
+    conflictingBorders().replace(old, varied).replace(line("B", "12700"), line("B")),
+  ]) {
+    const session = await open(tableFixture(markup), sharedBorderProfile);
+    t.after(() => session.dispose());
+    assert.ok(!session.report.tableCellBorderWidthSources.some(s => s.field.side === "bottom" || s.field.sharedEdge?.side === "bottom"));
+    assert.ok(session.report.findings.some(f => /physical bottom border segments/.test(f.reason)));
+    assert.equal(session.report.tableCellBorderWidthSources.filter(s => s.field.sharedEdge?.side === "right").length, 5);
+  }
+});

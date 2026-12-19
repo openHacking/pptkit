@@ -389,13 +389,20 @@ test("shared-v3 changes exactly five widths on the retained PowerPoint merge in 
   assert.deepEqual(actual, { bytes: Array.from(saved.bytes), targets, changes: saved.report.changes });
 });
 
-test("PowerPoint right border preview matches the black anchor despite two wider red continuations", async t => {
-  const input = await readFile(new URL("../tests/fixtures/table-border-powerpoint-right.pptx", import.meta.url));
+for (const [fixture, width, segments] of [
+  ["right", 2.25, [["76200", "FF0000"], ["76200", "FF0000"]]],
+  ["segmented", 3, [["50800", "00AA00"], ["63500", "0000FF"]]],
+]) test(`PowerPoint ${fixture} right border preview follows the black anchor despite stale continuations`, async t => {
+  const input = await readFile(new URL(`../tests/fixtures/table-border-powerpoint-${fixture}.pptx`, import.meta.url));
   const options = { ...profile, tableCellBorderWidthSaveProfile: "shared-v3" };
   const session = await importPptx(input, options);
   t.after(() => session.dispose());
   const right = session.document.slides[1].elements[0].rows[0].cells[0].style.borders.right;
-  assert.equal(right.width, 2.25);
+  assert.equal(right.width, width);
+  const origin = session.report.tableStyleInheritance.properties.find(item => item.source.part === "/ppt/slides/slide2.xml" &&
+    item.rowIndex === 0 && item.columnIndex === 0 && item.property === "cell.border.right");
+  assert.equal(origin.source.path, origin.target.path + "/a:tcPr[1]/a:lnR[1]");
+  assert.deepEqual(origin.value, right);
   assert.equal(right.paint.color, "000000");
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -403,7 +410,7 @@ test("PowerPoint right border preview matches the black anchor despite two wider
   await page.setContent((await renderPresentationToSvg(session.document)).slides[1].svg);
   for (const row of [0, 1]) {
     const edge = page.locator(`[data-pptkit-table-border="v:${row}:2"]`);
-    assert.equal(await edge.getAttribute("stroke-width"), "2.25");
+    assert.equal(await edge.getAttribute("stroke-width"), String(width));
     assert.equal(await edge.getAttribute("stroke"), "#000000");
   }
   await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
@@ -418,5 +425,6 @@ test("PowerPoint right border preview matches the black anchor despite two wider
       return { right: session.document.slides[1].elements[0].rows[0].cells[0].style.borders.right, sources };
     } finally { session.dispose(); }
   }, { input: Array.from(input), options, xml: readGeneratedZip(input).get("ppt/slides/slide2.xml").toString() });
-  assert.deepEqual(result, { right, sources: [["28575", "tx1"], ["76200", "FF0000"], ["76200", "FF0000"], ["28575", "tx1"], ["28575", "tx1"]] });
+  const confirmed = [String(width * 12700), "tx1"];
+  assert.deepEqual(result, { right, sources: [confirmed, ...segments, confirmed, confirmed] });
 });

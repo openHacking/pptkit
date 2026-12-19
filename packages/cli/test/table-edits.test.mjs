@@ -359,8 +359,9 @@ const sharedTargets = candidates => candidates.targets.filter(t => t.field.kind 
 
 test("v4 edits one shared PowerPoint edge across three rounds without exposing or changing other owners", async t => {
   for (const [fixture, side, initial, stale, segments, facing] of [
-    ["right", "right", 28575, 76200, [1, 4], [2, 5]],
-    ["edit", "bottom", 57150, 63500, [3, 4], [6, 7]],
+    ["right", "right", 28575, [76200, 76200], [1, 4], [2, 5]],
+    ["segmented", "right", 38100, [50800, 63500], [1, 4], [2, 5]],
+    ["edit", "bottom", 57150, [63500, 63500], [3, 4], [6, 7]],
   ]) {
     const source = await readFile(new URL(`../../../tests/fixtures/table-border-powerpoint-${fixture}.pptx`, import.meta.url));
     const { dir, run } = await setupSource(t, source);
@@ -370,11 +371,12 @@ test("v4 edits one shared PowerPoint edge across three rounds without exposing o
       const { version, sourceSha256, targets } = observed.tableEditCandidates;
       assert.equal(version, "pptkit-table-edits-v4");
       if (fixture === "right" && name === "source.pptx") assert.equal(sourceSha256, "4704708a5790a3479d8f89d66acd24324238637675b6d26dbaada41e8629e531");
+      if (fixture === "segmented" && name === "source.pptx") assert.equal(sourceSha256, "f79901a573171274bdefd4dd1b82b95b38c32afbe651150a6090debb45e2acf8");
       const matches = sharedTargets(observed.tableEditCandidates).filter(item => item.field.side === side);
       assert.deepEqual(matches, [{ slideId: "source-slide-257", elementId: "source-slide-257-object-2",
         field: { kind: "shared-border-width", rowIndex: 0, cellIndex: 0, side }, expectedEmu: width }]);
       const owners = observed.report.tableCellBorderWidthSources.filter(t => t.field.sharedEdge?.side === side);
-      assert.deepEqual(owners.map(t => t.expectedEmu), [perimeter, perimeter, width, width, width]);
+      assert.deepEqual(owners.map(t => t.expectedEmu), [...perimeter, width, width, width]);
       for (const { field, elementId } of owners) assert.ok(!targets.some(t => t.elementId === elementId && t.field.kind === "border-width" &&
         t.field.rowIndex === field.rowIndex && t.field.cellIndex === field.cellIndex && t.field.side === field.side));
       const output = `round-${replacementEmu}.pptx`, args = ["save", name, output, ...borderArgs.slice(3)];
@@ -392,7 +394,7 @@ test("v4 edits one shared PowerPoint edge across three rounds without exposing o
           slot++;
           if (slot !== 0 && !segments.includes(slot) && !facing.includes(slot)) return xml;
           const edge = side === "right" ? (facing.includes(slot) ? "L" : "R") : (facing.includes(slot) ? "T" : "B");
-          const token = `<a:ln${edge} w="${segments.includes(slot) ? perimeter : width}"`;
+          const token = `<a:ln${edge} w="${perimeter[segments.indexOf(slot)] ?? width}"`;
           assert.ok(xml.includes(token));
           count++;
           return xml.replace(token, `<a:ln${edge} w="${replacementEmu}"`);
@@ -400,7 +402,7 @@ test("v4 edits one shared PowerPoint edge across three rounds without exposing o
         assert.equal(count, 5);
         assert.equal(after.get(part).toString(), expected);
       }
-      name = output; bytes = saved; width = perimeter = replacementEmu;
+      name = output; bytes = saved; width = replacementEmu; perimeter = segments.map(() => width);
     }
     assert.deepEqual(await readFile(join(dir, "source.pptx")), source);
   }

@@ -236,9 +236,9 @@ Each `tableCellBorderWidthSources` entry identifies a physical attribute. The ro
 
 ### Shared merged border widths
 
-Use `tableCellBorderWidthSaveProfile: "shared-v3"` with content projection and `editSaveProfile: "text-runs-v3"`. The [typed example](../examples/table-shared-width.ts) edits a shared edge of a top-level table. The [CLI v4 manifest](cli-save.md#shared-table-border-widths) exposes each group as one target. Older profiles and manifests keep their previous behavior.
+Use `tableCellBorderWidthSaveProfile: "shared-v3"` with content projection and `editSaveProfile: "text-runs-v3"`. The [typed example](../examples/table-shared-width.ts) edits a shared edge of a top-level table. The [CLI v4 manifest](cli-save.md#shared-table-border-widths) exposes each group as one target. Earlier profiles and manifests cannot edit individual owners of a confirmed conflict.
 
-This profile groups bottom and right edges of merges spanning at least two rows and two columns. The anchor and every facing ordinary cell must agree on a visible direct stroke. The complete, uniform perimeter can agree or carry a different visible stroke, as in the [PowerPoint sample](#powerpoint-interactive-border-edits). Every width needs its own direct source. A missing binding or a uniform four-sided Core stroke on any participant withholds the entire group. Other edges follow the merged-v2 rules.
+This profile groups bottom and right edges of merges spanning at least two rows and two columns. The anchor and every facing ordinary cell must agree on a visible direct stroke. Every perimeter segment must have a supported visible stroke. Their widths and colors can differ from the anchor and from one another. Every width needs its own direct source. A missing binding or a uniform four-sided Core stroke on any participant withholds the entire group. Other edges follow the merged-v2 rules.
 
 1. Select entries in `report.tableCellBorderWidthSources` by slide, element and `field.sharedEdge`. The group identifies its merged anchor by compact row and cell indices, side and span. Each entry's own `field` identifies the Core cell and side it represents. Its `expectedEmu` describes the actual XML attribute, which can differ from the preview.
 2. For a span of N, expect one merged anchor, N perimeter segments and N facing lines. Skip entries with a defined `segmentIndex` when editing Core. The anchor already represents those segments.
@@ -246,6 +246,14 @@ This profile groups bottom and right edges of merges spanning at least two rows 
 4. Reimport the result for the next edit. The group persists when all widths agree. Paint, dash and theme references remain untouched, so different perimeter colors can still trigger the preview fallback.
 
 The [Node and Chromium test](../../scripts/table-borders-parity.test.mjs) changes all five widths of the second slide's lower edge to 38,100 EMUs, compares every package payload and verifies both black 3 pt SVG segments on reimport. PowerPoint for Mac 16.104 opened this candidate without a visible repair prompt. After changing the control cell to `Bottom C!`, saving, closing and reopening, the lower edge remained continuous and black. All five XML widths remained 38,100 EMUs. The two continuation colors remained `AAAA00` and the other three lines retained `tx1`. Parser then changed the same group to 2 pt. The [execution record](../planning/execution-record.md#coordinated-shared-table-widths) records the file checks. This observation covers one bottom edge.
+
+### Unequal continuations after an anchor edit
+
+In the [PowerPoint sample](../../tests/fixtures/table-border-powerpoint-segmented.pptx), slide 2 has a 2 × 2 merge. The anchor and both ordinary cells on its right store 38,100 EMUs and theme text color. The two physical right segments still store 50,800 EMUs in green and 63,500 EMUs in blue. After a 3 pt right border was applied in Table Design, PowerPoint displayed a continuous black line on reopen.
+
+Parser uses the confirmed anchor for the merged side and records the conflicting perimeter as a preview fallback. Each source retains its own expected width. A shared change to 4.5 pt updates all five widths to 57,150 EMUs and leaves every paint declaration intact. PowerPoint 16.104 retained those widths and colors through a text edit, save and reopen.
+
+An absent or invisible anchor, missing or hidden segment, unsupported stroke or disagreeing neighbor prevents this override. Individual edits to distinct segments of a merged anchor remain unavailable. No-op and unrelated text saves preserve the original declarations.
 
 ### Impress merged border observations
 

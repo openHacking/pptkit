@@ -119,7 +119,7 @@ Copy the digest, version and target from `tableEditCandidates` and add a positiv
 }
 ```
 
-The row and compact cell index identify the merged anchor. Only `bottom` and `right` can be grouped. The expected value comes from the anchor and facing cells. Continuation XML can still contain an older width. The captured file digest covers those declarations. Do not include a span, member list or physical source coordinates. Parser supplies all group members on each import.
+The row and compact cell index identify the merged anchor. Only `bottom` and `right` can be grouped. The expected value comes from the anchor and facing cells. Continuation XML can still contain [several older widths](table-text-save.md#unequal-continuations-after-an-anchor-edit). The captured file digest covers those declarations. Do not include a span, member list or physical source coordinates. Parser supplies all group members on each import.
 
 For an edge spanning N cells, a changed width produces N + 1 logical changes and updates 2N + 1 physical attributes together. This example produces three changes and updates five widths. Inspect the new file before editing again. A stale baseline, duplicate target or attempt to address a single grouped owner blocks the entire batch, including unrelated edits. Shared widths can be combined with other v4 fields and a v3 text manifest.
 
