@@ -253,7 +253,19 @@ In the [PowerPoint sample](../../tests/fixtures/table-border-powerpoint-segmente
 
 Parser uses the confirmed anchor for the merged side and records the conflicting perimeter as a preview fallback. Each source retains its own expected width. A shared change to 4.5 pt updates all five widths to 57,150 EMUs and leaves every paint declaration intact. PowerPoint 16.104 retained those widths and colors through a text edit, save and reopen.
 
-An absent or invisible anchor, missing or hidden segment, unsupported stroke or disagreeing neighbor prevents this override. Individual edits to distinct segments of a merged anchor remain unavailable. No-op and unrelated text saves preserve the original declarations.
+An absent or invisible anchor, missing or hidden segment, unsupported stroke or disagreeing neighbor prevents this override. Shared-v3 does not edit distinct segments individually. No-op and unrelated text saves preserve the original declarations.
+
+### Individual merged border segments
+
+Use `tableCellBorderWidthSaveProfile: "segments-v4"` with content projection and `editSaveProfile: "text-runs-v3"`. This includes shared-v3. A confirmed PowerPoint whole-edge edit takes precedence over old continuation strokes.
+
+On a nonuniform side, an ordinary cell facing the merge can supply one visible segment. Its direct line and the physical perimeter stroke must match in width, paint, dash and endpoints. The first right or bottom segment also needs a matching anchor line when the anchor lies outside that perimeter. Hidden, disputed, implicit or unsupported lines and facing cells represented by a uniform stroke do not expose an independent segment target. A gap keeps its position in the numbering.
+
+1. In `report.tableCellBorderWidthSources`, select `field.segmentOf.role === "facing"`. The nested row and compact cell indices identify the merge. Its `side` and zero-based `index` locate the segment from left to right or top to bottom.
+2. Use the outer field's row, compact cell and side to change the facing cell's `style.borders[side].width` once, in points. The [typed example](../examples/table-segment-width.ts) shows both coordinate systems. Parser updates the facing and perimeter widths together, including the extra anchor when present. Each source counts against the binding limit.
+3. Use a positive width exactly representable in 1–20,116,800 EMUs. Reimport before the next change. Candidate validation rejects an edit that changes the Core representation, including turning a nonuniform side into one identical stroke (`save-candidate-invalid`). Paint and dash changes remain unsupported.
+
+The [CLI v5 manifest](cli-save.md#individual-table-border-segments) addresses the merge directly. [Node and Chromium tests](../../scripts/table-borders-parity.test.mjs) compare complete output bytes and verify all ten changed XML attributes for four segment edits.
 
 ### Impress merged border observations
 

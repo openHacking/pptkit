@@ -115,7 +115,13 @@ export async function analyzeTextEdits(
       const group = tableScalarPaths.get(target) ?? [];
       const field = binding.field;
       const previous = group.at(-1);
-      if (previous && (field.kind !== "border-width" || previous.field.kind !== "border-width" ||
+      if (previous && field.kind === "border-width" && field.segmentOf && previous.field.kind === "border-width" && previous.field.segmentOf) {
+        const a = previous.field.segmentOf, b = field.segmentOf;
+        if (a.rowIndex !== b.rowIndex || a.cellIndex !== b.cellIndex || a.side !== b.side || a.index !== b.index ||
+          previous.baseline !== binding.baseline || !(a.role === "facing" && b.role === "perimeter" || a.role === "perimeter" && b.role === "anchor" && b.index === 0)) {
+          throw new PptxImportError("save-candidate-invalid", "Inconsistent table segment binding.", binding.source);
+        }
+      } else if (previous && (field.kind !== "border-width" || previous.field.kind !== "border-width" ||
         field.uniform !== previous.field.uniform || binding.baseline !== previous.baseline ||
         (field.side === previous.field.side
           ? previous.field.segmentIndex === undefined || (!field.mergedAnchor && field.segmentIndex !== previous.field.segmentIndex + 1)

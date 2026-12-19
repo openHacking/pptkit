@@ -439,8 +439,9 @@ export async function prepareTextCandidate(
       margins: analysis.tableScalars.some(edit => edit.binding.field.kind === "margin"),
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
-      sharedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
-      mergedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentIndex !== undefined || field.mergedAnchor === true)),
+      sharedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.segmentOf)
+        ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
+      mergedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
       borderWidth: analysis.tableScalars.some(edit => edit.binding.field.kind === "border-width"),
       fill: analysis.tableScalars.some(edit => edit.binding.field.kind === "fill"),
       bindings: [],
@@ -462,7 +463,7 @@ export async function prepareTextCandidate(
         if (!actual || actual.slideId !== binding.slideId || actual.elementId !== binding.elementId ||
           tableScalarTarget(actual.field).path !== tableScalarTarget(binding.field).path || actual.namespace !== binding.namespace ||
           (binding.field.kind === "border-width" && (actual.field.kind !== "border-width" || actual.field.side !== binding.field.side || actual.field.segmentIndex !== binding.field.segmentIndex || actual.field.mergedAnchor !== binding.field.mergedAnchor ||
-            JSON.stringify(actual.field.sharedEdge) !== JSON.stringify(binding.field.sharedEdge))) ||
+            JSON.stringify(actual.field.segmentOf) !== JSON.stringify(binding.field.segmentOf) || JSON.stringify(actual.field.sharedEdge) !== JSON.stringify(binding.field.sharedEdge))) ||
           actual.expected !== replacement || actual.baseline !== value) {
           throw new PptxImportError("save-candidate-invalid", "Candidate table scalar value or source identity differs from its binding.", binding.source);
         }

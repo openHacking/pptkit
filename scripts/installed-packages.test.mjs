@@ -257,7 +257,7 @@ test("packed packages work in an isolated npm consumer through every declared en
     const result = process.platform === "win32" ? command("cmd.exe", ["/c", binary, "--help"], consumer) : command(binary, ["--help"], consumer);
     assert.match(result, /PPTKit/);
     const invoke = args => spawnSync(process.platform === "win32" ? "cmd.exe" : binary,
-      process.platform === "win32" ? ["/c", binary, ...args] : args, { cwd: consumer, encoding: "utf8", timeout: 30000 });
+      process.platform === "win32" ? ["/c", binary, ...args] : args, { cwd: consumer, encoding: "utf8", timeout: 30000, maxBuffer: 4000000 });
     await writeFile(path.join(consumer, 'description-occurrences.json'), JSON.stringify({ version: 'pptkit-authoring-v1', layouts: [{ id: 'l', name: 'Layout', elements: [{ id: 't', type: 'table', box: { x: 0, y: 0, width: 100, height: 50 }, columns: [100], rows: [{ cells: [{ content: 'A' }] }] }] }], slides: [{ id: 's', layoutId: 'l' }, { id: 'hidden', layoutId: 'l', showInheritedShapes: false }] }));
     const occurrences = invoke(['validate', 'description-occurrences.json', '--check-descriptions', '--description-occurrences', '--fail-on-missing-description', '--json']);
     assert.equal(occurrences.status, 1, occurrences.stderr); const occurrenceReport = JSON.parse(occurrences.stdout).report.descriptions;
@@ -497,6 +497,31 @@ test("packed packages work in an isolated npm consumer through every declared en
     const sharedSave = invoke(sharedArgs); assert.equal(sharedSave.status, 0, sharedSave.stderr);
     assert.deepEqual(JSON.parse(sharedSave.stdout).report.changes, JSON.parse(sharedDry.stdout).report.changes);
     assert.deepEqual(inspectShared("cli-shared-out.pptx").targets.map(t => t.expectedEmu), [57150, 25400]);
+    await cp(path.join(repoRoot, "tests/fixtures/table-borders.mjs"), path.join(consumer, "table-borders.mjs"));
+    command(process.execPath, ["--input-type=module", "-e", `
+      import { writeFile } from 'node:fs/promises';
+      import { createPresentation } from '@pptkit/core';
+      import { generatePptx } from '@pptkit/pptx-exporter';
+      import { segmentedBorderDeck } from './table-borders.mjs';
+      await writeFile('segments.pptx', (await generatePptx(segmentedBorderDeck(createPresentation))).bytes);
+    `], consumer);
+    const inspectSegments = file => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v5", "--json", "--max-output-bytes", "4000000"]);
+      assert.equal(result.status, 0, result.stderr);
+      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
+      assert.equal(version, "pptkit-table-edits-v5");
+      const segments = targets.filter(t => t.field.kind === "segment-border-width");
+      assert.equal(segments.length, 18);
+      return { version, sourceSha256, right: segments.filter(t => t.field.side === "right") };
+    };
+    const segments = inspectSegments("segments.pptx");
+    assert.deepEqual(segments.right.map(t => t.expectedEmu), [50800, 63500, 63500]);
+    await writeFile(path.join(consumer, "segments.json"), JSON.stringify({
+      version: segments.version, sourceSha256: segments.sourceSha256, edits: [{ ...segments.right[0], replacementEmu: 101600 }],
+    }));
+    const segmentSave = invoke(["save", "segments.pptx", "segments-out.pptx", "--mode", "edit", "--table-edits", "segments.json", "--json"]);
+    assert.equal(segmentSave.status, 0, segmentSave.stderr);
+    assert.deepEqual(inspectSegments("segments-out.pptx").right.map(t => t.expectedEmu), [101600, 63500, 63500]);
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);

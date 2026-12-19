@@ -255,7 +255,15 @@ export interface TableCellBorderWidthField {
   readonly segmentIndex?: number;
   /** Logical line on a merged anchor, alone or in addition to physical segments. */
   readonly mergedAnchor?: true;
-  /** shared-v3 only. All members on this table must change to one positive width together. */
+  /** segments-v4. The field addresses the facing Core cell. This identifies each linked XML line. */
+  readonly segmentOf?: {
+    readonly rowIndex: number;
+    readonly cellIndex: number;
+    readonly side: "left" | "right" | "top" | "bottom";
+    readonly index: number;
+    readonly role: "facing" | "perimeter" | "anchor";
+  };
+  /** shared-v3 and segments-v4. All members on this table must change to one positive width together. */
   readonly sharedEdge?: {
     readonly rowIndex: number;
     readonly cellIndex: number;
@@ -511,7 +519,7 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   /** Content with text-runs-v3 only. Replace existing literal RGB fills and explicit alpha. */
   tableCellFillSaveProfile?: "solid-rgb-v1";
   /** Content with text-runs-v3 only. Modify direct cell line widths, optionally including complete merged edges. */
-  tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3";
+  tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3" | "segments-v4";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

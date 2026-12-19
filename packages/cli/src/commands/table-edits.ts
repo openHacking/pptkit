@@ -3,19 +3,21 @@ import type { ImportedPresentation, TableCellBorderWidthField, TableCellFillFiel
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4" } as const;
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5" } as const;
 type Version = keyof typeof versions;
 export const tableSaveOptions = (version: Version) => ({
   editSaveProfile: "text-runs-v3",
   tableCellMarginSaveProfile: "direct-v1",
   tableGridSizeSaveProfile: "exact-v1",
   ...(version !== "v1" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
-  ...(version === "v4" ? { tableCellBorderWidthSaveProfile: "shared-v3" } as const :
+  ...(version === "v5" ? { tableCellBorderWidthSaveProfile: "segments-v4" } as const :
+    version === "v4" ? { tableCellBorderWidthSaveProfile: "shared-v3" } as const :
     version === "v3" ? { tableCellBorderWidthSaveProfile: "merged-v2" } as const : {}),
 } as const);
 type BorderField = Pick<TableCellBorderWidthField, "kind" | "rowIndex" | "cellIndex"> & { side: TableCellBorderWidthField["side"] | "all" };
 type SharedField = { kind: "shared-border-width" } & Omit<NonNullable<TableCellBorderWidthField["sharedEdge"]>, "span">;
-type Field = SharedField | BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type SegmentField = { kind: "segment-border-width" } & Omit<NonNullable<TableCellBorderWidthField["segmentOf"]>, "role">;
+type Field = SegmentField | SharedField | BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 type Target = { slideId: string; elementId: string; field: Field; expected: string | number };
 type Edit = Target & { replacement: string | number };
 const alignments = ["top", "middle", "bottom"] as const satisfies readonly NonNullable<TableCellStyleInput["verticalAlign"]>[];
@@ -23,8 +25,9 @@ const directions = ["horizontal", "rotate90", "rotate270", "eastAsianVertical", 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const index = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0);
 const ownerKey = (slideId: string, id: string) => JSON.stringify([slideId, id]);
-const numericField = (field: Field): field is TableScalarField | BorderField | SharedField => field.kind === "shared-border-width" || field.kind === "border-width" || field.kind === "margin" || field.kind === "size";
+const numericField = (field: Field): field is TableScalarField | BorderField | SharedField | SegmentField => field.kind === "segment-border-width" || field.kind === "shared-border-width" || field.kind === "border-width" || field.kind === "margin" || field.kind === "size";
 function targetKey({ slideId, elementId, field }: Target): string {
+  if (field.kind === "segment-border-width") return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, field.side, field.index]);
   if (field.kind === "size") return JSON.stringify([slideId, elementId, field.kind, field.axis, field.index]);
   return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, "side" in field ? field.side : field.property]);
 }
@@ -33,10 +36,14 @@ const invalid = (message: string): never => { throw new CliError("table-edits-in
 function parseField(value: unknown, version: Version): Field {
   if (record(value)) {
     const { kind, rowIndex, cellIndex, side, axis, index: track, property } = value;
+    if (version === "v5" && kind === "segment-border-width" && index(rowIndex) && index(cellIndex) && index(track) &&
+      (side === "left" || side === "right" || side === "top" || side === "bottom") && Object.keys(value).length === 5) {
+      return { kind, rowIndex, cellIndex, side, index: track };
+    }
     if (Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
       index(rowIndex) && index(cellIndex)) {
-      if (version === "v4" && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
-      if (kind === "margin" || (version === "v3" || version === "v4") && kind === "border-width") {
+      if ((version === "v4" || version === "v5") && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
+      if (kind === "margin" || (version === "v3" || version === "v4" || version === "v5") && kind === "border-width") {
         if (kind === "border-width" && side === "all") return { kind, rowIndex, cellIndex, side };
         if (side === "left" || side === "right" || side === "top" || side === "bottom") return { kind, rowIndex, cellIndex, side };
       }
@@ -55,7 +62,7 @@ function parseField(value: unknown, version: Version): Field {
 
 function readValue(field: Field, value: unknown): string | number {
   if (numericField(field)) {
-    const [min, max] = field.kind === "shared-border-width" ? [1, 20116800] : field.kind === "border-width" ? [0, 20116800] : field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
+    const [min, max] = field.kind === "segment-border-width" || field.kind === "shared-border-width" ? [1, 20116800] : field.kind === "border-width" ? [0, 20116800] : field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
     if (index(value) && value >= min && value <= max) return value;
     return invalid("Table values must be integer EMUs within the range for the selected field.");
   }
@@ -79,7 +86,7 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
   if (!record(value) || !version || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3 or v4 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4 or v5 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
   const edits = value.edits.map((edit: unknown) => {
@@ -107,12 +114,18 @@ function boundTargets(session: ImportedPresentation, version: Version, signal?: 
     for (const { slideId, elementId, field, expected } of session.report.tableCellTextLayoutSources ?? []) add({ slideId, elementId, field, expected });
     for (const { slideId, elementId, field, expected } of session.report.tableCellFillSources ?? []) add({ slideId, elementId, field, expected });
   }
-  if (version === "v3" || version === "v4") {
+  if (version === "v3" || version === "v4" || version === "v5") {
     // Segment widths can disagree with the displayed anchor. Only Core owners
     // contribute to the shared target's baseline and receive staged edits.
     for (const { slideId, elementId, field, expectedEmu } of session.report.tableCellBorderWidthSources ?? []) {
       checkAbort(signal);
       const { kind, rowIndex, cellIndex, uniform, side } = field;
+      if (field.segmentOf) {
+        const { role, ...segment } = field.segmentOf;
+        if (role === "facing") add({ slideId, elementId, expected: expectedEmu,
+          field: { kind: "segment-border-width", ...segment } }, [{ kind, rowIndex, cellIndex, side }]);
+        continue;
+      }
       if (field.sharedEdge) {
         if (field.segmentIndex !== undefined) continue;
         const edge = field.sharedEdge;
@@ -164,7 +177,7 @@ function replaceStyle(table: TableElementInput, field: TableCellTextLayoutField 
   else invalid("Table style values must match the selected fill property.");
 }
 
-function replaceValue(table: TableElementInput, field: Exclude<Field, SharedField>, expected: string | number, replacement: string | number): void {
+function replaceValue(table: TableElementInput, field: Exclude<Field, SharedField | SegmentField>, expected: string | number, replacement: string | number): void {
   if (!numericField(field)) return replaceStyle(table, field, expected, replacement);
   const before = Number(expected) / 12700, after = Number(replacement) / 12700;
   if (field.kind === "border-width") {
@@ -224,7 +237,7 @@ export function applyTableEdits(session: ImportedPresentation, { version, edits 
       table = table.children[i]!;
     }
     if (table.type !== "table" || table.id !== edit.elementId) throw new CliError("table-edits-target-unbound", "Imported table ancestry is inconsistent.", 3);
-    if (edit.field.kind === "shared-border-width") {
+    if (edit.field.kind === "shared-border-width" || edit.field.kind === "segment-border-width") {
       if (!target.members) throw new CliError("table-candidates-inconsistent", "Missing shared table owners.", 3);
       for (const member of target.members) {
         checkAbort(signal);

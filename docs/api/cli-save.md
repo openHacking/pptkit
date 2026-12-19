@@ -123,6 +123,34 @@ The row and compact cell index identify the merged anchor. Only `bottom` and `ri
 
 For an edge spanning N cells, a changed width produces N + 1 logical changes and updates 2N + 1 physical attributes together. This example produces three changes and updates five widths. Inspect the new file before editing again. A stale baseline, duplicate target or attempt to address a single grouped owner blocks the entire batch, including unrelated edits. Shared widths can be combined with other v4 fields and a v3 text manifest.
 
+## Individual table border segments
+
+Use `--table-values-v5` to discover [matched perimeter segments](table-text-save.md#individual-merged-border-segments) alongside shared widths. Larger reports may require a higher output limit.
+
+```sh
+pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v5 --max-output-bytes 4000000 --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --json
+```
+
+Copy the version, source digest and selected targets from `tableEditCandidates`. The following manifest changes just the upper right segment of the [two-slide fixture](../../tests/fixtures/table-borders.mjs) from 4 pt to 8 pt.
+
+```json
+{
+  "version": "pptkit-table-edits-v5",
+  "sourceSha256": "ca97a635d130fb2369ff832883feac76834e5e525dea8824ceae36a6be6f4e27",
+  "edits": [{
+    "slideId": "source-slide-256",
+    "elementId": "source-slide-256-object-2",
+    "field": { "kind": "segment-border-width", "rowIndex": 1, "cellIndex": 1, "side": "right", "index": 0 },
+    "expectedEmu": 50800,
+    "replacementEmu": 101600
+  }]
+}
+```
+
+The row and compact cell identify the merged anchor. Count segments from zero in physical grid order, including gaps. Each segment appears once. Its facing cell cannot be edited separately in v5. Duplicate targets, stale values and unsupported coordinates prevent publication of the entire batch. Widths must be positive integers up to 20,116,800 EMUs. Changes that collapse the side into a single identical stroke fail candidate validation.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

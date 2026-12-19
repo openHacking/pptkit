@@ -8,7 +8,14 @@ import type { XmlElement } from "../xml/read-xml.js";
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
 type SharedEdge = NonNullable<TableCellBorderWidthField["sharedEdge"]>;
-export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number; blockedSides?: Set<Side>; sharedEdges?: Partial<Record<Side, SharedEdge>> };
+type SegmentLink = { merge: TableMerge; side: Side; index: number; key: string; extra: boolean };
+export type TableMerge = {
+  row: number; column: number; rows: number; columns: number; cellIndex: number;
+  blockedSides?: Set<Side>;
+  sharedEdges?: Partial<Record<Side, SharedEdge>>;
+  segmentLinks?: Partial<Record<Side, SegmentLink>>;
+  segmentHints?: Set<Side>;
+};
 type Side = keyof typeof marginAttributes;
 export const tableVerticalAlign = { t: "top", ctr: "middle", b: "bottom" } as const;
 export const tableTextDirection = { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const;
@@ -41,7 +48,7 @@ export interface TableScalarCapture {
   fill: boolean;
   borderWidth: boolean;
   mergedBorders: boolean;
-  sharedBorders: boolean;
+  sharedBorders: boolean | "segments";
   bindings: TableScalarBinding[];
 }
 
@@ -65,12 +72,13 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
     const replacement = percentage ? `${percent}%` : String(units);
     return Object.is(value, percentage ? percent / 100 : units / 100000) ? { replacement, value } : undefined;
   }
+  if (field.kind === "border-width" && field.segmentOf && value === 0) return undefined;
   const emu = exactTableEmu(value, field.kind);
   return emu === undefined ? undefined : { replacement: String(emu), value: emu / 12700 };
 }
 
 export function tableScalarTarget(field: TableField) {
-  if (field.kind === "border-width") return { local: borderNames[field.side], attribute: "w",
+  if (field.kind === "border-width") return { local: borderNames[field.segmentOf && field.segmentOf.role !== "facing" ? field.segmentOf.side : field.side], attribute: "w",
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/${field.uniform ? "stroke" : "borders/" + field.side}/width` };
   if (field.kind === "margin") return { local: "tcPr", attribute: marginAttributes[field.side],
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/margin/${field.side}` };
@@ -187,19 +195,23 @@ export async function tableScalarSource(
     const path = `${tablePath}/${row.name}[${rowIndex + 1}]/${cellSource.node.name}[${columnIndex + 1}]/${rawProperties.node.name}[1]`;
     return { properties, rawProperties, path };
   };
+  type BorderBinding = TableBindingSource & { field: TableCellBorderWidthField; baseline: number };
   const borderBinding = async (owner: NonNullable<Awaited<ReturnType<typeof directProperties>>>, field: TableCellBorderWidthField, width: number) => {
     const { properties, rawProperties, path } = owner;
     const name = borderNames[field.side], line = sole(properties, name), original = sole(rawProperties.node, name);
     if (!line || !original) return;
     const target = await raw(line);
     if (target.node !== original || target.parent !== rawProperties.node) return;
-    return makeBinding(field, target, line, width, `${path}/${original.name}[1]`);
+    const source = bindSource(field, target, line, width, `${path}/${original.name}[1]`);
+    return source && { ...source, field, baseline: width };
   };
 
   // Observe only actual perimeter lines during the reader's validated row-major walk.
-  const segments = new Map<TableMerge, Partial<Record<Side, TableScalarBinding[]>>>();
+  type Slot = { binding: BorderBinding; key: string | undefined };
+  const segments = new Map<TableMerge, Partial<Record<Side, Map<number, Slot>>>>();
+  const hints = new Map<TableMerge, Partial<Record<Side, BorderBinding>>>();
   let pending = 0;
-  const observeSegment = capture.mergedBorders ? async (merge: TableMerge, cell: XmlElement, row: number, column: number, side: Side, width: number) => {
+  const observeSegment = capture.mergedBorders ? async (merge: TableMerge, cell: XmlElement, row: number, column: number, side: Side, width: number, key?: string) => {
     const physical = await directCell(cell, row, column);
     const owner = physical && await directProperties(cell, row, column, physical);
     if (!owner) return;
@@ -208,15 +220,29 @@ export async function tableScalarSource(
     if (!binding) return;
     if (++pending > maxSegments) throw new PptxImportError("import-limit-exceeded", "Merged perimeter lines exceed maxReportFindings.", source);
     const edges = segments.get(merge) ?? {};
-    (edges[side] ??= []).push(binding);
+    (edges[side] ??= new Map()).set(segmentIndex, { binding, key });
     segments.set(merge, edges);
   } : undefined;
 
   // Publish a group only after every physical source, including the facing
   // cells later in row-major order, has passed direct XML identity checks.
   const sharedLines = new Map<SharedEdge, TableScalarBinding[]>();
+  const facingLines: { link: SegmentLink; binding: BorderBinding }[] = [];
   let staged = 0;
   const finishSharedBorders = async () => {
+    for (const { link: { merge, side, index, key, extra }, binding } of facingLines) {
+      await checkpoint();
+      const slot = segments.get(merge)?.[side]?.get(index);
+      const hint = extra ? hints.get(merge)?.[side] : undefined;
+      if (slot?.key !== key || slot.binding.baseline !== binding.baseline || (extra && (!hint || hint.baseline !== binding.baseline))) continue;
+      const publish = (line: BorderBinding, role: "facing" | "perimeter" | "anchor") => {
+        const segmentOf = { rowIndex: merge.row, cellIndex: merge.cellIndex, side, index, role };
+        record({ ...line, field: { ...binding.field, segmentOf }, baseline: binding.baseline });
+      };
+      publish(binding, "facing");
+      publish(slot.binding, "perimeter");
+      if (hint) publish(hint, "anchor");
+    }
     for (const [edge, lines] of sharedLines) {
       await checkpoint();
       if (lines.length !== 2 * edge.span + 1) continue;
@@ -234,6 +260,24 @@ export async function tableScalarSource(
       let complete = 0;
       for (const side of Object.keys(borderNames) as Side[]) {
         const stroke = uniform ? style.stroke : style.borders?.[side], width = stroke?.width;
+        if (owner && merge.segmentHints?.has(side)) {
+          const first = physicalAnchor?.[side]?.width;
+          const hint = first !== undefined && await borderBinding(owner, { kind: "border-width", rowIndex, cellIndex, side, uniform: false }, first);
+          if (hint) {
+            const lines = hints.get(merge) ?? {};
+            lines[side] = hint;
+            hints.set(merge, lines);
+          }
+        }
+        const link = merge.segmentLinks?.[side];
+        if (link && owner && width !== undefined && !uniform) {
+          const binding = await borderBinding(owner, { kind: "border-width", rowIndex, cellIndex, side, uniform }, width);
+          if (binding) {
+            if (++staged > maxSegments) throw new PptxImportError("import-limit-exceeded", "Linked border lines exceed maxReportFindings.", source);
+            facingLines.push({ link, binding });
+          }
+          continue;
+        }
         const sharedEdge = capture.sharedBorders ? merge.sharedEdges?.[side] : undefined;
         if (width === undefined || (sharedEdge ? uniform : merge.blockedSides?.has(side))) continue;
         const field = { kind: "border-width", rowIndex, cellIndex, side, uniform, ...(sharedEdge ? { sharedEdge } : {}) } as const;
@@ -243,7 +287,7 @@ export async function tableScalarSource(
           continue;
         }
         const edge = segments.get(merge)?.[side];
-        if (edge?.length !== (side === "left" || side === "right" ? merge.rows : merge.columns)) continue;
+        if (edge?.size !== (side === "left" || side === "right" ? merge.rows : merge.columns)) continue;
         // Right/bottom anchor lines can be additional logical hints outside the perimeter.
         const extra = (side === "right" && merge.columns > 1) || (side === "bottom" && merge.rows > 1);
         let hint: TableScalarBinding | undefined;
@@ -253,12 +297,12 @@ export async function tableScalarSource(
           if (!hint) continue;
         }
         const start = lines.length;
-        for (const binding of edge) {
+        for (const { binding } of edge.values()) {
           await checkpoint();
-          if (binding.field.kind !== "border-width" || (!sharedEdge && binding.baseline !== width)) break;
+          if (!sharedEdge && binding.baseline !== width) break;
           lines.push({ ...binding, field: { ...binding.field, ...field }, baseline: width });
         }
-        if (lines.length - start !== edge.length) { lines.length = start; continue; }
+        if (lines.length - start !== edge.size) { lines.length = start; continue; }
         if (hint) lines.push(hint);
         complete++;
       }

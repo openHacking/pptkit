@@ -1135,3 +1135,91 @@ test("missing, hidden, unsupported or unconfirmed segments never authorize a mer
     assert.equal(session.report.tableCellBorderWidthSources.filter(s => s.field.sharedEdge?.side === "right").length, 5);
   }
 });
+
+const segmentProfile = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4" };
+function segmentedWidths(first = "12700", second = "25400") {
+  return conflictingBorders(line("T", second), line("L", second))
+    .replace(line("R", "63500"), line("R", first)).replace(line("R", "63500"), line("R", second))
+    .replace(line("B", "63500"), line("B", first)).replace(line("B", "63500"), line("B", second))
+    .replaceAll("w='12700'", "w='" + first + "'");
+}
+
+test("segments-v4 links individual widths to exact slots and only the first anchor hint in both dialects", async () => {
+  for (const strict of [false, true]) {
+    let first = "12700", second = "25400", bytes = encodeStructure(tableFixture(segmentedWidths(), strict));
+    for (const [index, next] of [[0, "63501"], [1, "38100"], [0, "12700"]]) {
+      const session = await importPptx(bytes, segmentProfile);
+      try {
+        const links = session.report.tableCellBorderWidthSources.filter(s => s.field.segmentOf);
+        assert.equal(links.length, 10);
+        for (const side of ["right", "bottom"]) {
+          const group = links.filter(s => s.field.segmentOf.side === side && s.field.segmentOf.index === index);
+          assert.deepEqual(group.map(s => s.field.segmentOf.role), index ? ["facing", "perimeter"] : ["facing", "perimeter", "anchor"]);
+          assert.ok(group.every(s => s.expectedEmu === Number(index ? second : first)));
+        }
+        const noop = await session.prepareSave({ mode: "no-op" });
+        assert.equal(digest((await session.save(noop.plan)).bytes), digest(bytes));
+        modify(session, 2, table => {
+          table.rows[index].cells[index ? 0 : 1].style.borders.left.width = Number(next) / 12700;
+          table.rows[2].cells[index].style.borders.top.width = Number(next) / 12700;
+        });
+        const saved = await save(session);
+        assert.equal(saved.report.changes.length, 2);
+        unchanged(bytes, saved.bytes);
+        if (index) second = next; else first = next;
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(segmentedWidths(first, second), strict).parts["deck/z.xml"]);
+        bytes = saved.bytes;
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("segments-v4 withholds disputed facing lines, rejects zero and keeps whole-edge precedence", async t => {
+  const markup = segmentedWidths("38100");
+  const legacy = await open(tableFixture(markup), sharedBorderProfile);
+  t.after(() => legacy.dispose());
+  assert.ok(!legacy.report.tableCellBorderWidthSources.some(s => s.field.segmentOf));
+  for (const replacement of ["", line("R"), line("R", "25400").replace("456789", "EEEEEE")]) {
+    const partial = await open(tableFixture(markup.replace(line("R", "25400"), replacement)), segmentProfile);
+    t.after(() => partial.dispose());
+    assert.ok(!partial.report.tableCellBorderWidthSources.some(({ field: f }) => f.rowIndex === 1 && f.cellIndex === 0 && f.side === "left"), replacement);
+    modify(partial, 2, table => { table.rows[1].cells[0].style.borders.left.width = 4; });
+    edit(partial, 0, 0, "Do not save");
+    assert.equal((await partial.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+  const whole = await open(tableFixture(conflictingBorders().replace(line("R", "63500"), line("R", "50800"))), segmentProfile);
+  t.after(() => whole.dispose());
+  assert.equal(whole.report.tableCellBorderWidthSources.filter(s => s.field.sharedEdge).length, 10);
+  assert.ok(!whole.report.tableCellBorderWidthSources.some(s => s.field.segmentOf));
+  const session = await open(tableFixture(markup), segmentProfile);
+  t.after(() => session.dispose());
+  const set = width => modify(session, 2, table => { table.rows[0].cells[1].style.borders.left.width = width; });
+  set(0);
+  assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  set(2);
+  await assert.rejects(session.prepareSave({ mode: "edit" }), code("save-candidate-invalid")); // uniform side changes the Core projection
+  set(4);
+  await save(session);
+});
+
+test("segments-v4 writes single-row and single-column starts once without aliasing the anchor", async t => {
+  const slot = (attributes, lines, text) => cell({ attributes, properties: `<a:tcPr>${lines}</a:tcPr>`, ...(text ? { text } : { body: "" }) });
+  for (const horizontal of [false, true]) {
+    const make = width => table({ columns: [50, 50], rows: horizontal ? [
+      tableRow([slot('gridSpan="2"', line("B", width), "Merged"), slot('hMerge="1"', line("B", "25400"))]),
+      tableRow([slot("", line("T", width), "One"), slot("", line("T", "25400"), "Two")], 30),
+    ] : [
+      tableRow([slot('rowSpan="2"', line("R", width), "Merged"), slot("", line("L", width), "One")]),
+      tableRow([slot('vMerge="1"', line("R", "25400")), slot("", line("L", "25400"), "Two")], 30),
+    ] });
+    const s = await open(tableFixture(make("12700")), segmentProfile);
+    t.after(() => s.dispose());
+    assert.deepEqual(s.report.tableCellBorderWidthSources.map(item => item.field.segmentOf.role), ["facing", "perimeter", "facing", "perimeter"]);
+    modify(s, 2, table => {
+      const facing = horizontal ? table.rows[1].cells[0] : table.rows[0].cells[1];
+      facing.style.borders[horizontal ? "top" : "left"].width = 3;
+    });
+    const saved = await save(s);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(make("38100")).parts["deck/z.xml"]);
+  }
+});

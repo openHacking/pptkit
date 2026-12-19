@@ -14,7 +14,7 @@ export interface ContentTableTextRun extends ContentTextRun {
 }
 
 type Fields = Pick<TableElementInput, "type" | "columns" | "rows" | "nativeFirstRowStyle" | "nativeTableStyleFlags" | "nativeTableStylePreset">;
-type ObserveSegment = (merge: Merge, cell: XmlElement, row: number, column: number, side: TableCellEdge, width: number) => Promise<void>;
+type ObserveSegment = (merge: Merge, cell: XmlElement, row: number, column: number, side: TableCellEdge, width: number, key?: string) => Promise<void>;
 
 /** Convert physical DrawingML grid cells into Core's compact, anchor-only rows. */
 export async function contentTable(
@@ -25,7 +25,7 @@ export async function contentTable(
   fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1",
   recordCell?: (cell: XmlElement, merge: Merge, style: TableCellStyleInput, physicalAnchor?: Borders) => Promise<void>,
   observeSegment?: ObserveSegment,
-  captureSharedBorders = false,
+  captureSharedBorders: boolean | "segments" = false,
 ): Promise<{ fields: Fields; previewFallback: boolean } | { reason: string }> {
   const graphic = r.one(node, r.a, "graphic"), data = graphic ? r.one(graphic, r.a, "graphicData") : undefined;
   const uri = data ? attribute(data, "uri") : undefined;
@@ -164,7 +164,7 @@ type Observation = {
   missingOrHidden?: boolean; confirmedAnchor?: StrokeStyleInput;
 };
 /** Stream physical borders with O(columns + anchors) state, never a source rectangle allocation. */
-async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number, r: ContentReader, checkpoint: () => Promise<void>, captureSharedBorders: boolean, sourceStyle?: SourceTableStyle, observeSegment?: ObserveSegment) {
+async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number, r: ContentReader, checkpoint: () => Promise<void>, captureSharedBorders: boolean | "segments", sourceStyle?: SourceTableStyle, observeSegment?: ObserveSegment) {
   const entries = new Map<Merge, Record<TableCellEdge, Observation>>(), active: (Merge | undefined)[] = new Array(columns);
   const anchorBorders = new Map<Merge, Borders>(), continuationBorders = new Set<Merge>();
   for (let row = 0; row < sourceRows.length; row++) {
@@ -200,8 +200,8 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
         if (canShare && !visiblePaint(border)) observation.missingOrHidden = true;
         const mayOverride = captureSharedBorders && canShare && !observation.missingOrHidden && visiblePaint(anchorBorders.get(merge)![side]) !== undefined;
         if (observeSegment && (merge.rows > 1 || merge.columns > 1) && border?.width !== undefined &&
-          (mayOverride || observation.equal && (!observation.seen || observation.key === key))) {
-          await observeSegment(merge, cell, row, column, side, border.width);
+          (captureSharedBorders === "segments" || mayOverride || observation.equal && (!observation.seen || observation.key === key))) {
+          await observeSegment(merge, cell, row, column, side, border.width, captureSharedBorders === "segments" ? visibleBorderKey(border) : undefined);
         }
         if (!observation.seen) { observation.seen = true; if (key !== undefined) observation.key = key; if (border !== undefined) observation.first = border; }
         else if (observation.key !== key && observation.equal) {
@@ -211,7 +211,7 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
       }
     }
   }
-  const borderFallback = continuationBorders.size > 0 && await projectSharedBorders(anchors, columns, entries, anchorBorders, r, checkpoint, captureSharedBorders);
+  const borderFallback = continuationBorders.size > 0 && await projectSharedBorders(anchors, columns, entries, anchorBorders, r, checkpoint, captureSharedBorders, continuationBorders);
   const result = new Map<Merge, Borders>();
   for (const [merge, observations] of entries) {
     await checkpoint();
@@ -251,7 +251,8 @@ function visibleBorderKey(stroke: StrokeStyleInput | undefined) {
 // edge. Only use the anchor when every facing ordinary cell confirms it.
 async function projectSharedBorders(
   anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number,
-  entries: Map<Merge, Record<TableCellEdge, Observation>>, direct: Map<Merge, Borders>, r: ContentReader, checkpoint: () => Promise<void>, captureSharedBorders: boolean,
+  entries: Map<Merge, Record<TableCellEdge, Observation>>, direct: Map<Merge, Borders>, r: ContentReader, checkpoint: () => Promise<void>,
+  captureSharedBorders: boolean | "segments", continuationBorders: ReadonlySet<Merge>,
 ) {
   const ordinary = new Map<number, { node: XmlElement; merge: Merge }>();
   for (const row of anchors) for (const entry of row) {
@@ -300,6 +301,35 @@ async function projectSharedBorders(
       for (const neighbor of neighbors) (neighbor.blockedSides ??= new Set()).add(facing);
       r.note(line, `Merged ${side} border differs from the perimeter. Preview uses the anchor confirmed by all adjacent cells. Independent width edits are unavailable.`);
       fallback = true;
+    }
+  }
+  // Unequal sides have no single logical stroke. Link each ordinary facing
+  // edge to its own physical slot, unless a whole-edge edit took precedence.
+  if (captureSharedBorders === "segments") for (const merge of continuationBorders) {
+    await checkpoint();
+    const borders = entries.get(merge)!;
+    for (const [side, facing] of [["left", "right"], ["right", "left"], ["top", "bottom"], ["bottom", "top"]] as const) {
+      const perimeter = borders[side];
+      if (perimeter.equal || perimeter.confirmedAnchor) continue;
+      const horizontal = side === "top" || side === "bottom";
+      const extra = side === "right" && merge.columns > 1 || side === "bottom" && merge.rows > 1;
+      for (let i = 0; i < (horizontal ? merge.columns : merge.rows); i++) {
+        await checkpoint();
+        const x = merge.column + (horizontal ? i : side === "left" ? -1 : merge.columns);
+        const y = merge.row + (!horizontal ? i : side === "top" ? -1 : merge.rows);
+        if (x < 0 || x >= columns) continue;
+        const other = ordinary.get(y * columns + x)?.merge;
+        if (!other || other.blockedSides?.has(facing)) continue;
+        // Do not fall back to a one-sided edit if either owner fails validation.
+        (other.blockedSides ??= new Set()).add(facing);
+        const key = visibleBorderKey(direct.get(other)![facing]);
+        if (!key || merge.blockedSides?.has(side)) continue;
+        if (i === 0 && extra) {
+          if (key !== visibleBorderKey(direct.get(merge)![side])) continue;
+          (merge.segmentHints ??= new Set()).add(side);
+        }
+        (other.segmentLinks ??= {})[facing] = { merge, side, index: i, key, extra: i === 0 && extra };
+      }
     }
   }
   return fallback;

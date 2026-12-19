@@ -14,7 +14,7 @@ Independent native output exposed a missing-perimeter bug: writing only physical
 
 Office ignores graphic-frame rotation/flips. Fresh transformed tables use a native group holding the authored root identity/action and a private editable table child. This keeps the intended group transform in a supported OOXML location; it introduces a documented hierarchy change and does not certify all applications. Named LibreOffice PDF geometry/flip discrepancies remain partial.
 
-Parser projects supported direct unequal/incomplete edges sparsely; full uniform merged sides can aggregate from continuation hints. Heterogeneous/missing segments remain source-only and original source bytes remain preserved. Legacy anchor-only merges keep their established projection. Source style and structural edits stay blocked.
+Parser projects supported direct unequal/incomplete edges sparsely; full uniform merged sides can aggregate from continuation hints. Heterogeneous/missing segments remain source-only and original source bytes remain preserved. Legacy anchor-only merges keep their established projection. [Segments-v4](../../api/table-text-save.md#individual-merged-border-segments) binds matching XML widths to an ordinary facing cell when the merged side has no single Core stroke. Each segment has one editable Core path and two or three physical sources. Reprojection must preserve the path, source roles and document snapshot. Structural edits remain blocked.
 
 ## Alternatives, consequences and evidence
 
