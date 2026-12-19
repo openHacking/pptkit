@@ -60,12 +60,23 @@ export function tableStyleProperties(namespace: string, checkpoint: () => Promis
     const value = r.stroke(parent, name)!, fill = await paint(line, data, scope, region, placeholder);
     for (const [key, neutral] of [["cap", "flat"], ["cmpd", "sng"], ["algn", "ctr"]] as const) if (attribute(line, key) === neutral) r.attr(line, key);
     const miter = r.one(line, namespace, "miter");
+    // PowerPoint emits a round join on straight table edges. Preserve the join
+    // in the source without treating it as a rounded cap or an arrowhead.
+    const lineChildren = children(line);
+    const rounds = lineChildren.filter(child => child.namespaceUri === namespace && child.local === "round");
+    const round = rounds[0];
     let unsupportedJoin = false;
+    if (round) {
+      unsupportedJoin = parent.local !== "tcPr" || parent.namespaceUri !== namespace || rounds.length !== 1 || !!miter ||
+        round.attributes.some(a => a.namespaceUri !== "http://www.w3.org/2000/xmlns/") ||
+        round.children.some(child => child.kind !== "comment" && (child.kind !== "text" || child.value.trim() !== ""));
+      if (!unsupportedJoin) r.known(round);
+    }
     if (miter) {
       r.known(miter); if (attribute(miter, "lim") !== undefined) r.number(miter, "lim", 0, 2147483647);
-      unsupportedJoin = children(miter).length > 0 || miter.attributes.some(a => a.namespaceUri !== "http://www.w3.org/2000/xmlns/" && (a.namespaceUri !== "" || a.local !== "lim"));
+      unsupportedJoin ||= children(miter).length > 0 || miter.attributes.some(a => a.namespaceUri !== "http://www.w3.org/2000/xmlns/" && (a.namespaceUri !== "" || a.local !== "lim"));
     }
-    const unsupported = unsupportedJoin || children(line).some(n => n.namespaceUri !== namespace || !["solidFill", "noFill", "prstDash", "headEnd", "tailEnd", "miter"].includes(n.local)) || line.attributes.some(a => a.namespaceUri !== "http://www.w3.org/2000/xmlns/" && (a.namespaceUri !== "" || !(a.local === "w" || a.local === "cmpd" && a.value === "sng" || a.local === "cap" && a.value === "flat" || a.local === "algn" && a.value === "ctr"))) || (value.beginArrow !== undefined && value.beginArrow !== "none") || (value.endArrow !== undefined && value.endArrow !== "none") || (r.one(line, namespace, "prstDash") !== undefined && value.dash === undefined);
+    const unsupported = unsupportedJoin || lineChildren.some(n => n.namespaceUri !== namespace || !["solidFill", "noFill", "prstDash", "headEnd", "tailEnd", "miter", "round"].includes(n.local)) || line.attributes.some(a => a.namespaceUri !== "http://www.w3.org/2000/xmlns/" && (a.namespaceUri !== "" || !(a.local === "w" || a.local === "cmpd" && a.value === "sng" || a.local === "cap" && a.value === "flat" || a.local === "algn" && a.value === "ctr"))) || (value.beginArrow !== undefined && value.beginArrow !== "none") || (value.endArrow !== undefined && value.endArrow !== "none") || (r.one(line, namespace, "prstDash") !== undefined && value.dash === undefined);
     if (unsupported || !fill || fill.status === "unsupported") return { ...blocked(data, line, fill?.reason ?? "Unsupported or incomplete table line blocks an older border.", region), ...(fill?.resolvedFrom?.length ? { resolvedFrom: fill.resolvedFrom } : {}) };
     return { source: at(data, line), status: "mapped", value: { ...value, paint: fill.value as PaintInput }, ...(region ? { region } : {}), ...(fill.resolvedFrom?.length ? { resolvedFrom: fill.resolvedFrom } : {}) };
   };

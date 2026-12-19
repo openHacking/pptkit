@@ -274,3 +274,44 @@ test("merged-v2 updates Exporter anchor hints with all perimeter segments in Nod
   }, { input: Array.from(input), options, updates });
   assert.deepEqual(result, { bytes: Array.from(saved.bytes), targets, changes: saved.report.changes });
 });
+
+test("PowerPoint round joins retain the visible ordinary edge and expose no conflicting merged bottom edit", async t => {
+  const bytes = await readFile(new URL("../tests/fixtures/table-border-powerpoint-edit.pptx", import.meta.url));
+  const parts = readGeneratedZip(bytes);
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "merged-v2" };
+  const session = await importPptx(bytes, options);
+  t.after(() => session.dispose());
+  const [ordinary, merged] = session.document.slides;
+  const left = ordinary.elements[0].rows[0].cells[0].style.borders.left;
+  assert.equal(left.width, 2.25);
+  assert.deepEqual(left.paint, { type: "solid", color: "000000", opacity: 1 });
+  const targets = session.report.tableCellBorderWidthSources;
+  assert.equal(targets.some(item => item.slideId === merged.id && item.field.rowIndex === 0 && item.field.cellIndex === 0 && item.field.side === "bottom"), false);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const preview = await renderPresentationToSvg(session.document);
+  await page.setContent(preview.slides[0].svg);
+  const edge = page.locator('[data-pptkit-table-border="v:0:0"]');
+  assert.equal(await edge.getAttribute("stroke-width"), "2.25");
+  assert.equal(await edge.getAttribute("stroke"), "#000000");
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ bytes, slides, options }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(bytes), options);
+    try {
+      const cells = slides.map(xml => Array.from(new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS("*", "tc")));
+      const width = (cell, side) => cell.getElementsByTagNameNS("*", "ln" + side)[0].getAttribute("w");
+      return {
+        left: session.document.slides[0].elements[0].rows[0].cells[0].style.borders.left,
+        targets: session.report.tableCellBorderWidthSources,
+        ordinary: width(cells[0][0], "L"),
+        span: ["rowSpan", "gridSpan"].map(key => cells[1][0].getAttribute(key)),
+        bottom: [0, 3, 4].map(i => width(cells[1][i], "B")),
+        neighbors: [6, 7].map(i => width(cells[1][i], "T")),
+        wide: [0, 2, 5, 8].map(i => width(cells[2][i], "R")),
+      };
+    } finally { session.dispose(); }
+  }, { bytes: Array.from(bytes), slides: [1, 2, 3].map(i => parts.get(`ppt/slides/slide${i}.xml`).toString()), options });
+  assert.deepEqual(actual, { left, targets, ordinary: "28575", span: ["2", "2"], bottom: ["57150", "63500", "63500"],
+    neighbors: ["57150", "57150"], wide: Array(4).fill("76200") });
+});

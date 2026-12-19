@@ -3454,3 +3454,11 @@ Review covered unequal or implicit segments, conflicting anchor declarations, ac
 [Table manifest v3](../api/cli-save.md#table-border-widths) includes v2 targets plus one target per bound logical border width. Strict and Transitional grouped tables verify mixed edits, exact XML, unchanged unrelated payloads, create-only publication and reopen. The installed executable edits horizontal and vertical anchors and a compact cell after a continuation in a [PowerPoint sample](../../tests/fixtures/corpus-table-powerpoint-fresh-interactive.pptx). Independent physical slot checks verify the slide XML.
 
 Review covered stale values, duplicate targets with reordered keys, out-of-range and fractional EMUs, old manifest versions, attempts to address a physical segment and switching between uniform and separate sides. Existing v1 and v2 inspection stays scoped. These tests reuse a native input and do not establish interactive border editing in PowerPoint.
+
+## Interactive PowerPoint border editing — IMP-09.2.5.1
+
+[Native save and reopen](../api/table-text-save.md#powerpoint-interactive-border-edits) revealed that PowerPoint emits an empty round join even on a straight edge. Parser previously suppressed the entire border. The shared table line reader now accepts this join only for direct cell lines. The theme matrix rejection test continues to guard inherited lines. Strict and Transitional tests verify width and paint, lexical preservation, and rejection of duplicate, conflicting, nonempty or foreign joins, round caps, compound strokes and arrowheads.
+
+An additional regression checks that an unsupported line projected as zero cannot acquire edit authority from a coincident raw zero. Valid explicit zero widths remain editable.
+
+The PowerPoint file also demonstrates divergent merged anchor and continuation widths. Chromium independently checks the source slots, SVG and Parser discovery. CLI rejects a transaction containing the conflicting side, then changes the ordinary edge and a consistent four-location merged edge over three rounds with exact package payload comparisons. The final round restores the baseline. Shared border precedence remains open.

@@ -179,6 +179,11 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
         const border = properties ? sourceStyle ? await sourceStyle.stroke(properties, borderNames[side]) : r.stroke(properties, borderNames[side]) : undefined;
         if (anchor && border !== undefined) { const copy = { ...border, paint: border.paint ?? { type: "none" as const } }; sourceStyle?.copyStroke(border, copy); anchorBorders.get(merge)![side] = copy; }
         const outer = side === "left" ? column === merge.column : side === "right" ? column === merge.column + merge.columns - 1 : side === "top" ? row === merge.row : row === merge.row + merge.rows - 1;
+        // Unsupported lines project to zero width. A matching raw zero must
+        // never turn that fallback into an editable direct width.
+        if ((anchor || outer) && border && sourceStyle && !sourceStyle.isMappedStroke(border)) {
+          (merge.blockedSides ??= new Set()).add(side);
+        }
         if (!outer) {
           if (!anchor && border?.paint?.type === "solid" && (border.paint.opacity ?? 1) > 0 && (border.width ?? 1) > 0) r.note(properties!, "A visible physical line inside a merged cell has no Core logical-edge counterpart.");
           continue;

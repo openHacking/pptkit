@@ -233,3 +233,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Merged border width edits](../api/table-text-save.md#merged-cell-border-widths) advance IMP-09.2.5.1 for anchor-only and segmented source tables. Node and Chromium agree on physical perimeter and matching anchor changes. Impress resaves expose continuation formatting and whole-grid collapse limits.
 
 [CLI table edits v3](../api/cli-save.md#table-border-widths) advance ECO-02.2 with ordinary and merged border widths. One manifest edit selects a logical width. The installed CLI exercises both merge directions and a cell after a vertical continuation in a retained PowerPoint file.
+
+[PowerPoint border editing](../api/table-text-save.md#powerpoint-interactive-border-edits) advances IMP-09.2.5.1. Direct cell lines with an empty round join retain their paint and width. Three CLI rounds preserve unrelated payloads. A native merged edge with stale continuation widths remains unavailable.

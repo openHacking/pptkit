@@ -7,7 +7,7 @@ import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
-export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number };
+export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number; blockedSides?: Set<Side> };
 type Side = keyof typeof marginAttributes;
 export const tableVerticalAlign = { t: "top", ctr: "middle", b: "bottom" } as const;
 export const tableTextDirection = { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const;
@@ -221,7 +221,7 @@ export async function tableScalarSource(
       let complete = 0;
       for (const side of Object.keys(borderNames) as Side[]) {
         const stroke = uniform ? style.stroke : style.borders?.[side], width = stroke?.width;
-        if (width === undefined) continue;
+        if (width === undefined || merge.blockedSides?.has(side)) continue;
         const field = { kind: "border-width", rowIndex, cellIndex, side, uniform } as const;
         if (!physicalAnchor) {
           const binding = owner && await borderBinding(owner, merged ? { ...field, mergedAnchor: true } : field, width);

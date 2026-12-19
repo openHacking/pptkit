@@ -215,13 +215,13 @@ Read `report.tableCellBorderWidthSources` for the slide and table identities, ze
 
 - With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Preflight blocks this change.
 - With `field.uniform === true`, edit `style.stroke.width` once. All four lines must have direct, matching widths. The report lists four sources, and one logical `tableCellBorderWidth` change records the sides and before/after point values.
-- In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
+- In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. Both profiles exclude unsupported lines even when their fallback width happens to equal an explicit zero. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
 
 ### Native border width observations
 
 A two-cell table with solid blue one-point lines was edited through Parser to give the first cell a three-point stroke. LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) converted the resulting PPTX to PPTX three times in headless mode. On the first resave each edited edge changed from 38,100 to 38,160 EMUs and each control edge from 12,700 to 12,240 EMUs. Both sets stayed stable on the next two resaves. Parser then saved the first cell at two points from each of the three files. Independent ZIP inspection compared all 15 payloads per file and found only the four expected replacements to 25,400 EMUs.
 
-The [PowerPoint fill fixture](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) has twelve explicit line widths. The [parity test](../../scripts/table-save-parity.test.mjs) rebinds them and changes the first four alongside RGB and alpha. A dedicated interactive PowerPoint border edit remains open.
+The [PowerPoint fill fixture](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) has twelve explicit line widths. The [parity test](../../scripts/table-save-parity.test.mjs) rebinds them and changes the first four alongside RGB and alpha. The [interactive border sample](#powerpoint-interactive-border-edits) covers an ordinary left edge and a merged bottom edge.
 
 ## Merged cell border widths
 
@@ -241,3 +241,17 @@ LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) resaved the [border deck](../..
 On slide 2, Impress kept the 2 × 2 span in its 3 × 3 grid. It changed the bottom anchor width from 63,500 to 63,360 EMUs, removed the explicit bottom widths on both continuations and added continuation text formatting. Parser kept the table source-only on all three reimports.
 
 On slide 3, Impress collapsed the wholly merged 3 × 3 grid to a single ordinary cell. The right and bottom widths became 76,320 and 63,360 EMUs. Both slides retained their first-resave structure and widths through round three. A subsequent Parser edit to the ordinary cell's right edge changed only that attribute in each resaved package. These observations leave native merge preservation open.
+
+### PowerPoint interactive border edits
+
+PowerPoint for Mac 16.104 (16.104.25121423) on macOS 26.5 (25F71) opened a three-slide [border deck](../../tests/fixtures/table-borders.mjs) generated with `theme: false`. Before native editing, CLI table manifest v3 set the first cell's left border on slide 1 to 6 pt, the 2 × 2 anchor's bottom border on slide 2 to 5 pt, and the wholly merged 3 × 3 table's right and bottom borders on slide 3 to 6 and 5 pt. On slide 2 the lower edge initially displayed two different thicknesses. The neighboring cells still had their own 2 pt top borders.
+
+In Table Design, the pen weight and border commands applied a 4.5 pt bottom border to the merged cell on slide 2 and a 2.25 pt left border to the first cell on slide 1. The presentation was saved, closed and reopened without a visible repair prompt. The [retained file](../../tests/fixtures/table-border-powerpoint-edit.pptx) replaces the local creator and last editor in core metadata with PPTKit. All other payloads match the PowerPoint save.
+
+| Location | PowerPoint save | Parser and CLI result |
+| --- | --- | --- |
+| Ordinary left edge | 28,575 EMUs, theme text color, flat cap and empty round join | Projects as a 2.25 pt black line. The original width can be edited again. |
+| 2 × 2 bottom edge | Anchor and both neighbors below store 57,150 EMUs. The two continuations still store 63,500. | PowerPoint showed a continuous black edge after reopen. The merged bottom width stays unavailable because the declarations disagree. |
+| 3 × 3 right edge | The anchor and all three perimeter lines retain 76,200 EMUs. | One CLI target updates four locations together. |
+
+[Chromium checks](../../scripts/table-borders-parity.test.mjs) compare raw XML slots, Node and browser discovery, and the SVG left edge. [CLI tests](../../packages/cli/test/table-edits.test.mjs) reject the conflicting edge in a mixed save and verify three successful edit rounds on slides 1 and 3. The final round restores all original package payloads. This covers one interactive PowerPoint save and reopen. It does not establish a general rule for resolving shared border conflicts.

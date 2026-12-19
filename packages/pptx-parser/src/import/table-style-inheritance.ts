@@ -28,6 +28,7 @@ export interface SourceTableStyle {
   inherited: boolean;
   paint: (node: XmlElement) => Promise<PaintInput | undefined>;
   stroke: (node: XmlElement, name: string) => Promise<StrokeStyleInput | undefined>;
+  isMappedStroke: (stroke: StrokeStyleInput) => boolean;
   copyStroke: (source: StrokeStyleInput, target: StrokeStyleInput) => void;
   blockStroke: (node: XmlElement, reason: string) => StrokeStyleInput;
   cell: (node: XmlElement, row: number, column: number, rowSpan: number, colSpan: number, rows: number, columns: number) => Promise<SourceTableCellStyle>;
@@ -186,6 +187,7 @@ export function tableStyleInheritance(context: Awaited<ReturnType<typeof structu
       ...(nativePreset === undefined ? {} : { nativePreset }),
       inherited: selected !== undefined,
       conditional: Boolean(selected && Object.values(flags).some(Boolean)), paint: readPaint, stroke: readLine,
+      isMappedStroke: stroke => strokeOrigins.get(stroke)?.status === "mapped",
       copyStroke(from, to) { const decl = strokeOrigins.get(from); if (decl) strokeOrigins.set(to, decl); },
       blockStroke(node, reason) { const value: StrokeStyleInput = { paint: { type: "none" }, width: 0 }; strokeOrigins.set(value, blocked(local, node, reason)); return value; },
       async cell(node, row, column, rowSpan, colSpan, rows, columns) {

@@ -893,3 +893,50 @@ test("merged line inventory charges each retained physical segment against the i
     assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), fixture.parts["deck/z.xml"].replaceAll(line("T", "12700"), line("T", "38100")));
   } finally { session.dispose(); }
 });
+
+test("straight cell borders admit one empty round join without relaxing cap, arrow or compound guards", async () => {
+  const variants = [
+    ["<a:round/>", ""],
+    ["<a:round> <!--retain--> </a:round>", 'cap="flat" cmpd="sng" algn="ctr"'],
+    ["<a:round/><a:miter/>", "", "0"],
+    ["<a:round/><a:round/>", ""],
+    ['<a:round lim="1"/>', ""],
+    ["<a:round><a:extLst/></a:round>", ""],
+    ["<a:round>bad</a:round>", ""],
+    ['<a:round xmlns:a="urn:other"/>', ""],
+    ["<a:round/>", 'cap="rnd"'],
+    ["<a:round/>", 'cmpd="dbl"'],
+    ['<a:round/><a:headEnd type="triangle"/>', ""],
+  ];
+  for (const strict of [false, true]) {
+    const cells = variants.map(([join, attrs, width = "28575"], i) => cell({ text: String(i),
+      properties: `<a:tcPr><a:lnL w="${width}" ${attrs}><a:solidFill><a:srgbClr val="123456"/></a:solidFill>${join}</a:lnL></a:tcPr>` }));
+    const fixture = tableFixture(table({ columns: cells.map(() => 10), rows: [tableRow(cells, 50)], transform: tableTransform("", cells.length * 10, 50) }), strict);
+    const session = await open(fixture, borderProfile);
+    try {
+      assert.deepEqual(session.report.tableCellBorderWidthSources.map(item => [item.field.cellIndex, item.expectedEmu]), [[0, 28575], [1, 28575]]);
+      const styles = session.document.slides[0].elements[0].rows[0].cells.map(item => item.style.borders.left);
+      assert.deepEqual(styles.slice(0, 2).map(item => [item.width, item.paint.color]), [[2.25, "123456"], [2.25, "123456"]]);
+      assert.ok(styles.slice(2).every(item => item.paint.type === "none" && item.width === 0));
+      modify(session, 2, table => { table.rows[0].cells[1].style.borders.left.width = 3; });
+      const saved = await save(session);
+      unchanged(encodeStructure(fixture), saved.bytes);
+      assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(),
+        fixture.parts["deck/z.xml"].replace('w="28575" cap="flat"', 'w="38100" cap="flat"'));
+    } finally { session.dispose(); }
+  }
+});
+
+test("matching zero-width continuations bind only when both strokes are supported", async t => {
+  const zero = '<a:lnB w="0"><a:noFill/></a:lnB>';
+  const invalid = '<a:lnB w="0"><a:noFill/><a:round/><a:miter/></a:lnB>';
+  const markup = perimeterTable(["12700", "25400", "38100", "0"]).replaceAll(line("B", "0"), zero);
+  for (const [xml, expected] of [[markup, 2], [markup.replaceAll(zero, invalid), 0]]) {
+    const session = await open(tableFixture(xml), mergedBorderProfile);
+    t.after(() => session.dispose());
+    assert.equal(session.report.tableCellBorderWidthSources.filter(item => item.field.side === "bottom").length, expected);
+    modify(session, 2, table => { table.rows[0].cells[0].style.borders.bottom.width = 2; });
+    if (expected) await save(session);
+    else assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+});

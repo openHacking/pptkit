@@ -310,3 +310,44 @@ test("v3 refuses a merged edge collapse before publishing other changes and perm
   await write(25400);
   assert.equal(readResult(await run(borderArgs), 0).report.status, "committed");
 });
+
+test("PowerPoint round-join edits rebind across three CLI saves while a conflicting merged bottom remains unavailable", async t => {
+  const native = await readFile(new URL("../../../tests/fixtures/table-border-powerpoint-edit.pptx", import.meta.url));
+  const { dir, run } = await setupSource(t, native);
+  let name = "source.pptx", bytes = native, left = 28575, right = 76200;
+  for (const [nextLeft, nextRight] of [[38100, 25400], [12700, 50800], [28575, 76200]]) {
+    const { tableEditCandidates: { version, sourceSha256, targets } } = readResult(await run(["inspect", name, ...v3Inspection]), 0);
+    const target = (id, side) => targets.find(item => item.slideId === `source-slide-${id}` && item.field.kind === "border-width" &&
+      item.field.rowIndex === 0 && item.field.cellIndex === 0 && item.field.side === side);
+    const direct = target(256, "left"), merged = target(258, "right");
+    assert.equal(direct.expectedEmu, left);
+    assert.equal(merged.expectedEmu, right);
+    assert.equal(target(257, "bottom"), undefined);
+    const edits = [{ ...direct, replacementEmu: nextLeft }, { ...merged, replacementEmu: nextRight }];
+    const output = `round-${nextLeft}.pptx`, args = ["save", name, output, ...borderArgs.slice(3)];
+    if (name === "source.pptx") {
+      assert.equal(sourceSha256, "ec6ec8547c0a18671b23803c5a3ca11d3aa4a9492abcc6f9eb55df2779797ab4");
+      const top = target(257, "top");
+      const conflict = { ...top, field: { ...top.field, side: "bottom" }, expectedEmu: 57150, replacementEmu: 38100 };
+      await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [...edits, conflict] }));
+      assert.equal(readResult(await run(args), 3).error.code, "table-edits-target-unbound");
+      await assert.rejects(readFile(join(dir, output)), { code: "ENOENT" });
+    }
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits }));
+    const dry = readResult(await run([...args, "--dry-run"]), 0);
+    assert.deepEqual(readResult(await run(args), 0).report.changes, dry.report.changes);
+    const saved = await readFile(join(dir, output)), before = readGeneratedZip(bytes), after = readGeneratedZip(saved);
+    assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+    for (const [part, payload] of before) {
+      if (part === "ppt/slides/slide1.xml") {
+        assert.equal(after.get(part).toString(), payload.toString().replace(`<a:lnL w="${left}" cap="flat"`, `<a:lnL w="${nextLeft}" cap="flat"`));
+      } else if (part === "ppt/slides/slide3.xml") {
+        const match = `<a:lnR w="${right}"`;
+        assert.equal(payload.toString().split(match).length, 5);
+        assert.equal(after.get(part).toString(), payload.toString().replaceAll(match, `<a:lnR w="${nextRight}"`));
+      } else assert.deepEqual(after.get(part), payload, part);
+    }
+    name = output; bytes = saved; left = nextLeft; right = nextRight;
+  }
+  assert.deepEqual((await compareOpcPackages(native, bytes)).differences, []);
+});
