@@ -41,13 +41,14 @@ async function save(session) {
   return session.save(plan.plan);
 }
 
-test("direct cell layout, fill, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
-  const input = await source({ solidCell: true }), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" };
+test("direct cell border widths, layout, fill, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
+  const input = await source({ solidCell: true }), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1", tableCellBorderWidthSaveProfile: "direct-v1" };
   const node = await importPptx(input, options);
   t.after(() => node.dispose());
   const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
   const table = structuredClone(original);
   const style = table.rows[0].cells[0].style;
+  table.rows[0].cells[1].style.stroke.width = 2;
   style.margin.left += 3;
   style.verticalAlign = "bottom";
   style.textDirection = "rotate270";
@@ -106,7 +107,7 @@ test("PowerPoint-interactive cell layout rebinds for another source-preserving s
   }
 });
 
-test("PowerPoint RGB and quantized alpha rebind for another source-preserving save", async t => {
+test("PowerPoint uniform borders, RGB and quantized alpha rebind for another source-preserving save", async t => {
   const sourceUrl = new URL("../tests/fixtures/table-cell-fill-parser-edit.pptx", import.meta.url);
   const nativeUrl = new URL("../tests/fixtures/table-cell-fill-powerpoint-edit.pptx", import.meta.url);
   const [input, native] = await Promise.all([readFile(sourceUrl), readFile(nativeUrl)]);
@@ -120,20 +121,24 @@ test("PowerPoint RGB and quantized alpha rebind for another source-preserving sa
   assert.deepEqual(cellFills(readGeneratedZip(input).get(slidePart)), [["D94618", "60000"], ["673EA5", "35000"], ["73C396", undefined]]);
   const before = readGeneratedZip(native);
   assert.deepEqual(cellFills(before.get(slidePart)), [["246CBD", "45098"], ["673EA5", "35000"], ["73C396", undefined]]);
-  const options = { ...profile, tableCellFillSaveProfile: "solid-rgb-v1" };
+  const options = { ...profile, tableCellFillSaveProfile: "solid-rgb-v1", tableCellBorderWidthSaveProfile: "direct-v1" };
   const session = await importPptx(native, options);
   t.after(() => session.dispose());
   assert.deepEqual(session.report.tableCellFillSources.map(item => [item.field.cellIndex, item.field.property, item.expected]), [
     [0, "color", "246CBD"], [0, "opacity", 0.45098], [1, "color", "673EA5"], [1, "opacity", 0.35], [2, "color", "73C396"],
   ]);
   const slide = session.document.slides[0], table = structuredClone(slide.elements.find(item => item.type === "table"));
+  assert.equal(session.report.tableCellBorderWidthSources.length, 12);
+  table.rows[0].cells[0].style.stroke.width = 2;
   table.rows[0].cells[0].style.fill = { type: "solid", color: "D94618", opacity: 0.6 };
   slide.replaceElement(table.id, table);
   const { bytes } = await save(session);
   const after = readGeneratedZip(bytes);
   assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
   for (const [part, contents] of before) {
-    if (part === slidePart) assert.equal(after.get(part).toString(), contents.toString().replace('val="246CBD"><a:alpha val="45098"', 'val="D94618"><a:alpha val="60000"'));
+    if (part === slidePart) assert.equal(after.get(part).toString(), contents.toString()
+      .replace(/<a:tcPr\b[\s\S]*?<\/a:tcPr>/, cell => cell.replaceAll('w="12700"', 'w="25400"'))
+      .replace('val="246CBD"><a:alpha val="45098"', 'val="D94618"><a:alpha val="60000"'));
     else assert.deepEqual(after.get(part), contents, part);
   }
 });

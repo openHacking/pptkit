@@ -75,7 +75,7 @@ export async function analyzeTextEdits(
   const byIdentity = new Map(bindings.map(binding => [identity(binding), binding]));
   const tableOwners = new Set(bindings.filter(binding => binding.owner === "table-cell").map(binding => JSON.stringify([binding.slideId, binding.elementId])));
   const runPaths = new Map<string, TextRunBinding>(), owners = new Map<string, { slideId: string; elementId?: string }>(), textOwners = new Set<string>();
-  const tableScalarOwners = new Map<string, TableScalarBinding[]>(), tableScalarPaths = new Map<string, TableScalarBinding>();
+  const tableScalarOwners = new Map<string, TableScalarBinding[]>(), tableScalarPaths = new Map<string, TableScalarBinding[]>();
   for (const binding of tableScalarBindings) {
     await charge(1);
     const key = JSON.stringify([binding.slideId, binding.elementId]), group = tableScalarOwners.get(key) ?? [];
@@ -112,8 +112,14 @@ export async function analyzeTextEdits(
     if (element.type === "table") for (const binding of tableScalarOwners.get(JSON.stringify([slideId, element.id])) ?? []) {
       const target = `${path}/${tableScalarTarget(binding.field).path}`;
       await charge(target.length + 1);
-      if (tableScalarPaths.has(target)) throw new PptxImportError("save-candidate-invalid", "Duplicate table scalar binding.", binding.source);
-      tableScalarPaths.set(target, binding);
+      const group = tableScalarPaths.get(target) ?? [];
+      const field = binding.field;
+      if (group.length && (field.kind !== "border-width" || !field.uniform || group.some(other =>
+        other.field.kind !== "border-width" || !other.field.uniform || other.field.side === field.side || other.baseline !== binding.baseline))) {
+        throw new PptxImportError("save-candidate-invalid", "Duplicate table scalar binding.", binding.source);
+      }
+      group.push(binding);
+      tableScalarPaths.set(target, group);
     }
     if (element.type === "table" && tableOwners.has(JSON.stringify([slideId, element.id]))) {
       for (let rowIndex = 0; rowIndex < element.rows.length; rowIndex++) {
@@ -167,7 +173,7 @@ export async function analyzeTextEdits(
     const metadataBinding = metadataPaths.get(path);
     const customBinding = customPaths.get(path), customNameBinding = customNamePaths.get(path);
     const binding = runPaths.get(path), strings = typeof left === "string" && typeof right === "string";
-    const tableBinding = tableScalarPaths.get(path), tableField = tableBinding?.field;
+    const tableGroup = tableScalarPaths.get(path), tableBinding = tableGroup?.[0], tableField = tableBinding?.field;
     const tableEdit = tableBinding ? encodeTableValue(tableBinding.field, right, tableBinding.expected) : undefined;
     const source = binding?.source ?? tableBinding?.source;
     const kind: PptxSaveChange["kind"] = /^\/assets(?:\/|$)/.test(path) ? "asset" : arrayStructure ? "structure" : /\/customData(?:\/|$)/.test(path) ? "other" : binding || /\/(?:content|notes)(?:\/.*)?\/text$/.test(path) ? "text"
@@ -193,6 +199,8 @@ export async function analyzeTextEdits(
         ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
+      ...(tableField?.kind === "border-width" && tableGroup && typeof left === "number" && typeof right === "number"
+        ? { tableCellBorderWidth: { sides: tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []), before: left, after: right } } : {}),
       ...(tableField?.kind === "fill" && tableBinding && tableEdit
         ? { tableCellFill: { property: tableField.property, before: tableBinding.baseline, after: tableEdit.value } } : {}),
       ...(tableField?.kind === "text-layout" && isTableTextLayoutValue(tableBinding?.baseline) && isTableTextLayoutValue(tableEdit?.value)
@@ -224,10 +232,12 @@ export async function analyzeTextEdits(
       chartLabels.push({ binding: labelBinding, value: right });
     }
     else if (binding && strings && binding.status === "bound" && binding.sourceElementIndex && left === binding.baselineText) proposals.set(path, right);
-    else if (tableBinding && left === tableBinding.baseline && tableEdit) tableScalars.push({ binding: tableBinding, ...tableEdit });
+    else if (tableGroup && tableBinding && left === tableBinding.baseline && tableEdit) {
+      for (const item of tableGroup) tableScalars.push({ binding: item, ...tableEdit });
+    }
     else addDiagnostic({
       code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(source ? { source } : {}),
-      message: (tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
+      message: (tableField?.kind === "border-width" ? "Table border width requires an existing direct line and an exact integer from 0 to 20116800 EMUs." : tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
         ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField?.kind === "fill"
           ? "Cell fill requires an existing simple RGB or alpha attribute and an exactly representable value." : tableField
             ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
@@ -243,6 +253,15 @@ export async function analyzeTextEdits(
     if (path === "" && firstNumberBinding?.allowPresenceChange) {
       values.push({ left: l.firstSlideNumber, right: r.firstSlideNumber, path: "/firstSlideNumber" });
       keys = keys.filter(key => key !== "firstSlideNumber"); rightKeys = rightKeys.filter(key => key !== "firstSlideNumber");
+    }
+    // Reimport folds four identical physical lines into stroke, losing the individual edge paths.
+    if (path.endsWith("/style/borders") && ["left", "right", "top", "bottom"].some(side => tableScalarPaths.has(`${path}/${side}/width`))) {
+      const sides = ["left", "right", "top", "bottom"];
+      if (sides.every(side => r[side] && JSON.stringify(r[side]) === JSON.stringify(r.left)) &&
+        sides.some(side => JSON.stringify(l[side]) !== JSON.stringify(r[side]))) {
+        addDiagnostic({ code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner,
+          message: "Making all four borders identical would collapse the individual source bindings into a uniform stroke." });
+      }
     }
     if (sectionOwners.has(path)) {
       values.push({ left: l.name, right: r.name, path: `${path}/name` });

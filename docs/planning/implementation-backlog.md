@@ -227,3 +227,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [CLI table edits](../api/cli-save.md#table-margins-and-dimensions) advance ECO-02.2. Inspect lists source-bound insets, track sizes and extents. Save accepts a versioned manifest with exact EMU baselines, can combine it with v3 text edits, and verifies the candidate before create-only publication.
 
 [CLI table edits v2](../api/cli-save.md#table-text-layout-and-fills) advance ECO-02.2 with discovery and publication for source-bound alignment, text direction, literal color and explicit alpha. The installed CLI verifies read, dry run, publication and reopen. Strict and Transitional fixtures exercise a single mixed style, geometry and text transaction. V1 discovery and manifests retain their existing EMU contract.
+
+[Direct table border widths](../api/table-text-save.md#existing-direct-cell-border-widths) advance IMP-09.2.5.1 for individual sides and uniform four-line strokes in unmerged cells. Three-round tests cover both dialects. Impress quantized widths on first resave, and Parser could edit all three resaved files.

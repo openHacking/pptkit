@@ -1,10 +1,11 @@
 import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
-import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
+import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
+export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
 type Side = keyof typeof marginAttributes;
 export const tableVerticalAlign = { t: "top", ctr: "middle", b: "bottom" } as const;
 export const tableTextDirection = { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const;
@@ -15,7 +16,7 @@ const textLayout = {
 type TextLayoutValue = ImportedTableCellTextLayoutSource["expected"];
 const textLayoutValues = new Set<unknown>([...Object.values(tableVerticalAlign), ...Object.values(tableTextDirection)]);
 export const isTableTextLayoutValue = (value: unknown): value is TextLayoutValue => textLayoutValues.has(value);
-type TableField = TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type TableField = TableCellBorderWidthField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 interface TableBindingSource {
   slideId: string;
   elementId: string;
@@ -25,7 +26,7 @@ interface TableBindingSource {
   expected: string;
 }
 export type TableScalarBinding = TableBindingSource & (
-  | { field: TableScalarField; baseline: number }
+  | { field: TableScalarField | TableCellBorderWidthField; baseline: number }
   | { field: TableCellTextLayoutField; baseline: TextLayoutValue }
   | { field: TableCellFillField; baseline: string | number }
 );
@@ -35,13 +36,14 @@ export interface TableScalarCapture {
   gridSize: boolean;
   textLayout: boolean;
   fill: boolean;
+  borderWidth: boolean;
   bindings: TableScalarBinding[];
 }
 
-function exactTableEmu(value: unknown, kind: TableScalarField["kind"]): number | undefined {
+function exactTableEmu(value: unknown, kind: TableScalarField["kind"] | "border-width"): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const emu = Math.round(value * 12700);
-  const [min, max] = kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
+  const [min, max] = kind === "border-width" ? [0, 20116800] : kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
   return emu >= min && emu <= max && Object.is(emu / 12700, value) ? emu : undefined;
 }
 
@@ -63,6 +65,8 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
 }
 
 export function tableScalarTarget(field: TableField) {
+  if (field.kind === "border-width") return { local: borderNames[field.side], attribute: "w",
+    path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/${field.uniform ? "stroke" : "borders/" + field.side}/width` };
   if (field.kind === "margin") return { local: "tcPr", attribute: marginAttributes[field.side],
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/margin/${field.side}` };
   if (field.kind === "text-layout") return { local: "tcPr", attribute: textLayout[field.property].attribute,
@@ -78,7 +82,7 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth">,
   record: (binding: TableScalarBinding) => void,
 ) {
   const { a, p } = context;
@@ -107,7 +111,7 @@ export async function tableScalarSource(
     const encoded = encodeTableValue(field, baseline, expected)?.replacement;
     if (encoded === undefined) return undefined;
     if (field.kind === "text-layout" && expected !== encoded) return undefined;
-    if ((field.kind === "margin" || field.kind === "size") && (!/^\d{1,14}$/.test(expected) || Number(expected) !== Number(encoded))) return undefined;
+    if ((field.kind === "margin" || field.kind === "size" || field.kind === "border-width") && (!/^\d{1,14}$/.test(expected) || Number(expected) !== Number(encoded))) return undefined;
     if (field.kind === "fill" && field.property === "color" && (!/^[0-9a-f]{6}$/i.test(expected) || expected.toUpperCase() !== encoded)) return undefined;
     if (field.kind === "fill" && field.property === "opacity") {
       const percent = expected.endsWith("%");
@@ -117,7 +121,7 @@ export async function tableScalarSource(
     return { slideId, elementId, namespace: a, mainPart: context.entry.mainPart, expected,
       source: { ...source, elementIndex: target.elementIndex, path: `${path}/@${name}` } };
   };
-  const makeBinding = (field: TableScalarField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
+  const makeBinding = (field: TableScalarField | TableCellBorderWidthField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
     if (typeof baseline !== "number") return undefined;
     const binding = bindSource(field, target, effective, baseline, path);
     return binding && { ...binding, field, baseline };
@@ -159,7 +163,7 @@ export async function tableScalarSource(
     record({ ...colorBinding, field, baseline: paint.color });
     if (opacityBinding) record(opacityBinding);
   };
-  const recordCell = async (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput) => {
+  const recordCell = async (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput, merged: boolean) => {
     if (lastRow !== rowIndex) {
       rawCells = rows[rowIndex] ? roots(rows[rowIndex]!, a, "tc") : [];
       lastRow = rowIndex;
@@ -176,6 +180,22 @@ export async function tableScalarSource(
     if (capture.margins && margin && typeof margin === "object") for (const side of Object.keys(marginAttributes) as Side[]) {
       const binding = makeBinding({ kind: "margin", rowIndex, cellIndex, side }, rawProperties, properties, margin[side], path);
       if (binding) record(binding);
+    }
+    if (capture.borderWidth && !merged) {
+      const uniform = !style.borders, lines: TableScalarBinding[] = [];
+      for (const side of Object.keys(borderNames) as Side[]) {
+        const width = (uniform ? style.stroke : style.borders?.[side])?.width;
+        if (width === undefined) continue;
+        const line = sole(properties, borderNames[side]), original = sole(rawProperties.node, borderNames[side]);
+        if (!line || !original) continue;
+        const target = await raw(line);
+        if (target.node !== original || target.parent !== rawProperties.node) continue;
+        const binding = makeBinding({ kind: "border-width", rowIndex, cellIndex, side, uniform }, target, line, width,
+          `${path}/${original.name}[1]`);
+        if (binding) lines.push(binding);
+      }
+      // Core collapses identical lines into one stroke. Never write a partial set.
+      if (!uniform || lines.length === 4) for (const binding of lines) record(binding);
     }
     if (capture.fill && style.fill) await recordFill(properties, rawProperties.node, style.fill, rowIndex, cellIndex, path);
     if (!capture.textLayout) return;

@@ -217,6 +217,8 @@ export interface ImportReport {
   readonly tableScalarSources?: readonly ImportedTableScalarSource[];
   /** Existing direct cell text layout selected by the opt-in profile. */
   readonly tableCellTextLayoutSources?: readonly ImportedTableCellTextLayoutSource[];
+  /** One source per directly bound edge, including four for a uniform stroke. */
+  readonly tableCellBorderWidthSources?: readonly ImportedTableCellBorderWidthSource[];
   /** Existing literal cell fill fields selected by the opt-in profile. */
   readonly tableCellFillSources?: readonly ImportedTableCellFillSource[];
 }
@@ -241,6 +243,20 @@ export interface ImportedTableCellTextLayoutSource {
   readonly elementId: string;
   readonly field: TableCellTextLayoutField;
   readonly expected: NonNullable<TableCellStyleInput[TableCellTextLayoutField["property"]]>;
+  readonly source: PptxSourceLocation;
+}
+export interface TableCellBorderWidthField {
+  readonly kind: "border-width";
+  readonly rowIndex: number;
+  readonly cellIndex: number;
+  readonly side: "left" | "right" | "top" | "bottom";
+  readonly uniform: boolean;
+}
+export interface ImportedTableCellBorderWidthSource {
+  readonly slideId: string;
+  readonly elementId: string;
+  readonly field: TableCellBorderWidthField;
+  readonly expectedEmu: number;
   readonly source: PptxSourceLocation;
 }
 export interface TableCellFillField {
@@ -326,6 +342,11 @@ export interface PptxSaveChange {
     readonly property: TableCellTextLayoutField["property"];
     readonly before: ImportedTableCellTextLayoutSource["expected"];
     readonly after: ImportedTableCellTextLayoutSource["expected"];
+  };
+  readonly tableCellBorderWidth?: {
+    readonly sides: readonly TableCellBorderWidthField["side"][];
+    readonly before: number;
+    readonly after: number;
   };
   readonly tableCellFill?: {
     readonly property: TableCellFillField["property"];
@@ -478,6 +499,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableCellTextLayoutSaveProfile?: "direct-v1";
   /** Content with text-runs-v3 only. Replace existing literal RGB fills and explicit alpha. */
   tableCellFillSaveProfile?: "solid-rgb-v1";
+  /** Content with text-runs-v3 only. Modify existing unmerged cell line widths. */
+  tableCellBorderWidthSaveProfile?: "direct-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

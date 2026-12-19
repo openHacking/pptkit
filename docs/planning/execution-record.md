@@ -3436,3 +3436,9 @@ Review checked literal versus inherited/conditional fill, rejection of color tra
 Review checked the original v1 discovery shape and write path, manifest version and value-kind validation, identity independence from JSON field order, an unbound compact cell, a stale baseline, and a fill value Parser cannot re-encode exactly. Dry run and failure paths create no output, and publication refuses an existing destination. These checks exercise the CLI transaction; the native app evidence remains attached to the underlying Parser profiles.
 
 The CLI also reads the retained PowerPoint fill sample's exact opacity of `0.45098`, updates it to `0.6`, and retains all unrelated package payloads.
+
+## Direct table border width preservation — IMP-09.2.5.1
+
+[Border width saves](../api/table-text-save.md#existing-direct-cell-border-widths) bind individual lines and complete four-line strokes. Strict and Transitional fixtures combine grouped compact anchors, text and width edits over three rounds with exact slide XML and independent unrelated payload checks. The file adapter covers option capture and stale publication. Chromium and Node compare bytes and change reports. A retained PowerPoint file exercises four simultaneous width changes with fill edits.
+
+Review covered missing widths, merged cells, the distinction between individual borders and uniform strokes, out-of-range and fractional EMUs, cancellation and retry. [Impress resaves](../api/table-text-save.md#native-border-width-observations) quantized both the edited and control widths. Every resaved file supported another exact Parser edit. Interactive border editing and merged physical edges remain open.

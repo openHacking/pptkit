@@ -396,20 +396,21 @@ test("Node file entry captures all table attribute profiles and publishes only a
   const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
   const fixture = withMargins(false);
   fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor="t" marL="012700"')
-    .replace('<!--unchanged--></a:tcPr>', '<!--unchanged--><a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill></a:tcPr>');
+    .replace('<!--unchanged--></a:tcPr>', '<!--unchanged-->' + line("T", "12700") + '<a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill></a:tcPr>');
   const bytes = encodeStructure(fixture);
   await writeFile(src, bytes);
-  const options = { ...sizeProfile, ...textLayoutProfile, ...fillProfile };
+  const options = { ...sizeProfile, ...textLayoutProfile, ...fillProfile, ...borderProfile };
   const loading = importPptxFile(src, options);
   delete options.tableCellMarginSaveProfile;
   delete options.tableGridSizeSaveProfile;
   delete options.tableCellTextLayoutSaveProfile;
   delete options.tableCellFillSaveProfile;
+  delete options.tableCellBorderWidthSaveProfile;
   const { session } = await loading;
   t.after(() => session.dispose());
   modify(session, 2, table => {
     const style = table.rows[1].cells[0].style;
-    style.margin.left = 2; style.verticalAlign = "bottom"; style.fill.color = "123456";
+    style.margin.left = 2; style.verticalAlign = "bottom"; style.fill.color = "123456"; style.borders.top.width = 2;
     table.rows[0].height += 2; table.box.height += 2;
   });
   const { plan } = await save(session);
@@ -715,4 +716,74 @@ test("three save/reimport rounds retain stable merge identities, unknown source 
       previousSize = saved.bytes.length; input = saved.bytes; session.dispose();
     }
   }
+});
+
+const borderProfile = { ...profile, tableCellBorderWidthSaveProfile: "direct-v1" };
+const line = (side, units) => `<a:ln${side}${units === undefined ? "" : " w='" + units + "'"}><!--keep--><a:solidFill><a:srgbClr val="456789"/></a:solidFill></a:ln${side}>`;
+const uniformLines = units => [..."LRTB"].map(side => line(side, units)).join("");
+
+test("per-side and uniform border widths patch only their physical lines over three saves in both dialects", async () => {
+  for (const strict of [false, true]) {
+    const fixture = withMargins(strict);
+    let single = "012700", uniform = "25400", text = "Bottom right";
+    let xml = fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"]
+      .replace('Top right</a:t></a:r></a:p></a:txBody><a:tcPr/>', `Top right</a:t></a:r></a:p></a:txBody><a:tcPr>${uniformLines(uniform)}</a:tcPr>`)
+      .replace("<!--unchanged-->", "<!--unchanged-->" + line("R", single));
+    let bytes = encodeStructure(fixture);
+    for (const [nextSingle, nextUniform] of [["1", "38100"], ["0", "12701"], ["20116800", "6350"]]) {
+      const session = await importPptx(bytes, borderProfile);
+      try {
+        const sources = session.report.tableCellBorderWidthSources;
+        assert.ok(Object.isFrozen(sources));
+        assert.deepEqual(sources.map(({ field, expectedEmu }) => [field.rowIndex, field.cellIndex, field.side, field.uniform, expectedEmu]),
+          [...["left", "right", "top", "bottom"].map(side => [0, 1, side, true, Number(uniform)]), [1, 0, "right", false, Number(single)]]);
+        assert.match(sources[4].source.path, /a:tr\[2\]\/a:tc\[3\]\/a:tcPr\[1\]\/a:lnR\[1\]\/@w$/);
+        modify(session, 2, table => {
+          table.rows[0].cells[1].style.stroke.width = Number(nextUniform) / 12700;
+          table.rows[1].cells[0].style.borders.right.width = Number(nextSingle) / 12700;
+        });
+        edit(session, 1, 0, text + "!");
+        const saved = await save(session);
+        assert.deepEqual(saved.report.changes.flatMap(item => item.tableCellBorderWidth?.sides ?? []), ["left", "right", "top", "bottom", "right"]);
+        xml = xml.replace(uniformLines(uniform), uniformLines(nextUniform)).replace("<!--unchanged-->" + line("R", single), "<!--unchanged-->" + line("R", nextSingle)).replace(">" + text + "</a:t>", ">" + text + "!</a:t>");
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), xml);
+        unchanged(bytes, saved.bytes);
+        bytes = saved.bytes; uniform = nextUniform; single = nextSingle; text += "!";
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("implicit, merged, incomplete uniform and inexact widths cannot leak into mixed saves", async t => {
+  const fixture = tableFixture(merged().replaceAll("<a:tcPr/>", "<a:tcPr>" + uniformLines("12700") + "</a:tcPr>")
+    .replace("Top right</a:t></a:r></a:p></a:txBody><a:tcPr>" + line("L", "12700"), "Top right</a:t></a:r></a:p></a:txBody><a:tcPr>" + line("L")));
+  await assert.rejects(open(fixture, { ...borderProfile, editSaveProfile: "text-runs-v2" }), TypeError);
+  const ordinary = await open(fixture), session = await open(fixture, borderProfile);
+  t.after(() => { ordinary.dispose(); session.dispose(); });
+  assert.equal(ordinary.report.tableCellBorderWidthSources, undefined);
+  assert.deepEqual(session.report.tableCellBorderWidthSources.map(item => item.field.rowIndex), [1, 1, 1, 1]);
+  const slide = session.document.slides[0], original = slide.elements[0];
+  for (const [row, col, width] of [[0, 0, 2], [0, 1, 2], [1, 0, 1.000001], [1, 0, 1585]]) {
+    slide.replaceElement(original.id, original);
+    edit(session, 1, 0, "mixed");
+    modify(session, 2, table => { table.rows[row].cells[col].style.stroke.width = width; });
+    assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+  slide.replaceElement(original.id, original);
+  modify(session, 2, table => { table.rows[1].cells[0].style.stroke.width = 2; });
+  await assert.rejects(session.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  await save(session);
+});
+
+test("border edits refuse a change of source identity from per-side to uniform and can retry", async t => {
+  const lines = uniformLines("12700").replace(line("L", "12700"), line("L", "25400"));
+  const session = await open(tableFixture(table({ rows: [tableRow([cell({ properties: `<a:tcPr>${lines}</a:tcPr>` }), cell()], 50)] })), borderProfile);
+  t.after(() => session.dispose());
+  const resize = width => modify(session, 2, table => { table.rows[0].cells[0].style.borders.left.width = width; });
+  resize(1);
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "blocked");
+  assert.ok(plan.report.diagnostics.some(item => item.code === "save-edit-unsupported" && item.message.includes("uniform stroke")));
+  resize(3);
+  await save(session);
 });

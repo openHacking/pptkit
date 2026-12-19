@@ -206,3 +206,19 @@ The [Parser-edited sample](../../tests/fixtures/table-cell-fill-parser-edit.pptx
 PowerPoint for Mac 16.104 (16.104.25121423) on the same macOS opened the sample without a visible repair prompt. The first cell's solid fill was edited in the color dialog to `246CBD` at 45% opacity. The blue cell was visible after save, close and reopen. Independent slide XML inspection confirmed `246CBD` and the persisted alpha value `45098` (45.098% opacity). The other two cells retained their RGB and alpha declarations.
 
 The [retained PowerPoint package](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) omits the local account name from core metadata. All other payloads, including the native slide XML, remain intact. The [regression test](../../scripts/table-save-parity.test.mjs) verifies the package and binds the quantized value for another source-preserving save. This evidence covers the three cells in one Transitional table. Other native producers and fill types remain open.
+
+## Existing direct cell border widths
+
+Set `tableCellBorderWidthSaveProfile: "direct-v1"` with content projection and `editSaveProfile: "text-runs-v3"`. The default import and the CLI v1/v2 table manifests keep their existing scope.
+
+Read `report.tableCellBorderWidthSources` for the slide and table identities, zero-based row and compact cell indices, physical side, source path and `expectedEmu`. Each entry binds an existing unqualified `w` attribute on a direct DrawingML `lnL`, `lnR`, `lnT` or `lnB` under the cell's `tcPr`. Widths in Core are points. Multiply by 12,700 for EMUs. Values must round-trip exactly through an integer from 0 to 20,116,800.
+
+- With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Preflight blocks this change.
+- With `field.uniform === true`, edit `style.stroke.width` once. All four lines must have direct, matching widths. The report lists four sources, and one logical `tableCellBorderWidth` change records the sides and before/after point values.
+- Merged cells, implicit widths and inherited lines have no targets. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
+
+### Native border width observations
+
+A two-cell table with solid blue one-point lines was edited through Parser to give the first cell a three-point stroke. LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) converted the resulting PPTX to PPTX three times in headless mode. On the first resave each edited edge changed from 38,100 to 38,160 EMUs and each control edge from 12,700 to 12,240 EMUs. Both sets stayed stable on the next two resaves. Parser then saved the first cell at two points from each of the three files. Independent ZIP inspection compared all 15 payloads per file and found only the four expected replacements to 25,400 EMUs.
+
+The [PowerPoint fill fixture](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) has twelve explicit line widths. The [parity test](../../scripts/table-save-parity.test.mjs) rebinds them and changes the first four alongside RGB and alpha. A dedicated interactive PowerPoint border edit remains open.

@@ -1,6 +1,6 @@
 import type { Box, ElementAction, NativeTableStyleFlags, StrokeStyleInput, TableCellEdge, TableCellInput, TableCellStyleInput, TableElementInput, TableRowInput } from "@pptkit/core";
 import { attribute, children, invalidStructure } from "../presentation/structure-xml.js";
-import { tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
+import { borderNames, tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
 import type { XmlElement } from "../xml/read-xml.js";
 import type { ContentReader } from "./content-reader.js";
 import type { SourceTableStyle } from "./table-style-inheritance.js";
@@ -23,7 +23,7 @@ export async function contentTable(
   recordRun?: (run: ContentTableTextRun) => void,
   styleFactory?: (properties: XmlElement | undefined) => Promise<SourceTableStyle>,
   fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1",
-  recordCell?: (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput) => Promise<void>,
+  recordCell?: (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput, merged: boolean) => Promise<void>,
 ): Promise<{ fields: Fields; previewFallback: boolean } | { reason: string }> {
   const graphic = r.one(node, r.a, "graphic"), data = graphic ? r.one(graphic, r.a, "graphicData") : undefined;
   const uri = data ? attribute(data, "uri") : undefined;
@@ -122,7 +122,7 @@ export async function contentTable(
       if (!body) recordRun?.({ text: "", paragraphIndex: 0, runIndex: 0, cell, rowIndex: index, cellIndex: cells.length, columnIndex: merge.column });
       const edges = borderStyles.get(merge)!, style = await cellStyle(cell, body, r, edges, inherited?.style, sourceStyle);
       inherited?.record(style, edges);
-      if (recordCell) await recordCell(cell, index, cells.length, merge.column, style);
+      if (recordCell) await recordCell(cell, index, cells.length, merge.column, style, merge.rows > 1 || merge.columns > 1);
       cells.push({ content, rowSpan: merge.rows, colSpan: merge.columns, style });
     }
     rows.push({ height: heights[index]!, cells });
@@ -161,7 +161,6 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
   type Observation = { seen: boolean; key?: string; first?: StrokeStyleInput; equal: boolean; conflict?: XmlElement };
   const entries = new Map<Merge, Record<TableCellEdge, Observation>>(), active: (Merge | undefined)[] = new Array(columns);
   const anchorBorders = new Map<Merge, Borders>(), continuationBorders = new Set<Merge>();
-  const names = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
   for (let row = 0; row < sourceRows.length; row++) {
     for (const { merge } of anchors[row]!) {
       entries.set(merge, { left: { seen: false, equal: true }, right: { seen: false, equal: true }, top: { seen: false, equal: true }, bottom: { seen: false, equal: true } });
@@ -173,10 +172,10 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
       const properties = r.one(cell, r.a, "tcPr");
       const anchor = row === merge.row && column === merge.column;
       if (anchor) anchorBorders.set(merge, {});
-      else if (properties && children(properties).some(n => n.namespaceUri === r.a && Object.values(names).includes(n.local as typeof names[TableCellEdge]))) continuationBorders.add(merge);
+      else if (properties && children(properties).some(n => n.namespaceUri === r.a && Object.values(borderNames).includes(n.local as typeof borderNames[TableCellEdge]))) continuationBorders.add(merge);
       for (const side of ["left", "right", "top", "bottom"] as const) {
         await checkpoint();
-        const border = properties ? sourceStyle ? await sourceStyle.stroke(properties, names[side]) : r.stroke(properties, names[side]) : undefined;
+        const border = properties ? sourceStyle ? await sourceStyle.stroke(properties, borderNames[side]) : r.stroke(properties, borderNames[side]) : undefined;
         if (anchor && border !== undefined) { const copy = { ...border, paint: border.paint ?? { type: "none" as const } }; sourceStyle?.copyStroke(border, copy); anchorBorders.get(merge)![side] = copy; }
         const outer = side === "left" ? column === merge.column : side === "right" ? column === merge.column + merge.columns - 1 : side === "top" ? row === merge.row : row === merge.row + merge.rows - 1;
         if (!outer) {
