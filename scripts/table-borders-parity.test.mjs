@@ -219,3 +219,58 @@ test("JSON Layout preserves border rendering while unknown versions, truncated e
     const bad = structuredClone(layout); mutate(bad.slides[0].elements[0]); await assert.rejects(renderLayoutToSvg(bad), /table border Layout metadata/);
   }
 });
+
+test("merged-v2 updates Exporter anchor hints with all perimeter segments in Node and Chromium", async t => {
+  const input = (await generatePptx(tableBorderDeck(createPresentation, { theme: false }))).bytes;
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "merged-v2" };
+  const session = await importPptx(input, options);
+  t.after(() => session.dispose());
+  const [neighbor, wide] = session.document.slides.slice(1);
+  const targets = session.report.tableCellBorderWidthSources;
+  assert.equal(targets.some(({ slideId, field }) => slideId === neighbor.id && field.rowIndex === 0 && field.cellIndex === 0 && field.side === "right"), false);
+  const updates = [neighbor, wide].map(slide => {
+    const table = structuredClone(slide.elements[0]), borders = table.rows[0].cells[0].style.borders;
+    borders.bottom.width = 5;
+    if (slide === wide) borders.right.width = 6;
+    slide.replaceElement(table.id, table);
+    return table;
+  });
+  const right = targets.filter(({ slideId, field }) => slideId === wide.id && field.side === "right");
+  assert.deepEqual(right.map(({ field }) => field.mergedAnchor ? "anchor" : field.segmentIndex), [0, 1, 2, "anchor"]);
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  const saved = await session.save(plan.plan);
+  const before = readGeneratedZip(input), after = readGeneratedZip(saved.bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  for (const [part, body] of before) {
+    if (!["ppt/slides/slide2.xml", "ppt/slides/slide3.xml"].includes(part)) {
+      assert.deepEqual(after.get(part), body, part);
+      continue;
+    }
+    const wide = part.endsWith("3.xml");
+    let slot = -1;
+    const expected = body.toString().replace(/<a:tcPr\b[^>]*>[\s\S]*?<\/a:tcPr>/g, cell => {
+      slot++;
+      if ((wide ? [0, 6, 7, 8] : [0, 3, 4]).includes(slot)) cell = cell.replace('<a:lnB w="25400"', '<a:lnB w="63500"');
+      if (wide && [0, 2, 5, 8].includes(slot)) cell = cell.replace('<a:lnR w="50800"', '<a:lnR w="76200"');
+      return cell;
+    });
+    assert.equal(slot, 8);
+    assert.equal(after.get(part).toString(), expected);
+  }
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const result = await page.evaluate(async ({ input, options, updates }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      updates.forEach((table, i) => session.document.slides[i + 1].replaceElement(table.id, table));
+      const plan = await session.prepareSave({ mode: "edit" });
+      if (plan.status !== "ready") throw Error(JSON.stringify(plan.report));
+      const saved = await session.save(plan.plan);
+      return { bytes: Array.from(saved.bytes), targets: session.report.tableCellBorderWidthSources, changes: saved.report.changes };
+    } finally { session.dispose(); }
+  }, { input: Array.from(input), options, updates });
+  assert.deepEqual(result, { bytes: Array.from(saved.bytes), targets, changes: saved.report.changes });
+});

@@ -331,14 +331,14 @@ export async function projectContent(document: ManagedPresentationDocument, base
           const tableRuns: ContentTableTextRun[] | undefined = bindings && profile === "text-runs-v3" ? [] : undefined;
           const scalars = options.tableScalars;
           const scalarSource = scalars && slidePartCounts.get(at.part) === 1
-            ? await tableScalarSource(context, at, slide.id, id, node, scalars, binding => {
+            ? await tableScalarSource(context, at, slide.id, id, node, scalars, limits.maxReportFindings, checkpoint, binding => {
               if (scalars.bindings.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Table scalar bindings exceed maxReportFindings.", at);
               scalars.bindings.push(binding);
             }) : undefined;
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout || scalars?.fill || scalars?.borderWidth ? scalarSource?.recordCell : undefined);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout || scalars?.fill || scalars?.borderWidth ? scalarSource?.recordCell : undefined, scalarSource?.observeSegment);
           if ("reason" in result) return unsupported(result.reason);
           if (scalars?.gridSize) await scalarSource?.recordGrid(geometry.box, result.fields, checkpoint);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;

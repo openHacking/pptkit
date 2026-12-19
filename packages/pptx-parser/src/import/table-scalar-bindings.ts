@@ -1,11 +1,13 @@
 import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
+import { PptxImportError } from "../types/import.js";
 import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
+export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number };
 type Side = keyof typeof marginAttributes;
 export const tableVerticalAlign = { t: "top", ctr: "middle", b: "bottom" } as const;
 export const tableTextDirection = { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const;
@@ -37,6 +39,7 @@ export interface TableScalarCapture {
   textLayout: boolean;
   fill: boolean;
   borderWidth: boolean;
+  mergedBorders: boolean;
   bindings: TableScalarBinding[];
 }
 
@@ -82,7 +85,8 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders">,
+  maxSegments: number, checkpoint: () => Promise<void>,
   record: (binding: TableScalarBinding) => void,
 ) {
   const { a, p } = context;
@@ -163,7 +167,7 @@ export async function tableScalarSource(
     record({ ...colorBinding, field, baseline: paint.color });
     if (opacityBinding) record(opacityBinding);
   };
-  const recordCell = async (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput, merged: boolean) => {
+  const directCell = async (cell: XmlElement, rowIndex: number, columnIndex: number) => {
     if (lastRow !== rowIndex) {
       rawCells = rows[rowIndex] ? roots(rows[rowIndex]!, a, "tc") : [];
       lastRow = rowIndex;
@@ -171,31 +175,87 @@ export async function tableScalarSource(
     const cellSource = await raw(cell);
     const row = rows[rowIndex];
     if (!row || cellSource.node !== rawCells[columnIndex] || cellSource.parent !== row) return;
+    return { row, cellSource };
+  };
+  const directProperties = async (cell: XmlElement, rowIndex: number, columnIndex: number, { row, cellSource }: NonNullable<Awaited<ReturnType<typeof directCell>>>) => {
     const properties = sole(cell, "tcPr");
     if (!properties) return;
     const rawProperties = await raw(properties);
     if (rawProperties.node !== sole(cellSource.node, "tcPr") || rawProperties.parent !== cellSource.node) return;
     const path = `${tablePath}/${row.name}[${rowIndex + 1}]/${cellSource.node.name}[${columnIndex + 1}]/${rawProperties.node.name}[1]`;
+    return { properties, rawProperties, path };
+  };
+  const borderBinding = async (owner: NonNullable<Awaited<ReturnType<typeof directProperties>>>, field: TableCellBorderWidthField, width: number) => {
+    const { properties, rawProperties, path } = owner;
+    const name = borderNames[field.side], line = sole(properties, name), original = sole(rawProperties.node, name);
+    if (!line || !original) return;
+    const target = await raw(line);
+    if (target.node !== original || target.parent !== rawProperties.node) return;
+    return makeBinding(field, target, line, width, `${path}/${original.name}[1]`);
+  };
+
+  // Observe only actual perimeter lines during the reader's validated row-major walk.
+  const segments = new Map<TableMerge, Partial<Record<Side, TableScalarBinding[]>>>();
+  let pending = 0;
+  const observeSegment = capture.mergedBorders ? async (merge: TableMerge, cell: XmlElement, row: number, column: number, side: Side, width: number) => {
+    const physical = await directCell(cell, row, column);
+    const owner = physical && await directProperties(cell, row, column, physical);
+    if (!owner) return;
+    const segmentIndex = side === "left" || side === "right" ? row - merge.row : column - merge.column;
+    const binding = await borderBinding(owner, { kind: "border-width", rowIndex: merge.row, cellIndex: merge.cellIndex, side, uniform: false, segmentIndex }, width);
+    if (!binding) return;
+    if (++pending > maxSegments) throw new PptxImportError("import-limit-exceeded", "Merged perimeter lines exceed maxReportFindings.", source);
+    const edges = segments.get(merge) ?? {};
+    (edges[side] ??= []).push(binding);
+    segments.set(merge, edges);
+  } : undefined;
+
+  const recordCell = async (cell: XmlElement, merge: TableMerge, style: TableCellStyleInput, physicalAnchor?: TableCellStyleInput["borders"]) => {
+    const { row: rowIndex, cellIndex, column: columnIndex } = merge;
+    const anchor = await directCell(cell, rowIndex, columnIndex);
+    if (!anchor) return;
+    const owner = await directProperties(cell, rowIndex, columnIndex, anchor);
+    const merged = merge.rows > 1 || merge.columns > 1;
+    if (capture.borderWidth && (!merged || capture.mergedBorders)) {
+      const uniform = !style.borders, lines: TableScalarBinding[] = [];
+      let complete = 0;
+      for (const side of Object.keys(borderNames) as Side[]) {
+        const stroke = uniform ? style.stroke : style.borders?.[side], width = stroke?.width;
+        if (width === undefined) continue;
+        const field = { kind: "border-width", rowIndex, cellIndex, side, uniform } as const;
+        if (!physicalAnchor) {
+          const binding = owner && await borderBinding(owner, merged ? { ...field, mergedAnchor: true } : field, width);
+          if (binding) { lines.push(binding); complete++; }
+          continue;
+        }
+        const edge = segments.get(merge)?.[side];
+        if (edge?.length !== (side === "left" || side === "right" ? merge.rows : merge.columns)) continue;
+        // Right/bottom anchor lines can be additional logical hints outside the perimeter.
+        const extra = (side === "right" && merge.columns > 1) || (side === "bottom" && merge.rows > 1);
+        let hint: TableScalarBinding | undefined;
+        if (extra && physicalAnchor[side]) {
+          if (JSON.stringify(physicalAnchor[side]) !== JSON.stringify(stroke)) continue;
+          hint = owner && await borderBinding(owner, { ...field, mergedAnchor: true }, width);
+          if (!hint) continue;
+        }
+        const start = lines.length;
+        for (const binding of edge) {
+          await checkpoint();
+          if (binding.field.kind !== "border-width" || binding.baseline !== width) break;
+          lines.push({ ...binding, field: { ...binding.field, uniform }, baseline: width });
+        }
+        if (lines.length - start !== edge.length) { lines.length = start; continue; }
+        if (hint) lines.push(hint);
+        complete++;
+      }
+      if (!uniform || complete === 4) for (const binding of lines) record(binding);
+    }
+    if (!owner) return;
+    const { properties, rawProperties, path } = owner, { cellSource } = anchor;
     const margin = style.margin;
     if (capture.margins && margin && typeof margin === "object") for (const side of Object.keys(marginAttributes) as Side[]) {
       const binding = makeBinding({ kind: "margin", rowIndex, cellIndex, side }, rawProperties, properties, margin[side], path);
       if (binding) record(binding);
-    }
-    if (capture.borderWidth && !merged) {
-      const uniform = !style.borders, lines: TableScalarBinding[] = [];
-      for (const side of Object.keys(borderNames) as Side[]) {
-        const width = (uniform ? style.stroke : style.borders?.[side])?.width;
-        if (width === undefined) continue;
-        const line = sole(properties, borderNames[side]), original = sole(rawProperties.node, borderNames[side]);
-        if (!line || !original) continue;
-        const target = await raw(line);
-        if (target.node !== original || target.parent !== rawProperties.node) continue;
-        const binding = makeBinding({ kind: "border-width", rowIndex, cellIndex, side, uniform }, target, line, width,
-          `${path}/${original.name}[1]`);
-        if (binding) lines.push(binding);
-      }
-      // Core collapses identical lines into one stroke. Never write a partial set.
-      if (!uniform || lines.length === 4) for (const binding of lines) record(binding);
     }
     if (capture.fill && style.fill) await recordFill(properties, rawProperties.node, style.fill, rowIndex, cellIndex, path);
     if (!capture.textLayout) return;
@@ -254,5 +314,5 @@ export async function tableScalarSource(
       for (const binding of tracks) record(binding);
     }
   };
-  return { recordCell, recordGrid };
+  return { recordCell, recordGrid, observeSegment };
 }

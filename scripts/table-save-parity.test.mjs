@@ -42,12 +42,14 @@ async function save(session) {
 }
 
 test("direct cell border widths, layout, fill, margin and matching grid size saves are identical in Node and the browser bundle", async t => {
-  const input = await source({ solidCell: true }), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1", tableCellBorderWidthSaveProfile: "direct-v1" };
+  const input = await source({ solidCell: true }), options = { ...profile, tableCellMarginSaveProfile: "direct-v1", tableGridSizeSaveProfile: "exact-v1", tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1", tableCellBorderWidthSaveProfile: "merged-v2" };
   const node = await importPptx(input, options);
   t.after(() => node.dispose());
   const slide = node.document.slides[0], original = slide.elements.find(element => element.type === "table");
   const table = structuredClone(original);
   const style = table.rows[0].cells[0].style;
+  assert.equal(node.report.tableCellBorderWidthSources.filter(item => item.field.mergedAnchor).length, 4);
+  style.stroke.width = 3;
   table.rows[0].cells[1].style.stroke.width = 2;
   style.margin.left += 3;
   style.verticalAlign = "bottom";

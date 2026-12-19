@@ -1,6 +1,6 @@
 import type { Box, ElementAction, NativeTableStyleFlags, StrokeStyleInput, TableCellEdge, TableCellInput, TableCellStyleInput, TableElementInput, TableRowInput } from "@pptkit/core";
 import { attribute, children, invalidStructure } from "../presentation/structure-xml.js";
-import { borderNames, tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
+import { type TableMerge as Merge, borderNames, tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
 import type { XmlElement } from "../xml/read-xml.js";
 import type { ContentReader } from "./content-reader.js";
 import type { SourceTableStyle } from "./table-style-inheritance.js";
@@ -14,7 +14,7 @@ export interface ContentTableTextRun extends ContentTextRun {
 }
 
 type Fields = Pick<TableElementInput, "type" | "columns" | "rows" | "nativeFirstRowStyle" | "nativeTableStyleFlags" | "nativeTableStylePreset">;
-type Merge = { row: number; column: number; rows: number; columns: number };
+type ObserveSegment = (merge: Merge, cell: XmlElement, row: number, column: number, side: TableCellEdge, width: number) => Promise<void>;
 
 /** Convert physical DrawingML grid cells into Core's compact, anchor-only rows. */
 export async function contentTable(
@@ -23,7 +23,8 @@ export async function contentTable(
   recordRun?: (run: ContentTableTextRun) => void,
   styleFactory?: (properties: XmlElement | undefined) => Promise<SourceTableStyle>,
   fieldTextProfile?: "slide-number-v1" | "date-and-number-v1" | "date-time-and-number-v1",
-  recordCell?: (cell: XmlElement, rowIndex: number, cellIndex: number, columnIndex: number, style: TableCellStyleInput, merged: boolean) => Promise<void>,
+  recordCell?: (cell: XmlElement, merge: Merge, style: TableCellStyleInput, physicalAnchor?: Borders) => Promise<void>,
+  observeSegment?: ObserveSegment,
 ): Promise<{ fields: Fields; previewFallback: boolean } | { reason: string }> {
   const graphic = r.one(node, r.a, "graphic"), data = graphic ? r.one(graphic, r.a, "graphicData") : undefined;
   const uri = data ? attribute(data, "uri") : undefined;
@@ -96,7 +97,7 @@ export async function contentTable(
       }
       if (horizontal || vertical) invalidStructure("Table merge continuation has no preceding anchor.", r.part);
       if (columnIndex + columnSpan > columns.length || rowIndex + rowSpan > sourceRows.length) invalidStructure("Table span exceeds the declared grid.", r.part);
-      const merge = { row: rowIndex, column: columnIndex, rows: rowSpan, columns: columnSpan };
+      const merge = { row: rowIndex, column: columnIndex, rows: rowSpan, columns: columnSpan, cellIndex: rowAnchors.length };
       for (let c = columnIndex; c < columnIndex + columnSpan; c++) {
         const previous = occupied[c];
         if (previous && previous.row + previous.rows > rowIndex) invalidStructure("Overlapping table merge rectangles.", r.part);
@@ -109,7 +110,7 @@ export async function contentTable(
   const sourceStyle = styleFactory ? await styleFactory(properties) : undefined;
   if (sourceStyle?.conditional) r.note(table, "Conditional table style regions use the experimental direct-region projection order; native overlap precedence is not certified. Merged cells additionally use an anchor/boundary approximation.");
   const rows: TableRowInput[] = [];
-  const borderStyles = await mergedBorderStyles(sourceRows, anchors, columns.length, r, checkpoint, sourceStyle);
+  const { borderStyles, continuationBorders, anchorBorders } = await mergedBorderStyles(sourceRows, anchors, columns.length, r, checkpoint, sourceStyle, observeSegment);
   for (const [index, row] of anchors.entries()) {
     await checkpoint();
     const cells: TableCellInput[] = [];
@@ -122,7 +123,7 @@ export async function contentTable(
       if (!body) recordRun?.({ text: "", paragraphIndex: 0, runIndex: 0, cell, rowIndex: index, cellIndex: cells.length, columnIndex: merge.column });
       const edges = borderStyles.get(merge)!, style = await cellStyle(cell, body, r, edges, inherited?.style, sourceStyle);
       inherited?.record(style, edges);
-      if (recordCell) await recordCell(cell, index, cells.length, merge.column, style, merge.rows > 1 || merge.columns > 1);
+      if (recordCell) await recordCell(cell, merge, style, continuationBorders.has(merge) ? anchorBorders.get(merge) : undefined);
       cells.push({ content, rowSpan: merge.rows, colSpan: merge.columns, style });
     }
     rows.push({ height: heights[index]!, cells });
@@ -157,7 +158,7 @@ async function continuationHasContent(cell: XmlElement, r: ContentReader, checkp
 
 type Borders = Partial<Record<TableCellEdge, StrokeStyleInput>>;
 /** Stream physical borders with O(columns + anchors) state, never a source rectangle allocation. */
-async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number, r: ContentReader, checkpoint: () => Promise<void>, sourceStyle?: SourceTableStyle): Promise<Map<Merge, Borders>> {
+async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number, r: ContentReader, checkpoint: () => Promise<void>, sourceStyle?: SourceTableStyle, observeSegment?: ObserveSegment) {
   type Observation = { seen: boolean; key?: string; first?: StrokeStyleInput; equal: boolean; conflict?: XmlElement };
   const entries = new Map<Merge, Record<TableCellEdge, Observation>>(), active: (Merge | undefined)[] = new Array(columns);
   const anchorBorders = new Map<Merge, Borders>(), continuationBorders = new Set<Merge>();
@@ -183,6 +184,10 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
           continue;
         }
         const observation = entries.get(merge)![side], key = JSON.stringify(border);
+        if (observeSegment && (merge.rows > 1 || merge.columns > 1) && border?.width !== undefined &&
+          observation.equal && (!observation.seen || observation.key === key)) {
+          await observeSegment(merge, cell, row, column, side, border.width);
+        }
         if (!observation.seen) { observation.seen = true; if (key !== undefined) observation.key = key; if (border !== undefined) observation.first = border; }
         else if (observation.key !== key && observation.equal) {
           observation.equal = false;
@@ -209,7 +214,7 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
     }
     result.set(merge, borders);
   }
-  return result;
+  return { borderStyles: result, continuationBorders, anchorBorders };
 }
 
 async function cellStyle(cell: XmlElement, body: XmlElement | undefined, r: ContentReader, edges: Borders, inherited?: TableCellStyleInput, sourceStyle?: SourceTableStyle): Promise<TableCellStyleInput> {

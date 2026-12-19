@@ -114,8 +114,12 @@ export async function analyzeTextEdits(
       await charge(target.length + 1);
       const group = tableScalarPaths.get(target) ?? [];
       const field = binding.field;
-      if (group.length && (field.kind !== "border-width" || !field.uniform || group.some(other =>
-        other.field.kind !== "border-width" || !other.field.uniform || other.field.side === field.side || other.baseline !== binding.baseline))) {
+      const previous = group.at(-1);
+      if (previous && (field.kind !== "border-width" || previous.field.kind !== "border-width" ||
+        field.uniform !== previous.field.uniform || binding.baseline !== previous.baseline ||
+        (field.side === previous.field.side
+          ? previous.field.segmentIndex === undefined || (!field.mergedAnchor && field.segmentIndex !== previous.field.segmentIndex + 1)
+          : !field.uniform || group.some(item => item.field.kind === "border-width" && item.field.side === field.side)))) {
         throw new PptxImportError("save-candidate-invalid", "Duplicate table scalar binding.", binding.source);
       }
       group.push(binding);
@@ -200,7 +204,7 @@ export async function analyzeTextEdits(
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
       ...(tableField?.kind === "border-width" && tableGroup && typeof left === "number" && typeof right === "number"
-        ? { tableCellBorderWidth: { sides: tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []), before: left, after: right } } : {}),
+        ? { tableCellBorderWidth: { sides: [...new Set(tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []))], before: left, after: right } } : {}),
       ...(tableField?.kind === "fill" && tableBinding && tableEdit
         ? { tableCellFill: { property: tableField.property, before: tableBinding.baseline, after: tableEdit.value } } : {}),
       ...(tableField?.kind === "text-layout" && isTableTextLayoutValue(tableBinding?.baseline) && isTableTextLayoutValue(tableEdit?.value)

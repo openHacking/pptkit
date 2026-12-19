@@ -397,9 +397,10 @@ test("Node file entry captures all table attribute profiles and publishes only a
   const fixture = withMargins(false);
   fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace('marL="012700"', 'anchor="t" marL="012700"')
     .replace('<!--unchanged--></a:tcPr>', '<!--unchanged-->' + line("T", "12700") + '<a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill></a:tcPr>');
+  fixture.parts["deck/z.xml"] = fixture.parts["deck/z.xml"].replace("<a:tcPr/>", `<a:tcPr>${uniformLines("12700")}</a:tcPr>`);
   const bytes = encodeStructure(fixture);
   await writeFile(src, bytes);
-  const options = { ...sizeProfile, ...textLayoutProfile, ...fillProfile, ...borderProfile };
+  const options = { ...sizeProfile, ...textLayoutProfile, ...fillProfile, ...mergedBorderProfile };
   const loading = importPptxFile(src, options);
   delete options.tableCellMarginSaveProfile;
   delete options.tableGridSizeSaveProfile;
@@ -411,6 +412,7 @@ test("Node file entry captures all table attribute profiles and publishes only a
   modify(session, 2, table => {
     const style = table.rows[1].cells[0].style;
     style.margin.left = 2; style.verticalAlign = "bottom"; style.fill.color = "123456"; style.borders.top.width = 2;
+    table.rows[0].cells[0].style.stroke.width = 3;
     table.rows[0].height += 2; table.box.height += 2;
   });
   const { plan } = await save(session);
@@ -786,4 +788,108 @@ test("border edits refuse a change of source identity from per-side to uniform a
   assert.ok(plan.report.diagnostics.some(item => item.code === "save-edit-unsupported" && item.message.includes("uniform stroke")));
   resize(3);
   await save(session);
+});
+
+const mergedBorderProfile = { ...profile, tableCellBorderWidthSaveProfile: "merged-v2" };
+function perimeterTable(widths, text = "Anchor") {
+  const [left, right, top, bottom] = widths;
+  const properties = lines => `<a:tcPr>${lines}</a:tcPr>`;
+  return group(table({ columns: [30, 30, 40], rows: [
+    tableRow([
+      cell({ attributes: 'gridSpan="2" rowSpan="2"', text, properties: properties(line("L", left) + line("T", top)) }),
+      cell({ attributes: 'hMerge="1"', body: "", properties: properties(line("R", right) + line("T", top) + line("B", "8888")) }),
+      cell({ text: "Neighbor", properties: properties(line("L", "12700")) }),
+    ]),
+    tableRow([
+      cell({ attributes: 'vMerge="1"', body: "", properties: properties(line("L", left) + line("B", bottom) + line("R", "7777")) }),
+      cell({ attributes: 'vMerge="1" hMerge="1"', body: "", properties: properties(line("R", right) + line("B", bottom)) }),
+      cell({ text: "Control" }),
+    ], 30),
+  ] }));
+}
+
+test("merged perimeter edits preserve internal lines, neighbors and merge flags over three mixed saves in both dialects", async () => {
+  for (const strict of [false, true]) for (const uniform of [true, false]) {
+    const widths = units => uniform ? Array(4).fill(units) : ["12700", units, "25400", units];
+    let units = "012700", text = "Anchor";
+    let bytes = encodeStructure(tableFixture(perimeterTable(widths(units), text), strict));
+    for (const next of ["19050", "1", "38100"]) {
+      const session = await importPptx(bytes, mergedBorderProfile);
+      try {
+        const sources = session.report.tableCellBorderWidthSources.filter(item => item.field.segmentIndex !== undefined);
+        assert.deepEqual(sources.map(({ field }) => [field.side, field.segmentIndex, field.uniform]),
+          ["left", "right", "top", "bottom"].flatMap(side => [[side, 0, uniform], [side, 1, uniform]]));
+        assert.deepEqual(sources.map(item => item.expectedEmu), widths(units).flatMap(value => [Number(value), Number(value)]));
+        assert.equal(new Set(sources.map(item => item.source.elementIndex)).size, 8);
+        assert.match(sources[7].source.path, /a:tr\[2\]\/a:tc\[2\]\/a:tcPr\[1\]\/a:lnB\[1\]\/@w$/);
+        modify(session, 2, table => {
+          const style = table.rows[0].cells[0].style, width = Number(next) / 12700;
+          if (uniform) style.stroke.width = width;
+          else { style.borders.right.width = width; style.borders.bottom.width = width; }
+        });
+        edit(session, 0, 0, text + "!");
+        const saved = await save(session);
+        assert.deepEqual(saved.report.changes.flatMap(item => item.tableCellBorderWidth?.sides ?? []),
+          uniform ? ["left", "right", "top", "bottom"] : ["bottom", "right"]);
+        const expected = tableFixture(perimeterTable(widths(next), text + "!"), strict);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), expected.parts["deck/z.xml"]);
+        unchanged(bytes, saved.bytes);
+        bytes = saved.bytes; text += "!"; units = next;
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("merged border admission requires complete explicit matching outer segments and a separate opt-in", async t => {
+  const markup = perimeterTable(Array(4).fill("12700"));
+  const legacy = await open(tableFixture(markup), borderProfile);
+  t.after(() => legacy.dispose());
+  assert.deepEqual(legacy.report.tableCellBorderWidthSources.map(source => source.field.cellIndex), [1]);
+  await assert.rejects(open(tableFixture(markup), { ...mergedBorderProfile, editSaveProfile: "text-runs-v2" }), TypeError);
+  const incomplete = markup.replace(line("B", "12700"), line("B"));
+  const session = await open(tableFixture(incomplete), mergedBorderProfile);
+  t.after(() => session.dispose());
+  assert.deepEqual(session.report.tableCellBorderWidthSources.map(source => source.field.cellIndex), [1]);
+  edit(session, 0, 0, "Mixed");
+  modify(session, 2, table => { table.rows[0].cells[0].style.stroke.width = 2; });
+  assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  const unequal = await open(tableFixture(markup.replace(line("B", "12700"), line("B", "25400"))), mergedBorderProfile);
+  t.after(() => unequal.dispose());
+  assert.deepEqual(unequal.report.tableCellBorderWidthSources.filter(item => item.field.cellIndex === 0).map(item => item.field.side),
+    ["left", "left", "right", "right", "top", "top"]);
+  modify(unequal, 2, table => { table.rows[0].cells[0].style.borders.top.width = 3; });
+  await assert.rejects(unequal.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const saved = await save(unequal);
+  assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(),
+    tableFixture(markup.replace(line("B", "12700"), line("B", "25400")).replaceAll(line("T", "12700"), line("T", "38100"))).parts["deck/z.xml"]);
+});
+
+test("merged anchor hints must agree with the outer edge and incomplete uniform owners remain blocked", async t => {
+  const markup = perimeterTable(Array(4).fill("12700"));
+  for (const hint of [line("R", "25400"), line("R"), line("R", "12700").replace("456789", "654321")]) {
+    const fixture = tableFixture(markup.replace(line("L", "12700"), line("L", "12700") + hint));
+    const session = await open(fixture, mergedBorderProfile);
+    t.after(() => session.dispose());
+    assert.deepEqual(session.report.tableCellBorderWidthSources.map(item => item.field.cellIndex), [1]);
+    modify(session, 2, table => { table.rows[0].cells[0].style.stroke.width = 4; });
+    assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+});
+
+test("merged line inventory charges each retained physical segment against the import limit", async () => {
+  const count = 260;
+  const cells = Array.from({ length: count }, (_, i) => cell({
+    attributes: i ? 'hMerge="1"' : `gridSpan="${count}"`,
+    properties: `<a:tcPr>${line("T", "12700")}${line("B", "25400")}</a:tcPr>`,
+  }));
+  const fixture = tableFixture(table({ columns: Array(count).fill(1), rows: [tableRow(cells, 50)], transform: tableTransform("", count, 50) }));
+  await assert.rejects(open(fixture, { ...mergedBorderProfile, sessionLimits: { maxReportFindings: 500 } }),
+    error => error.code === "import-limit-exceeded" && error.message.includes("Merged perimeter"));
+  const session = await open(fixture, mergedBorderProfile);
+  try {
+    assert.equal(session.report.tableCellBorderWidthSources.length, 520);
+    modify(session, 2, table => { table.rows[0].cells[0].style.borders.top.width = 3; });
+    const saved = await save(session);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), fixture.parts["deck/z.xml"].replaceAll(line("T", "12700"), line("T", "38100")));
+  } finally { session.dispose(); }
 });

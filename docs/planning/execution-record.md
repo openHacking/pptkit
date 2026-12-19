@@ -3442,3 +3442,9 @@ The CLI also reads the retained PowerPoint fill sample's exact opacity of `0.450
 [Border width saves](../api/table-text-save.md#existing-direct-cell-border-widths) bind individual lines and complete four-line strokes. Strict and Transitional fixtures combine grouped compact anchors, text and width edits over three rounds with exact slide XML and independent unrelated payload checks. The file adapter covers option capture and stale publication. Chromium and Node compare bytes and change reports. A retained PowerPoint file exercises four simultaneous width changes with fill edits.
 
 Review covered missing widths, merged cells, the distinction between individual borders and uniform strokes, out-of-range and fractional EMUs, cancellation and retry. [Impress resaves](../api/table-text-save.md#native-border-width-observations) quantized both the edited and control widths. Every resaved file supported another exact Parser edit. Interactive border editing and merged physical edges remain open.
+
+## Merged table border width preservation — IMP-09.2.5.1
+
+[The merged-v2 profile](../api/table-text-save.md#merged-cell-border-widths) extends the existing edit transaction. Strict and Transitional fixtures exercise three mixed text and border saves with exact XML checks. A generated three-slide deck verifies the specific physical slots and matching anchor hints in Node and Chromium. The file adapter exercises option capture and stale-plan refusal.
+
+Review covered unequal or implicit segments, conflicting anchor declarations, accidental changes to interior lines and adjacent cells, bounded capture of a 260-column span, and v1 exclusion. [Three Impress resaves](../api/table-text-save.md#impress-merged-border-observations) showed that a partially merged table acquired unsupported continuation formatting and a wholly merged table lost the original grid. Dedicated interactive PowerPoint checks remain open.

@@ -217,7 +217,7 @@ export interface ImportReport {
   readonly tableScalarSources?: readonly ImportedTableScalarSource[];
   /** Existing direct cell text layout selected by the opt-in profile. */
   readonly tableCellTextLayoutSources?: readonly ImportedTableCellTextLayoutSource[];
-  /** One source per directly bound edge, including four for a uniform stroke. */
+  /** One source per directly bound physical line. */
   readonly tableCellBorderWidthSources?: readonly ImportedTableCellBorderWidthSource[];
   /** Existing literal cell fill fields selected by the opt-in profile. */
   readonly tableCellFillSources?: readonly ImportedTableCellFillSource[];
@@ -251,6 +251,10 @@ export interface TableCellBorderWidthField {
   readonly cellIndex: number;
   readonly side: "left" | "right" | "top" | "bottom";
   readonly uniform: boolean;
+  /** Merged perimeter only. Zero-based from top to bottom or left to right. */
+  readonly segmentIndex?: number;
+  /** Logical line on a merged anchor, alone or in addition to physical segments. */
+  readonly mergedAnchor?: true;
 }
 export interface ImportedTableCellBorderWidthSource {
   readonly slideId: string;
@@ -499,8 +503,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableCellTextLayoutSaveProfile?: "direct-v1";
   /** Content with text-runs-v3 only. Replace existing literal RGB fills and explicit alpha. */
   tableCellFillSaveProfile?: "solid-rgb-v1";
-  /** Content with text-runs-v3 only. Modify existing unmerged cell line widths. */
-  tableCellBorderWidthSaveProfile?: "direct-v1";
+  /** Content with text-runs-v3 only. Modify direct cell line widths, optionally including complete merged edges. */
+  tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

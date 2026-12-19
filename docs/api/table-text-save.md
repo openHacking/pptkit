@@ -215,10 +215,29 @@ Read `report.tableCellBorderWidthSources` for the slide and table identities, ze
 
 - With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Preflight blocks this change.
 - With `field.uniform === true`, edit `style.stroke.width` once. All four lines must have direct, matching widths. The report lists four sources, and one logical `tableCellBorderWidth` change records the sides and before/after point values.
-- Merged cells, implicit widths and inherited lines have no targets. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
+- In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
 
 ### Native border width observations
 
 A two-cell table with solid blue one-point lines was edited through Parser to give the first cell a three-point stroke. LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) converted the resulting PPTX to PPTX three times in headless mode. On the first resave each edited edge changed from 38,100 to 38,160 EMUs and each control edge from 12,700 to 12,240 EMUs. Both sets stayed stable on the next two resaves. Parser then saved the first cell at two points from each of the three files. Independent ZIP inspection compared all 15 payloads per file and found only the four expected replacements to 25,400 EMUs.
 
 The [PowerPoint fill fixture](../../tests/fixtures/table-cell-fill-powerpoint-edit.pptx) has twelve explicit line widths. The [parity test](../../scripts/table-save-parity.test.mjs) rebinds them and changes the first four alongside RGB and alpha. A dedicated interactive PowerPoint border edit remains open.
+
+## Merged cell border widths
+
+Use `tableCellBorderWidthSaveProfile: "merged-v2"` with content projection and `text-runs-v3`. It includes the unmerged targets of `direct-v1`. The existing profile continues to exclude merged cells.
+
+Each `tableCellBorderWidthSources` entry identifies a physical attribute. The row and compact cell indices always select the logical anchor. Change its width once in Core, even when several sources share that path.
+
+- If continuation cells declare no borders, the reader uses the anchor's own lines. Those sources have `field.mergedAnchor === true`.
+- For a segmented perimeter, `field.segmentIndex` starts at zero, increasing down vertical edges or across horizontal edges. Each logical side requires a complete run of equal projected strokes with explicit widths. An additional right or bottom declaration on the anchor must agree and is written alongside the perimeter with `field.mergedAnchor === true`.
+- A uniform stroke needs four complete sides. For separate borders, an incomplete or conflicting side stays unavailable while independent complete sides can still change. Interior continuation lines and neighboring cells keep their original bytes. The visible shared edge may still be determined by the neighbor.
+- Each collected segment counts against `maxReportFindings`. A change reports each logical side once. Candidate verification rechecks every physical source, role and value. A refused mixed edit leaves the original package untouched.
+
+### Impress merged border observations
+
+LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) resaved the [border deck](../../tests/fixtures/table-borders.mjs) three times after Parser edited the second slide's merged bottom edge to 5 pt and the third slide's right and bottom edges to 6 and 5 pt. The [cross-package test](../../scripts/table-borders-parity.test.mjs) verifies the original Parser output against explicit physical slots.
+
+On slide 2, Impress kept the 2 × 2 span in its 3 × 3 grid. It changed the bottom anchor width from 63,500 to 63,360 EMUs, removed the explicit bottom widths on both continuations and added continuation text formatting. Parser kept the table source-only on all three reimports.
+
+On slide 3, Impress collapsed the wholly merged 3 × 3 grid to a single ordinary cell. The right and bottom widths became 76,320 and 63,360 EMUs. Both slides retained their first-resave structure and widths through round three. A subsequent Parser edit to the ordinary cell's right edge changed only that attribute in each resaved package. These observations leave native merge preservation open.
