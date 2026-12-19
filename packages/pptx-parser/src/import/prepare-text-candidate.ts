@@ -442,8 +442,9 @@ export async function prepareTextCandidate(
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
       verifyCollapsedBorders: !!analysis.tableSegmentSources,
       sharedBorders: analysis.tableSegmentSources ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
-      mergedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
-      borderWidth: analysis.tableScalars.some(edit => edit.binding.field.kind === "border-width"),
+      mergedBorders: !!analysis.tableSegmentSources || analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
+      borderColor: analysis.tableScalars.some(edit => edit.binding.field.kind === "border-color"),
+      borderWidth: !!analysis.tableSegmentSources || analysis.tableScalars.some(edit => edit.binding.field.kind === "border-width"),
       fill: analysis.tableScalars.some(edit => edit.binding.field.kind === "fill"),
       bindings: [],
     } : undefined;
@@ -463,6 +464,21 @@ export async function prepareTextCandidate(
       for (const { binding, replacement, value } of analysis.tableScalars!) {
         await checkpoint();
         const actual = bySource.get(key(binding));
+        if ("widthBinding" in binding) {
+          const width = binding.widthBinding, line = bySource.get(key(width));
+          if (!line || !("rgb" in line) || !line.rgb || line.rgb.source.elementIndex !== binding.source.elementIndex ||
+            line.rgb.source.path !== binding.source.path || line.rgb.expected !== replacement) {
+            throw new PptxImportError("save-candidate-invalid", "Segment color no longer belongs to the same physical line.", binding.source);
+          }
+          // Joining the last two colors can retire individual segment targets.
+          if (line.field.kind === "border-width" && !line.field.segmentOf) {
+            if (!uniform.has(width)) uniform.set(width, width.expected);
+            continue;
+          }
+          if (actual?.field.kind !== "border-color" || JSON.stringify(actual.field.segmentOf) !== JSON.stringify(binding.field.segmentOf)) {
+            throw new PptxImportError("save-candidate-invalid", "Candidate segment color role changed.", binding.source);
+          }
+        }
         if (binding.field.kind === "border-width" && binding.field.segmentOf &&
           actual?.field.kind === "border-width" && !actual.field.segmentOf) {
           uniform.set(binding, replacement);

@@ -1,23 +1,28 @@
 import type { PresentationElement, PresentationElementInput, PresentationSlide, TableCellStyleInput, TableElementInput } from "@pptkit/core";
-import type { ImportedPresentation, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "@pptkit/pptx-parser";
+import type { ImportedPresentation, TableCellBorderColorField, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "@pptkit/pptx-parser";
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5" } as const;
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5", v6: "pptkit-table-edits-v6" } as const;
 type Version = keyof typeof versions;
+const hasSegments = (version: Version) => version === "v5" || version === "v6";
+const hasSharedWidths = (version: Version) => version === "v4" || hasSegments(version);
+const hasWidths = (version: Version) => version === "v3" || hasSharedWidths(version);
 export const tableSaveOptions = (version: Version) => ({
   editSaveProfile: "text-runs-v3",
   tableCellMarginSaveProfile: "direct-v1",
   tableGridSizeSaveProfile: "exact-v1",
   ...(version !== "v1" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
-  ...(version === "v5" ? { tableCellBorderWidthSaveProfile: "segments-v4" } as const :
+  ...(version === "v6" ? { tableCellBorderColorSaveProfile: "segments-rgb-v1" } as const : {}),
+  ...(hasSegments(version) ? { tableCellBorderWidthSaveProfile: "segments-v4" } as const :
     version === "v4" ? { tableCellBorderWidthSaveProfile: "shared-v3" } as const :
     version === "v3" ? { tableCellBorderWidthSaveProfile: "merged-v2" } as const : {}),
 } as const);
 type BorderField = Pick<TableCellBorderWidthField, "kind" | "rowIndex" | "cellIndex"> & { side: TableCellBorderWidthField["side"] | "all" };
 type SharedField = { kind: "shared-border-width" } & Omit<NonNullable<TableCellBorderWidthField["sharedEdge"]>, "span">;
 type SegmentField = { kind: "segment-border-width" } & Omit<NonNullable<TableCellBorderWidthField["segmentOf"]>, "role">;
-type Field = SegmentField | SharedField | BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type ColorField = { kind: "segment-border-color" } & Omit<TableCellBorderColorField["segmentOf"], "role">;
+type Field = ColorField | SegmentField | SharedField | BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 type Target = { slideId: string; elementId: string; field: Field; expected: string | number };
 type Edit = Target & { replacement: string | number };
 const alignments = ["top", "middle", "bottom"] as const satisfies readonly NonNullable<TableCellStyleInput["verticalAlign"]>[];
@@ -27,7 +32,7 @@ const index = (value: unknown): value is number => typeof value === "number" && 
 const ownerKey = (slideId: string, id: string) => JSON.stringify([slideId, id]);
 const numericField = (field: Field): field is TableScalarField | BorderField | SharedField | SegmentField => field.kind === "segment-border-width" || field.kind === "shared-border-width" || field.kind === "border-width" || field.kind === "margin" || field.kind === "size";
 function targetKey({ slideId, elementId, field }: Target): string {
-  if (field.kind === "segment-border-width") return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, field.side, field.index]);
+  if (field.kind === "segment-border-width" || field.kind === "segment-border-color") return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, field.side, field.index]);
   if (field.kind === "size") return JSON.stringify([slideId, elementId, field.kind, field.axis, field.index]);
   return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, "side" in field ? field.side : field.property]);
 }
@@ -36,14 +41,15 @@ const invalid = (message: string): never => { throw new CliError("table-edits-in
 function parseField(value: unknown, version: Version): Field {
   if (record(value)) {
     const { kind, rowIndex, cellIndex, side, axis, index: track, property } = value;
-    if (version === "v5" && kind === "segment-border-width" && index(rowIndex) && index(cellIndex) && index(track) &&
+    if ((hasSegments(version) && kind === "segment-border-width" || version === "v6" && kind === "segment-border-color") &&
+      index(rowIndex) && index(cellIndex) && index(track) &&
       (side === "left" || side === "right" || side === "top" || side === "bottom") && Object.keys(value).length === 5) {
       return { kind, rowIndex, cellIndex, side, index: track };
     }
     if (Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
       index(rowIndex) && index(cellIndex)) {
-      if ((version === "v4" || version === "v5") && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
-      if (kind === "margin" || (version === "v3" || version === "v4" || version === "v5") && kind === "border-width") {
+      if (hasSharedWidths(version) && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
+      if (kind === "margin" || hasWidths(version) && kind === "border-width") {
         if (kind === "border-width" && side === "all") return { kind, rowIndex, cellIndex, side };
         if (side === "left" || side === "right" || side === "top" || side === "bottom") return { kind, rowIndex, cellIndex, side };
       }
@@ -70,12 +76,12 @@ function readValue(field: Field, value: unknown): string | number {
     const supported = field.property === "verticalAlign" ? alignments : directions;
     const result = supported.find(item => item === value);
     if (result !== undefined) return result;
-  } else if (field.property === "color") {
+  } else if (field.kind === "segment-border-color" || field.property === "color") {
     if (typeof value === "string" && /^[0-9A-F]{6}$/.test(value)) return value;
   } else if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0) && value >= 0 && value <= 1) {
     return value;
   }
-  return invalid("Table style values must match the selected layout or fill property.");
+  return invalid("Table style values must match the selected layout, fill or border property.");
 }
 
 export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { version: Version; edits: Edit[] } {
@@ -86,7 +92,7 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
   if (!record(value) || !version || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4 or v5 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4, v5 or v6 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
   const edits = value.edits.map((edit: unknown) => {
@@ -102,8 +108,8 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
 }
 
 function boundTargets(session: ImportedPresentation, version: Version, signal?: AbortSignal) {
-  const targets = new Map<string, Target & { members?: BorderField[] }>();
-  const add = (target: Target, members?: BorderField[]) => {
+  const targets = new Map<string, Target & { members?: (BorderField | TableCellBorderColorField)[] }>();
+  const add = (target: Target, members?: (BorderField | TableCellBorderColorField)[]) => {
     checkAbort(signal);
     const key = targetKey(target);
     if (targets.has(key)) throw new CliError("table-candidates-inconsistent", "Table target identity is ambiguous.", 3);
@@ -114,7 +120,14 @@ function boundTargets(session: ImportedPresentation, version: Version, signal?: 
     for (const { slideId, elementId, field, expected } of session.report.tableCellTextLayoutSources ?? []) add({ slideId, elementId, field, expected });
     for (const { slideId, elementId, field, expected } of session.report.tableCellFillSources ?? []) add({ slideId, elementId, field, expected });
   }
-  if (version === "v3" || version === "v4" || version === "v5") {
+  if (version === "v6") {
+    for (const { slideId, elementId, field, expected } of session.report.tableCellBorderColorSources ?? []) {
+      checkAbort(signal);
+      const { role, ...segment } = field.segmentOf;
+      if (role === "facing") add({ slideId, elementId, expected, field: { kind: "segment-border-color", ...segment } }, [field]);
+    }
+  }
+  if (hasWidths(version)) {
     // Segment widths can disagree with the displayed anchor. Only Core owners
     // contribute to the shared target's baseline and receive staged edits.
     for (const { slideId, elementId, field, expectedEmu } of session.report.tableCellBorderWidthSources ?? []) {
@@ -177,7 +190,14 @@ function replaceStyle(table: TableElementInput, field: TableCellTextLayoutField 
   else invalid("Table style values must match the selected fill property.");
 }
 
-function replaceValue(table: TableElementInput, field: Exclude<Field, SharedField | SegmentField>, expected: string | number, replacement: string | number): void {
+function replaceValue(table: TableElementInput, field: Exclude<Field, SharedField | SegmentField | ColorField> | TableCellBorderColorField, expected: string | number, replacement: string | number): void {
+  if (field.kind === "border-color") {
+    const paint = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style?.borders?.[field.side]?.paint;
+    if (paint?.type !== "solid" || typeof replacement !== "string") throw new CliError("table-edits-target-unbound", "Segment paint is unavailable.", 3);
+    checkBaseline(paint.color, expected);
+    paint.color = replacement;
+    return;
+  }
   if (!numericField(field)) return replaceStyle(table, field, expected, replacement);
   const before = Number(expected) / 12700, after = Number(replacement) / 12700;
   if (field.kind === "border-width") {
@@ -237,7 +257,7 @@ export function applyTableEdits(session: ImportedPresentation, { version, edits 
       table = table.children[i]!;
     }
     if (table.type !== "table" || table.id !== edit.elementId) throw new CliError("table-edits-target-unbound", "Imported table ancestry is inconsistent.", 3);
-    if (edit.field.kind === "shared-border-width" || edit.field.kind === "segment-border-width") {
+    if (edit.field.kind === "shared-border-width" || edit.field.kind === "segment-border-width" || edit.field.kind === "segment-border-color") {
       if (!target.members) throw new CliError("table-candidates-inconsistent", "Missing shared table owners.", 3);
       for (const member of target.members) {
         checkAbort(signal);

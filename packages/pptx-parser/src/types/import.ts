@@ -219,6 +219,8 @@ export interface ImportReport {
   readonly tableCellTextLayoutSources?: readonly ImportedTableCellTextLayoutSource[];
   /** One source per directly bound physical line. */
   readonly tableCellBorderWidthSources?: readonly ImportedTableCellBorderWidthSource[];
+  /** Direct matched segment RGB sources, including perimeter and anchor copies. */
+  readonly tableCellBorderColorSources?: readonly ImportedTableCellBorderColorSource[];
   /** Existing literal cell fill fields selected by the opt-in profile. */
   readonly tableCellFillSources?: readonly ImportedTableCellFillSource[];
 }
@@ -276,6 +278,20 @@ export interface ImportedTableCellBorderWidthSource {
   readonly elementId: string;
   readonly field: TableCellBorderWidthField;
   readonly expectedEmu: number;
+  readonly source: PptxSourceLocation;
+}
+export interface TableCellBorderColorField {
+  readonly kind: "border-color";
+  readonly rowIndex: number;
+  readonly cellIndex: number;
+  readonly side: TableCellBorderWidthField["side"];
+  readonly segmentOf: NonNullable<TableCellBorderWidthField["segmentOf"]>;
+}
+export interface ImportedTableCellBorderColorSource {
+  readonly slideId: string;
+  readonly elementId: string;
+  readonly field: TableCellBorderColorField;
+  readonly expected: string;
   readonly source: PptxSourceLocation;
 }
 export interface TableCellFillField {
@@ -366,6 +382,11 @@ export interface PptxSaveChange {
     readonly sides: readonly TableCellBorderWidthField["side"][];
     readonly before: number;
     readonly after: number;
+  };
+  readonly tableCellBorderColor?: {
+    readonly side: TableCellBorderColorField["side"];
+    readonly before: string;
+    readonly after: string;
   };
   readonly tableCellFill?: {
     readonly property: TableCellFillField["property"];
@@ -520,6 +541,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableCellFillSaveProfile?: "solid-rgb-v1";
   /** Content with text-runs-v3 only. Modify direct cell line widths, optionally including complete merged edges. */
   tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3" | "segments-v4";
+  /** With segments-v4, edit directly matched sRGB segment colors. */
+  tableCellBorderColorSaveProfile?: "segments-rgb-v1";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */

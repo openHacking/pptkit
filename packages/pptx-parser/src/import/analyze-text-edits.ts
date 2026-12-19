@@ -118,7 +118,7 @@ export async function analyzeTextEdits(
       const group = tableScalarPaths.get(target) ?? [];
       const field = binding.field;
       const previous = group.at(-1);
-      if (previous && field.kind === "border-width" && field.segmentOf && previous.field.kind === "border-width" && previous.field.segmentOf) {
+      if (previous && (field.kind === "border-width" || field.kind === "border-color") && field.segmentOf && previous.field.kind === field.kind && previous.field.segmentOf) {
         const a = previous.field.segmentOf, b = field.segmentOf;
         if (a.rowIndex !== b.rowIndex || a.cellIndex !== b.cellIndex || a.side !== b.side || a.index !== b.index ||
           previous.baseline !== binding.baseline || !(a.role === "facing" && b.role === "perimeter" || a.role === "perimeter" && b.role === "anchor" && b.index === 0)) {
@@ -212,6 +212,8 @@ export async function analyzeTextEdits(
         ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
+      ...(tableField?.kind === "border-color" && strings
+        ? { tableCellBorderColor: { side: tableField.side, before: left, after: right } } : {}),
       ...(tableField?.kind === "border-width" && tableGroup && typeof left === "number" && typeof right === "number"
         ? { tableCellBorderWidth: { sides: [...new Set(tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []))], before: left, after: right } } : {}),
       ...(tableField?.kind === "fill" && tableBinding && tableEdit
@@ -250,7 +252,7 @@ export async function analyzeTextEdits(
     }
     else addDiagnostic({
       code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(source ? { source } : {}),
-      message: (tableField?.kind === "border-width" ? "Table border width requires an existing direct line and an exact integer from 0 to 20116800 EMUs." : tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
+      message: (tableField?.kind === "border-color" ? "A segment color requires six uppercase RGB digits." : tableField?.kind === "border-width" ? "Table border width requires an existing direct line and an exact integer from 0 to 20116800 EMUs." : tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
         ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField?.kind === "fill"
           ? "Cell fill requires an existing simple RGB or alpha attribute and an exactly representable value." : tableField
             ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
@@ -406,6 +408,6 @@ export async function analyzeTextEdits(
     else visibilityByPart.set(binding.part, current.hidden);
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
-  const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-width" && binding.field.segmentOf);
+  const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-color" || binding.field.kind === "border-width" && binding.field.segmentOf);
   return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

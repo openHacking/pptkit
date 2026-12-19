@@ -2,7 +2,7 @@ import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
 import { PptxImportError } from "../types/import.js";
-import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
+import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderColorField, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
@@ -26,7 +26,7 @@ const textLayout = {
 type TextLayoutValue = ImportedTableCellTextLayoutSource["expected"];
 const textLayoutValues = new Set<unknown>([...Object.values(tableVerticalAlign), ...Object.values(tableTextDirection)]);
 export const isTableTextLayoutValue = (value: unknown): value is TextLayoutValue => textLayoutValues.has(value);
-type TableField = TableCellBorderWidthField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type TableField = TableCellBorderColorField | TableCellBorderWidthField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 interface TableBindingSource {
   slideId: string;
   elementId: string;
@@ -35,8 +35,11 @@ interface TableBindingSource {
   source: PptxSourceLocation & { elementIndex: number };
   expected: string;
 }
+type BorderBinding = TableBindingSource & { field: TableCellBorderWidthField; baseline: number; rgb?: TableBindingSource };
 export type TableScalarBinding = TableBindingSource & (
-  | { field: TableScalarField | TableCellBorderWidthField; baseline: number }
+  | { field: TableCellBorderColorField; baseline: string; widthBinding: BorderBinding }
+  | BorderBinding
+  | { field: TableScalarField; baseline: number }
   | { field: TableCellTextLayoutField; baseline: TextLayoutValue }
   | { field: TableCellFillField; baseline: string | number }
 );
@@ -47,6 +50,7 @@ export interface TableScalarCapture {
   textLayout: boolean;
   fill: boolean;
   borderWidth: boolean;
+  borderColor?: boolean;
   mergedBorders: boolean;
   sharedBorders: boolean | "segments";
   /** During candidate validation only, retain direct sources even when the four sides now share a stroke. */
@@ -66,8 +70,10 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
     const entry = Object.entries(textLayout[field.property].values).find(([, semantic]) => semantic === value);
     return entry && { replacement: entry[0], value: entry[1] };
   }
+  if (field.kind === "border-color" || field.kind === "fill" && field.property === "color") {
+    return typeof value === "string" && /^[0-9A-F]{6}$/.test(value) ? { replacement: value, value } : undefined;
+  }
   if (field.kind === "fill") {
-    if (field.property === "color") return typeof value === "string" && /^[0-9A-F]{6}$/.test(value) ? { replacement: value, value } : undefined;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) return undefined;
     const units = Math.round(value * 100000), percentage = expected.endsWith("%");
     const percent = units / 1000;
@@ -80,6 +86,8 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
 }
 
 export function tableScalarTarget(field: TableField) {
+  if (field.kind === "border-color") return { local: "srgbClr", attribute: "val",
+    path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/borders/${field.side}/paint/color` };
   if (field.kind === "border-width") return { local: borderNames[field.segmentOf && field.segmentOf.role !== "facing" ? field.segmentOf.side : field.side], attribute: "w",
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/${field.uniform ? "stroke" : "borders/" + field.side}/width` };
   if (field.kind === "margin") return { local: "tcPr", attribute: marginAttributes[field.side],
@@ -97,7 +105,7 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders" | "sharedBorders" | "verifyCollapsedBorders">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "borderColor" | "mergedBorders" | "sharedBorders" | "verifyCollapsedBorders">,
   maxSegments: number, checkpoint: () => Promise<void>,
   record: (binding: TableScalarBinding) => void,
 ) {
@@ -137,13 +145,12 @@ export async function tableScalarSource(
     return { slideId, elementId, namespace: a, mainPart: context.entry.mainPart, expected,
       source: { ...source, elementIndex: target.elementIndex, path: `${path}/@${name}` } };
   };
-  const makeBinding = (field: TableScalarField | TableCellBorderWidthField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
+  const makeBinding = (field: TableScalarField, target: Awaited<ReturnType<typeof raw>>, effective: XmlElement, baseline: unknown, path: string): TableScalarBinding | undefined => {
     if (typeof baseline !== "number") return undefined;
     const binding = bindSource(field, target, effective, baseline, path);
     return binding && { ...binding, field, baseline };
   };
-  const recordFill = async (properties: XmlElement, rawProperties: XmlElement, paint: NonNullable<TableCellStyleInput["fill"]>, rowIndex: number, cellIndex: number, path: string) => {
-    if (paint.type !== "solid") return;
+  const directRgb = async (properties: XmlElement, rawProperties: XmlElement, path: string) => {
     const fill = sole(properties, "solidFill"), sourceFill = sole(rawProperties, "solidFill");
     if (!fill || !sourceFill || (await raw(fill)).node !== sourceFill) return;
     const exactAttributes = (node: XmlElement, name?: string) => node.attributes.every(item =>
@@ -163,7 +170,13 @@ export async function tableScalarSource(
     if (alpha && (alpha.namespaceUri !== a || alpha.local !== "alpha" || !effectiveAlpha ||
       alphaSource?.node !== alpha || children(alpha).length || !ordinaryContent(alpha) || !exactAttributes(alpha, "val"))) return;
     const colorPath = `${path}/${sourceFill.name}[1]/${sourceColor.name}[1]`;
-    if (typeof paint.color !== "string") return;
+    return { colorSource, color, colorPath, alpha, effectiveAlpha, alphaSource };
+  };
+  const recordFill = async (properties: XmlElement, rawProperties: XmlElement, paint: NonNullable<TableCellStyleInput["fill"]>, rowIndex: number, cellIndex: number, path: string) => {
+    if (paint.type !== "solid" || typeof paint.color !== "string") return;
+    const rgb = await directRgb(properties, rawProperties, path);
+    if (!rgb) return;
+    const { colorSource, color, colorPath, alpha, effectiveAlpha, alphaSource } = rgb;
     const field = { kind: "fill", rowIndex, cellIndex, property: "color" } as const;
     const colorBinding = bindSource(field, colorSource, color, paint.color, colorPath);
     // A malformed/unsupported explicit alpha also keeps the color unbound.
@@ -197,15 +210,31 @@ export async function tableScalarSource(
     const path = `${tablePath}/${row.name}[${rowIndex + 1}]/${cellSource.node.name}[${columnIndex + 1}]/${rawProperties.node.name}[1]`;
     return { properties, rawProperties, path };
   };
-  type BorderBinding = TableBindingSource & { field: TableCellBorderWidthField; baseline: number };
+  const borderRgb = async (line: XmlElement, original: XmlElement, path: string): Promise<TableBindingSource | undefined> => {
+    const rgb = await directRgb(line, original, path);
+    if (!rgb) return;
+    const { colorSource, color, colorPath, alpha, effectiveAlpha } = rgb;
+    const expected = attribute(colorSource.node, "val");
+    if (!expected || !/^[0-9a-f]{6}$/i.test(expected) || expected !== attribute(color, "val")) return;
+    if (alpha) {
+      const value = attribute(alpha, "val");
+      if (!value || !effectiveAlpha || value !== attribute(effectiveAlpha, "val") ||
+        !/^(?:\d{1,6}|\d{1,3}(?:\.\d{1,3})?%)$/.test(value)) return;
+    }
+    return { slideId, elementId, namespace: a, mainPart: context.entry.mainPart, expected,
+      source: { ...source, elementIndex: colorSource.elementIndex, path: `${colorPath}/@val` } };
+  };
   const borderBinding = async (owner: NonNullable<Awaited<ReturnType<typeof directProperties>>>, field: TableCellBorderWidthField, width: number) => {
     const { properties, rawProperties, path } = owner;
     const name = borderNames[field.side], line = sole(properties, name), original = sole(rawProperties.node, name);
     if (!line || !original) return;
     const target = await raw(line);
     if (target.node !== original || target.parent !== rawProperties.node) return;
-    const source = bindSource(field, target, line, width, `${path}/${original.name}[1]`);
-    return source && { ...source, field, baseline: width };
+    const linePath = `${path}/${original.name}[1]`;
+    const source = bindSource(field, target, line, width, linePath);
+    if (!source) return;
+    const rgb = capture.borderColor && await borderRgb(line, original, linePath);
+    return { ...source, field, baseline: width, ...(rgb ? { rgb } : {}) };
   };
 
   // Observe only actual perimeter lines during the reader's validated row-major walk.
@@ -229,17 +258,25 @@ export async function tableScalarSource(
   // Publish a group only after every physical source, including the facing
   // cells later in row-major order, has passed direct XML identity checks.
   const sharedLines = new Map<SharedEdge, TableScalarBinding[]>();
-  const facingLines: { link: SegmentLink; binding: BorderBinding }[] = [];
+  const facingLines: { link: SegmentLink; binding: BorderBinding; color: string | undefined }[] = [];
   let staged = 0;
   const finishSharedBorders = async () => {
-    for (const { link: { merge, side, index, key, extra }, binding } of facingLines) {
+    for (const { link: { merge, side, index, key, extra }, binding, color } of facingLines) {
       await checkpoint();
       const slot = segments.get(merge)?.[side]?.get(index);
       const hint = extra ? hints.get(merge)?.[side] : undefined;
       if (slot?.key !== key || slot.binding.baseline !== binding.baseline || (extra && (!hint || hint.baseline !== binding.baseline))) continue;
+      // Never expose just one copy of a segment's paint.
+      const linkedRgb = color && binding.rgb?.expected.toUpperCase() === color &&
+        slot.binding.rgb?.expected.toUpperCase() === color && (!hint || hint.rgb?.expected.toUpperCase() === color);
       const publish = (line: BorderBinding, role: "facing" | "perimeter" | "anchor") => {
         const segmentOf = { rowIndex: merge.row, cellIndex: merge.cellIndex, side, index, role };
-        record({ ...line, field: { ...binding.field, segmentOf }, baseline: binding.baseline });
+        const widthBinding = { ...line, field: { ...binding.field, segmentOf }, baseline: binding.baseline };
+        record(widthBinding);
+        if (linkedRgb && line.rgb) {
+          const field = { kind: "border-color", rowIndex: binding.field.rowIndex, cellIndex: binding.field.cellIndex, side: binding.field.side, segmentOf } as const;
+          record({ ...line.rgb, field, baseline: color, widthBinding });
+        }
       };
       publish(binding, "facing");
       publish(slot.binding, "perimeter");
@@ -276,7 +313,7 @@ export async function tableScalarSource(
           const binding = await borderBinding(owner, { kind: "border-width", rowIndex, cellIndex, side, uniform }, width);
           if (binding) {
             if (++staged > maxSegments) throw new PptxImportError("import-limit-exceeded", "Linked border lines exceed maxReportFindings.", source);
-            facingLines.push({ link, binding });
+            facingLines.push({ link, binding, color: stroke?.paint?.type === "solid" && typeof stroke.paint.color === "string" ? stroke.paint.color : undefined });
           }
           continue;
         }

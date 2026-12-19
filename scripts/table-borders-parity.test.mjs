@@ -438,21 +438,26 @@ test("off-origin segmented merges retain all four sides and hidden first segment
   }
 });
 
-test("segments-v4 preserves hidden gaps and edits ten physical lines identically in Node and Chromium", async t => {
+for (const rgb of [false, true]) test(`Segment ${rgb ? "colors" : "widths"} preserve gaps and edit ten lines identically in Node and Chromium`, async t => {
   const { bytes } = await generatePptx(segmentedBorderDeck(createPresentation));
-  const options = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4" };
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4", ...(rgb ? { tableCellBorderColorSaveProfile: "segments-rgb-v1" } : {}) };
   const session = await importPptx(bytes, options);
   t.after(() => session.dispose());
   const [slide, hidden] = session.document.slides;
-  const targets = session.report.tableCellBorderWidthSources.filter(s => s.field.segmentOf);
+  const targets = session.report.tableCellBorderColorSources ?? session.report.tableCellBorderWidthSources.filter(s => s.field.segmentOf);
   assert.equal(targets.length, 38);
   const gaps = targets.filter(s => s.slideId === hidden.id && ["right", "bottom"].includes(s.field.segmentOf.side));
   assert.deepEqual(gaps.filter(s => s.field.segmentOf.role === "facing").map(s => s.field.segmentOf.index).sort(), [1, 1, 2]);
   const table = structuredClone(slide.elements[0]);
-  table.rows[0].cells[2].style.borders.bottom.width = 7;
-  table.rows[1].cells[2].style.borders.left.width = 8;
-  table.rows[2].cells[0].style.borders.right.width = 5;
-  table.rows[3].cells[1].style.borders.top.width = 6;
+  const strokes = [table.rows[0].cells[2].style.borders.bottom, table.rows[1].cells[2].style.borders.left,
+    table.rows[2].cells[0].style.borders.right, table.rows[3].cells[1].style.borders.top];
+  const values = rgb ? ["FF0033", "FF9900", "2255AA", "7711DD"] : [7, 8, 5, 6];
+  const value = stroke => rgb ? stroke.paint.color : stroke.width;
+  const original = resolveLayout(session.document).slides[0].elements[0].borderGrid;
+  strokes.forEach((stroke, i) => {
+    if (rgb) stroke.paint.color = values[i];
+    else stroke.width = values[i];
+  });
   slide.replaceElement(table.id, table);
   const plan = await session.prepareSave({ mode: "edit" });
   assert.equal(plan.status, "ready");
@@ -462,14 +467,15 @@ test("segments-v4 preserves hidden gaps and edits ten physical lines identically
   assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
   for (const [name, payload] of before) {
     if (name !== "ppt/slides/slide1.xml") { assert.deepEqual(after.get(name), payload); continue; }
-    const changes = new Map([["2B", 7], ["7T", 7], ["6R", 8], ["8R", 8], ["9L", 8], ["10R", 5], ["11L", 5], ["6B", 6], ["11B", 6], ["16T", 6]]);
+    const changes = new Map([["2B", "7T"], ["6R", "8R", "9L"], ["10R", "11L"], ["6B", "11B", "16T"]]
+      .flatMap((keys, index) => keys.map(key => [key, values[index]])));
     let index = -1;
     const expected = payload.toString().replace(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g, cell => {
       index++;
-      return cell.replace(/<a:ln([LRTB]) w="\d+"/g, (line, side) => {
-        const key = index + side, width = changes.get(key);
-        changes.delete(key);
-        return width ? `<a:ln${side} w="${12700 * width}"` : line;
+      return cell.replace(/<a:ln([LRTB]) w="\d+"[^>]*>[\s\S]*?<\/a:ln\1>/g, (line, side) => {
+        const key = index + side, replacement = changes.get(key);
+        if (!changes.delete(key)) return line;
+        return rgb ? line.replace(/srgbClr val="[A-F0-9]{6}"/, `srgbClr val="${replacement}"`) : line.replace(/w="\d+"/, `w="${12700 * replacement}"`);
       });
     });
     assert.equal(changes.size, 0);
@@ -478,8 +484,13 @@ test("segments-v4 preserves hidden gaps and edits ten physical lines identically
   const reopened = await importPptx(saved.bytes, options);
   t.after(() => reopened.dispose());
   const grid = resolveLayout(reopened.document).slides[0].elements[0].borderGrid;
-  assert.deepEqual([...grid.horizontal.slice(6, 9), ...grid.horizontal.slice(16, 19), ...[7, 13, 10, 16].map(i => grid.vertical[i])].map(s => s.width),
-    [2, 7, 4, 6, 4, 2, 6, 5, 8, 5]);
+  const expected = structuredClone(original);
+  for (const [i, stroke] of [expected.horizontal[7], expected.vertical[10], expected.vertical[13], expected.horizontal[16]].entries()) {
+    if (rgb) stroke.paint.color = values[i];
+    else stroke.width = values[i];
+  }
+  assert.deepEqual(grid, expected);
+  assert.deepEqual([grid.horizontal[7], grid.vertical[10], grid.vertical[13], grid.horizontal[16]].map(value), values);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -491,7 +502,7 @@ test("segments-v4 preserves hidden gaps and edits ten physical lines identically
       const plan = await session.prepareSave({ mode: "edit" });
       if (plan.status !== "ready") throw Error(JSON.stringify(plan.report));
       const output = await session.save(plan.plan);
-      return { bytes: [...output.bytes], targets: session.report.tableCellBorderWidthSources.filter(s => s.field.segmentOf) };
+      return { bytes: [...output.bytes], targets: session.report.tableCellBorderColorSources ?? session.report.tableCellBorderWidthSources.filter(s => s.field.segmentOf) };
     } finally { session.dispose(); }
   }, { input: [...bytes], options, table });
   assert.deepEqual(result, { bytes: [...saved.bytes], targets });

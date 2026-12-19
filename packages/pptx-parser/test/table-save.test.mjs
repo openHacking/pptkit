@@ -1295,3 +1295,116 @@ test("a facing cell may become uniform without authorizing an independent unifor
   modify(reopened, 2, table => { table.rows[0].cells[1].style.stroke.width = 3; });
   assert.equal((await reopened.prepareSave({ mode: "edit" })).status, "blocked");
 });
+
+const segmentRgb = { ...segmentProfile, tableCellBorderColorSaveProfile: "segments-rgb-v1" };
+function rgbSegments(first = "aabbcc", second = "119955", width = "12700", lastWidth = "25400") {
+  const paint = (side, units, rgb) => line(side, units).replace('val="456789"/>',
+    `val="${rgb}"><a:alpha val="65000"/></a:srgbClr>`).replace("</a:solidFill>", '</a:solidFill><a:prstDash val="dash"/>');
+  const slot = (attributes, lines, text) => cell({ attributes, properties: `<a:tcPr>${lines}</a:tcPr>`, ...(text ? { text } : { body: "" }) });
+  return table({ columns: [30, 30, 40], rows: [
+    tableRow([slot('gridSpan="2" rowSpan="2"', paint("R", width, first), "Anchor"),
+      slot('hMerge="1"', paint("R", width, first)), slot("", paint("L", width, first), "One")]),
+    tableRow([slot('vMerge="1"', ""), slot('hMerge="1" vMerge="1"', paint("R", lastWidth, second)),
+      slot("", paint("L", lastWidth, second), "Two")], 30),
+  ] });
+}
+
+test("segment RGB and width changes preserve alpha, dash, XML spelling and all unrelated parts for three rounds", async () => {
+  for (const strict of [false, true]) {
+    let first = "aabbcc", last = "119955", width = "12700", text = "Anchor";
+    let bytes = encodeStructure(tableFixture(rgbSegments(), strict));
+    for (const [index, rgb, units] of [[0, "3300EE", "31750"], [1, "CC3344"], [0, "0099AA"]]) {
+      const s = await importPptx(bytes, segmentRgb);
+      try {
+        const sources = s.report.tableCellBorderColorSources;
+        assert.equal(sources.length, 5);
+        assert.deepEqual(sources.map(t => t.expected), [first, first, first, last, last].map(c => c.toUpperCase()));
+        assert.deepEqual(sources.map(t => t.field.segmentOf.role), ["facing", "perimeter", "anchor", "facing", "perimeter"]);
+        assert.ok(sources.every(t => t.source.path.endsWith("/a:solidFill[1]/a:srgbClr[1]/@val")));
+        const noop = await s.prepareSave({ mode: "no-op" });
+        assert.equal(digest((await s.save(noop.plan)).bytes), digest(bytes));
+        modify(s, 2, table => {
+          const stroke = table.rows[index].cells[index ? 0 : 1].style.borders.left;
+          stroke.paint.color = rgb;
+          if (units) stroke.width = Number(units) / 12700;
+        });
+        text += "!";
+        edit(s, 0, 0, text);
+        const saved = await save(s);
+        assert.deepEqual(saved.report.changes.filter(c => c.tableCellBorderColor).map(c => c.tableCellBorderColor),
+          [{ side: "left", before: (index ? last : first).toUpperCase(), after: rgb }]);
+        unchanged(bytes, saved.bytes);
+        if (index) last = rgb; else first = rgb;
+        width = units ?? width;
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(rgbSegments(first, last, width).replace("Anchor", text), strict).parts["deck/z.xml"]);
+        bytes = saved.bytes;
+      } finally { s.dispose(); }
+    }
+  }
+});
+
+test("color alone or combined with width can join segments without exposing a stale color owner", async t => {
+  for (const width of ["12700", "25400"]) {
+    const s = await open(tableFixture(rgbSegments("112233", "119955", width)), segmentRgb);
+    t.after(() => s.dispose());
+    modify(s, 2, table => {
+      const edge = table.rows[0].cells[1].style.borders.left;
+      edge.paint.color = "119955";
+      edge.width = 2;
+    });
+    const saved = await save(s);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(rgbSegments("119955", "119955", "25400")).parts["deck/z.xml"]);
+    const next = await importPptx(saved.bytes, segmentRgb);
+    t.after(() => next.dispose());
+    assert.deepEqual(next.report.tableCellBorderColorSources, []);
+    assert.equal(next.report.tableCellBorderWidthSources.filter(s => s.field.sharedEdge).length, 5);
+  }
+});
+
+test("segment color edits require every direct color source and explicit opt-in", async t => {
+  const markup = rgbSegments();
+  await assert.rejects(open(tableFixture(markup.replaceAll("65000", "100001")), segmentRgb), code("import-invalid-package"));
+  for (const options of [{ ...profile, tableCellBorderColorSaveProfile: "segments-rgb-v1" }, { ...segmentProfile, tableCellBorderColorSaveProfile: "other" }]) {
+    await assert.rejects(open(tableFixture(markup), options), TypeError);
+  }
+  for (const [xml, options] of [
+    [markup, segmentProfile],
+    [markup.replace('val="aabbcc"', 'val="aabbcc" extra="ignored"'), segmentRgb],
+    [markup.replace('<a:alpha val="65000"/>', '<a:alpha val="65000"/><a:tint val="25000"/>'), segmentRgb],
+    [markup.replace("aabbcc", "123456"), segmentRgb],
+    [markup.replaceAll('<a:srgbClr val="aabbcc"><a:alpha val="65000"/></a:srgbClr>', '<a:schemeClr val="accent1"><a:alpha val="65000"/></a:schemeClr>'), segmentRgb],
+  ]) {
+    const s = await open(tableFixture(xml), options);
+    t.after(() => s.dispose());
+    assert.ok(!s.report.tableCellBorderColorSources?.some(t => t.field.segmentOf.index === 0));
+    if (options === segmentProfile) assert.equal(s.report.tableCellBorderColorSources, undefined);
+    edit(s, 0, 0, "Also blocked");
+    modify(s, 2, table => { table.rows[0].cells[1].style.borders.left.paint = { type: "solid", color: "FFFF00" }; });
+    assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+});
+
+test("Node captures segment colors before file I/O and rejects a stale combined plan", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pptkit-table-rgb-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = join(dir, "source.pptx"), dest = join(dir, "output.pptx");
+  const bytes = encodeStructure(tableFixture(rgbSegments()));
+  await writeFile(src, bytes);
+  const options = { ...segmentRgb };
+  const loading = importPptxFile(src, options);
+  delete options.tableCellBorderColorSaveProfile;
+  const { session } = await loading;
+  t.after(() => session.dispose());
+  const change = values => modify(session, 2, table => Object.assign(table.rows[0].cells[1].style.borders.left.paint, values));
+  change({ color: "221133", opacity: 0.3 });
+  assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
+  change({ opacity: 0.65 });
+  await assert.rejects(session.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const { plan } = await save(session);
+  change({ color: "112233" });
+  await assert.rejects(writePptxFile(session, plan, dest, { mode: "create" }), code("save-snapshot-stale"));
+  await assert.rejects(readFile(dest), { code: "ENOENT" });
+  await writePptxFile(session, (await save(session)).plan, dest, { mode: "create" });
+  assert.equal(readGeneratedZip(await readFile(dest)).get("deck/z.xml").toString(), tableFixture(rgbSegments("112233")).parts["deck/z.xml"]);
+  assert.equal(Buffer.compare(await readFile(src), bytes), 0);
+});

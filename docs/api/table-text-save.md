@@ -263,9 +263,22 @@ On a nonuniform side, an ordinary cell facing the merge can supply one visible s
 
 1. In `report.tableCellBorderWidthSources`, select `field.segmentOf.role === "facing"`. The nested row and compact cell indices identify the merge. Its `side` and zero-based `index` locate the segment from left to right or top to bottom.
 2. Use the outer field's row, compact cell and side to change the facing cell's `style.borders[side].width` once, in points. The [typed example](../examples/table-segment-width.ts) shows both coordinate systems. Parser updates the facing and perimeter widths together, including the extra anchor when present. Each source counts against the binding limit.
-3. Use a positive width exactly representable in 1–20,116,800 EMUs. Reimport before the next change. When the widths become equal, follow the [uniform border rules](#equalizing-segment-widths). Paint and dash changes remain unsupported.
+3. Use a positive width exactly representable in 1–20,116,800 EMUs. Reimport before the next change. When the widths become equal, follow the [uniform border rules](#equalizing-segment-widths). The width profile alone keeps paint and dash read-only.
 
 The [CLI v5 manifest](cli-save.md#individual-table-border-segments) addresses the merge directly. [Node and Chromium tests](../../scripts/table-borders-parity.test.mjs) compare complete output bytes and verify all ten changed XML attributes for four segment edits.
+
+### Segment colors
+
+Add `tableCellBorderColorSaveProfile: "segments-rgb-v1"` to the `segments-v4` options above. In the [typed example](../examples/table-segment-width.ts), select from `report.tableCellBorderColorSources` with the same facing-role predicate. Replace the width assignment with:
+
+```ts
+if (line.paint?.type !== "solid") throw new Error("Missing solid border.");
+line.paint.color = "FF9900";
+```
+
+Each participating line must have a matching direct `solidFill/srgbClr/@val`. An optional single alpha survives unchanged. Theme colors, transforms, hidden lines and conflicting copies have no color target. This profile does not create lines, recolor uniform sides or change dash or opacity. Each physical source counts against the binding limit. Its `expected` is uppercase even for lowercase XML. A single `tableCellBorderColor` change reports the facing side and both RGB values.
+
+You can change width and color together. If the last difference disappears, the [uniform border checks](#equalizing-segment-widths) also apply to color edits. Reimport to discover the remaining targets. The [CLI v6 manifest](cli-save.md#segment-colors) uses the merge coordinates directly.
 
 ### Equalizing segment widths
 

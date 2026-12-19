@@ -151,6 +151,26 @@ Copy the version, source digest and selected targets from `tableEditCandidates`.
 
 The row and compact cell identify the merged anchor. Count segments from zero in physical grid order, including gaps. Each segment appears once. Its facing cell cannot be edited separately in v5. Duplicate targets, stale values and unsupported coordinates prevent publication of the entire batch. Widths must be positive integers up to 20,116,800 EMUs. If all strokes on a side become identical, Parser can [validate a uniform border](table-text-save.md#equalizing-segment-widths). Inspect the output again before the next edit. A two-row merge with a complete right edge, for example, can now expose one `shared-border-width` target in place of two `segment-border-width` targets. Reusing an old segment with the new digest fails with `table-edits-target-unbound` when that segment is no longer present.
 
+## Segment colors
+
+Run `pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v6 --max-output-bytes 4000000 --json`. The v6 manifest includes v5 targets and one color target per [eligible segment](table-text-save.md#segment-colors). Copy the digest, IDs, field and expected value from inspection. This example changes the first segment of the right edge from green to orange.
+
+```json
+{
+  "version": "pptkit-table-edits-v6",
+  "sourceSha256": "ca97a635d130fb2369ff832883feac76834e5e525dea8824ceae36a6be6f4e27",
+  "edits": [{
+    "slideId": "source-slide-256",
+    "elementId": "source-slide-256-object-2",
+    "field": { "kind": "segment-border-color", "rowIndex": 1, "cellIndex": 1, "side": "right", "index": 0 },
+    "expected": "00AA00",
+    "replacement": "FF9900"
+  }]
+}
+```
+
+Use six uppercase hexadecimal digits without a leading hash. A separate width edit can address the same segment. Save with the commands above and inspect the result before editing again. A complete edge with identical strokes can lose its individual targets.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

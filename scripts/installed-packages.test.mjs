@@ -505,12 +505,12 @@ test("packed packages work in an isolated npm consumer through every declared en
       import { segmentedBorderDeck } from './table-borders.mjs';
       await writeFile('segments.pptx', (await generatePptx(segmentedBorderDeck(createPresentation))).bytes);
     `], consumer);
-    const inspectSegments = file => {
-      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v5", "--json", "--max-output-bytes", "4000000"]);
+    const inspectSegments = (file, versionNumber = 5) => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", `--table-values-v${versionNumber}`, "--json", "--max-output-bytes", "4000000"]);
       assert.equal(result.status, 0, result.stderr);
       const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
-      assert.equal(version, "pptkit-table-edits-v5");
-      const segments = targets.filter(t => t.field.kind === "segment-border-width");
+      assert.equal(version, `pptkit-table-edits-v${versionNumber}`);
+      const segments = targets.filter(t => t.field.kind === (versionNumber === 5 ? "segment-border-width" : "segment-border-color"));
       assert.equal(segments.length, 18);
       return { version, sourceSha256, right: segments.filter(t => t.field.side === "right") };
     };
@@ -522,6 +522,14 @@ test("packed packages work in an isolated npm consumer through every declared en
     const segmentSave = invoke(["save", "segments.pptx", "segments-out.pptx", "--mode", "edit", "--table-edits", "segments.json", "--json"]);
     assert.equal(segmentSave.status, 0, segmentSave.stderr);
     assert.deepEqual(inspectSegments("segments-out.pptx").right.map(t => t.expectedEmu), [101600, 63500, 63500]);
+    const colors = inspectSegments("segments-out.pptx", 6);
+    const { version, sourceSha256, right } = colors;
+    await writeFile(path.join(consumer, "colors.json"), JSON.stringify({
+      version, sourceSha256, edits: [{ ...right[0], replacement: "FF9900" }],
+    }));
+    const colorSave = invoke(["save", "segments-out.pptx", "colored.pptx", "--mode", "edit", "--table-edits", "colors.json", "--json"]);
+    assert.equal(colorSave.status, 0, colorSave.stderr);
+    assert.deepEqual(inspectSegments("colored.pptx", 6).right.map(t => t.expected), ["FF9900", ...right.slice(1).map(t => t.expected)]);
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);

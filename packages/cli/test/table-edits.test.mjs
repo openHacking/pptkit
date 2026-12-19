@@ -469,15 +469,18 @@ test("v4 follows compact indices in grouped rectangular merges for Strict and Tr
 });
 
 const v5Inspection = inspectionOptions.map(option => option === "--table-values" ? "--table-values-v5" : option);
-test("v5 edits separate segments on a grouped merge and rejects one-sided or stale writes", async t => {
-  const slot = (attributes, side, width, text) => cell({ attributes, ...(text ? { text } : { body: "" }),
-    properties: `<a:tcPr><a:ln${side} w="${width}"><a:solidFill><a:srgbClr val="AA2233"/></a:solidFill></a:ln${side}></a:tcPr>` });
-  const deck = (strict, a, b) => tableBytes(group(table({ columns: [20, 20, 20, 40], rows: [
+function groupedSegments(strict, a, b, first = "AA2233", last = "AA2233") {
+  const slot = (attributes, side, width, text, rgb = first) => cell({ attributes, ...(text ? { text } : { body: "" }),
+    properties: `<a:tcPr><a:ln${side} w="${width}"><a:solidFill><a:srgbClr val="${rgb}"/></a:solidFill></a:ln${side}></a:tcPr>` });
+  return tableBytes(group(table({ columns: [20, 20, 20, 40], rows: [
     tableRow([cell({ text: "A" }), slot('gridSpan="2" rowSpan="2"', "R", a, "Merged"), slot('hMerge="1"', "R", a), slot("", "L", a, "One")]),
-    tableRow([cell({ text: "B" }), cell({ attributes: 'vMerge="1"', body: "" }), slot('hMerge="1" vMerge="1"', "R", b), slot("", "L", b, "Two")], 30),
+    tableRow([cell({ text: "B" }), cell({ attributes: 'vMerge="1"', body: "" }), slot('hMerge="1" vMerge="1"', "R", b, undefined, last), slot("", "L", b, "Two", last)], 30),
   ] })), strict);
+}
+
+test("v5 edits separate segments on a grouped merge and rejects one-sided or stale writes", async t => {
   for (const strict of [false, true]) {
-    const { dir, run } = await setupSource(t, deck(strict, 12700, 50800));
+    const { dir, run } = await setupSource(t, groupedSegments(strict, 12700, 50800));
     const { version, sourceSha256, targets } = readResult(await run(["inspect", "source.pptx", ...v5Inspection]), 0).tableEditCandidates;
     assert.equal(version, "pptkit-table-edits-v5");
     const segments = targets.filter(t => t.field.kind === "segment-border-width");
@@ -506,7 +509,7 @@ test("v5 edits separate segments on a grouped merge and rejects one-sided or sta
     await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
     assert.deepEqual(readResult(await run(borderArgs), 0).report.changes, dry.report.changes);
     const saved = readGeneratedZip(await readFile(join(dir, "out.pptx")));
-    assert.deepEqual(saved.get("deck/z.xml"), readGeneratedZip(deck(strict, 19050, 38100)).get("deck/z.xml"));
+    assert.deepEqual(saved.get("deck/z.xml"), readGeneratedZip(groupedSegments(strict, 19050, 38100)).get("deck/z.xml"));
     await write([{ ...last, replacementEmu: 12700 }]);
     const joinArgs = ["save", "source.pptx", "joined.pptx", ...borderArgs.slice(3)];
     const joinedDry = readResult(await run([...joinArgs, "--dry-run"]), 0);
@@ -514,7 +517,7 @@ test("v5 edits separate segments on a grouped merge and rejects one-sided or sta
     await assert.rejects(readFile(join(dir, "joined.pptx")), { code: "ENOENT" });
     assert.deepEqual(readResult(await run(joinArgs), 0).report.changes, joinedDry.report.changes);
     const joined = readGeneratedZip(await readFile(join(dir, "joined.pptx")));
-    assert.deepEqual(joined.get("deck/z.xml"), readGeneratedZip(deck(strict, 12700, 12700)).get("deck/z.xml"));
+    assert.deepEqual(joined.get("deck/z.xml"), readGeneratedZip(groupedSegments(strict, 12700, 12700)).get("deck/z.xml"));
     const rebound = readResult(await run(["inspect", "joined.pptx", ...v5Inspection]), 0).tableEditCandidates;
     assert.ok(!rebound.targets.some(t => t.field.kind === "segment-border-width"));
     const [shared] = sharedTargets(rebound);
@@ -526,6 +529,42 @@ test("v5 edits separate segments on a grouped merge and rejects one-sided or sta
     await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256: rebound.sourceSha256, edits: [{ ...shared, replacementEmu: 25400 }] }));
     readResult(await run(next), 0);
     const updated = readGeneratedZip(await readFile(join(dir, "next.pptx")));
-    assert.deepEqual(updated.get("deck/z.xml"), readGeneratedZip(deck(strict, 25400, 25400)).get("deck/z.xml"));
+    assert.deepEqual(updated.get("deck/z.xml"), readGeneratedZip(groupedSegments(strict, 25400, 25400)).get("deck/z.xml"));
+  }
+});
+
+test("v6 edits matched colors and widths atomically on grouped tables", async t => {
+  const flags = v5Inspection.map(arg => arg === "--table-values-v5" ? "--table-values-v6" : arg);
+  for (const strict of [false, true]) {
+    const { dir, run } = await setupSource(t, groupedSegments(strict, 12700, 50800, "00aa55"));
+    const { version, sourceSha256, targets } = readResult(await run(["inspect", "source.pptx", ...flags]), 0).tableEditCandidates;
+    assert.equal(version, "pptkit-table-edits-v6");
+    readResult(await run(["inspect", "source.pptx", ...flags, "--table-values-v5"]), 2);
+    const colors = targets.filter(t => t.field.kind === "segment-border-color");
+    assert.deepEqual(colors.map(t => t.field), [0, 1].map(index => ({ kind: "segment-border-color", rowIndex: 0, cellIndex: 1, side: "right", index })));
+    assert.deepEqual(colors.map(t => t.expected), ["00AA55", "AA2233"]);
+    const width = { ...targets.find(t => t.field.kind === "segment-border-width"), replacementEmu: 19050 };
+    const color = { ...colors[0], replacement: "5588FF" };
+    const write = (edits, v = version) => writeFile(join(dir, "table.json"), JSON.stringify({ version: v, sourceSha256, edits }));
+    for (const [bad, error, v] of [
+      [color, "table-edits-invalid", "pptkit-table-edits-v5"],
+      [{ ...color, replacement: "#112233" }], [{ ...color, replacement: "abcdef" }],
+      [{ ...color, replacementEmu: 12345 }], [{ ...color, field: { ...color.field, role: "anchor" } }],
+      [{ ...color, field: { ...color.field, index: 2 } }, "table-edits-target-unbound"],
+      [{ ...color, expected: "110022" }, "table-edits-baseline-mismatch"],
+    ]) {
+      await write([width, bad], v);
+      assert.equal(readResult(await run(borderArgs), 3).error.code, error ?? "table-edits-invalid");
+      await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+    }
+    await write([color, color]);
+    assert.equal(readResult(await run(borderArgs), 3).error.code, "table-edits-invalid");
+    await write([width, color]);
+    const dry = readResult(await run([...borderArgs, "--dry-run"]), 0);
+    assert.equal(dry.report.changes.length, 2);
+    await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+    assert.deepEqual(readResult(await run(borderArgs), 0).report.changes, dry.report.changes);
+    const saved = readGeneratedZip(await readFile(join(dir, "out.pptx")));
+    assert.deepEqual(saved.get("deck/z.xml"), readGeneratedZip(groupedSegments(strict, 19050, 50800, "5588FF")).get("deck/z.xml"));
   }
 });
