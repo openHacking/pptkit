@@ -3,6 +3,7 @@ import test from "node:test";
 import { createPresentation } from "@pptkit/core";
 import { generatePptx } from "../dist/index.js";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
+import { segmentedBorderDeck } from "../../../tests/fixtures/table-borders.mjs";
 
 test("wide horizontal/vertical merges emit continuation flags at every original physical column", async () => {
   for (const span of [2, 3, 4, 7]) for (const leading of [0, 1]) {
@@ -45,5 +46,32 @@ test("whole merged anchors retain four logical outer borders while physical merg
       const center = cells[span + 1];
       assert.equal((center.match(/<a:noFill\/>/g) ?? []).length, 4);
     }
+  }
+});
+
+test("merged anchors use the first outer segment even when hidden or narrower than later strokes", async () => {
+  const result = await generatePptx(segmentedBorderDeck(createPresentation));
+  assert.deepEqual(result.warnings.map(w => [w.code, w.slideId, w.elementId]),
+    ["visible-first", "hidden-first"].map(id => ["table-border-segmented-native", id, `${id}-table`]));
+  const zip = readGeneratedZip(result.bytes);
+  for (const slide of [1, 2]) {
+    const xml = zip.get(`ppt/slides/slide${slide}.xml`).toString();
+    const cells = xml.match(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g);
+    assert.equal(cells.length, 20);
+    const check = (index, side, width, color) => {
+      const paint = color ? `<a:solidFill><a:srgbClr val="${color}"` : "<a:noFill/>";
+      assert.ok(cells[index].includes(`<a:ln${side} w="${width * 12700}">${paint}`), `slide ${slide}, cell ${index}, side ${side}`);
+    };
+    check(6, "L", 6, "990099");
+    check(6, "T", 2, "CC1199");
+    for (const i of [6, 8]) slide === 1 ? check(i, "R", 4, "00AA00") : check(i, "R", 0);
+    for (const i of [6, 11]) slide === 1 ? check(i, "B", 3, "FF8800") : check(i, "B", 0);
+    check(7, "T", 3, "DD8800");
+    check(8, "T", 4, "2288AA");
+    check(11, "L", 2, "FF0000");
+    check(13, "R", 5, "0000FF");
+    check(12, "B", 4, "118844");
+    check(13, "B", 2, "CC2222");
+    check(12, "T", 0);
   }
 });

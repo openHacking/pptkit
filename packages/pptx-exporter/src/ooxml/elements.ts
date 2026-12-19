@@ -318,21 +318,24 @@ function tableRowsXml(element: Extract<LayoutElement, { type: "table" }>, contex
   const borders = (row: number, column: number, cell?: NormalizedTableCell): string | undefined => {
     const grid = element.borderGrid; if (!grid) return undefined;
     const width = grid.columnCount;
-    const logicalSide = (styles: NormalizedStrokeStyle[]): NormalizedStrokeStyle => {
-      const first = styles[0]!;
-      const encoded = strokeXml(first, opacity);
-      if (styles.every(style => strokeXml(style, opacity) === encoded)) return first;
-      segmented = true;
-      return { ...first, width: 0, paint: { type: "none" } };
+    // PowerPoint uses the anchor for the first segment of each outer
+    // side. A noFill placeholder there can erase the first visible line.
+    const firstSegment = (styles: readonly NormalizedStrokeStyle[], start: number, step: number, count: number) => {
+      const first = styles[start]!;
+      if (!segmented && count > 1) {
+        const encoded = strokeXml(first, opacity);
+        for (let i = 1; i < count; i++) {
+          if (strokeXml(styles[start + i * step]!, opacity) !== encoded) { segmented = true; break; }
+        }
+      }
+      return first;
     };
-    // Merged anchors carry logical outer sides; continuations retain physical
-    // perimeter hints. Office producers may discard continuation-only borders.
     const edges = cell && (cell.rowSpan > 1 || cell.colSpan > 1)
       ? [
-        ["lnL", logicalSide(Array.from({ length: cell.rowSpan }, (_, i) => grid.vertical[(row + i) * (width + 1) + column]!))],
-        ["lnR", logicalSide(Array.from({ length: cell.rowSpan }, (_, i) => grid.vertical[(row + i) * (width + 1) + column + cell.colSpan]!))],
-        ["lnT", logicalSide(Array.from({ length: cell.colSpan }, (_, i) => grid.horizontal[row * width + column + i]!))],
-        ["lnB", logicalSide(Array.from({ length: cell.colSpan }, (_, i) => grid.horizontal[(row + cell.rowSpan) * width + column + i]!))],
+        ["lnL", firstSegment(grid.vertical, row * (width + 1) + column, width + 1, cell.rowSpan)],
+        ["lnR", firstSegment(grid.vertical, row * (width + 1) + column + cell.colSpan, width + 1, cell.rowSpan)],
+        ["lnT", firstSegment(grid.horizontal, row * width + column, 1, cell.colSpan)],
+        ["lnB", firstSegment(grid.horizontal, (row + cell.rowSpan) * width + column, 1, cell.colSpan)],
       ] as const
       : [["lnL", grid.vertical[row * (width + 1) + column]!], ["lnR", grid.vertical[row * (width + 1) + column + 1]!], ["lnT", grid.horizontal[row * width + column]!], ["lnB", grid.horizontal[(row + 1) * width + column]!]] as const;
     return edges.map(([tag, style]) => strokeXml(style, opacity, `a:${tag}`)).join("");

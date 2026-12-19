@@ -7,7 +7,7 @@ import { resolveLayout, resolveNormalizedLayout, resolveTableBorders } from "../
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderPresentationToSvg, renderLayoutToSvg } from "../packages/svg-renderer/dist/index.js";
 import { importPptx } from "../packages/pptx-parser/dist/index.js";
-import { tableBorderDeck } from "../tests/fixtures/table-borders.mjs";
+import { segmentedBorderDeck, tableBorderDeck } from "../tests/fixtures/table-borders.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { table as sourceTable, tableRow, cell, tableBody, tableBytes } from "../packages/pptx-parser/test/table-fixture.mjs";
 const profile = { projection: "content", editSaveProfile: "text-runs-v3" };
@@ -161,13 +161,9 @@ test("Node/ESM/global share exact grid/work quotas and independent DOM verifies 
             const cell = cells[c], owner = owners[r][c], props = cell.getElementsByTagNameNS(a, "tcPr")[0];
             let edges = [["lnL", grid.vertical[r * (grid.columnCount + 1) + c]], ["lnR", grid.vertical[r * (grid.columnCount + 1) + c + 1]], ["lnT", grid.horizontal[r * grid.columnCount + c]], ["lnB", grid.horizontal[(r + 1) * grid.columnCount + c]]];
             if (owner && r === owner.row && c === owner.col && (owner.rs > 1 || owner.cs > 1)) {
-              const outer = [
-                Array.from({ length: owner.rs }, (_, i) => grid.vertical[(r + i) * (grid.columnCount + 1) + c]),
-                Array.from({ length: owner.rs }, (_, i) => grid.vertical[(r + i) * (grid.columnCount + 1) + c + owner.cs]),
-                Array.from({ length: owner.cs }, (_, i) => grid.horizontal[r * grid.columnCount + c + i]),
-                Array.from({ length: owner.cs }, (_, i) => grid.horizontal[(r + owner.rs) * grid.columnCount + c + i]),
-              ];
-              edges = outer.map((side, i) => [edges[i][0], side.every(s => JSON.stringify(s) === JSON.stringify(side[0])) ? side[0] : { ...side[0], width: 0, paint: { type: "none" } }]);
+              // Left and top already start on the anchor's physical slot.
+              edges[1][1] = grid.vertical[r * (grid.columnCount + 1) + c + owner.cs];
+              edges[3][1] = grid.horizontal[(r + owner.rs) * grid.columnCount + c];
             }
             for (const [tag, style] of edges) { if (!sameLine(props.getElementsByTagNameNS(a, tag)[0], style)) return { error: `edge:${r}:${c}:${tag}` }; nativeEdges++; }
             if (owner) {
@@ -427,4 +423,17 @@ for (const [fixture, width, segments] of [
   }, { input: Array.from(input), options, xml: readGeneratedZip(input).get("ppt/slides/slide2.xml").toString() });
   const confirmed = [String(width * 12700), "tx1"];
   assert.deepEqual(result, { right, sources: [confirmed, ...segments, confirmed, confirmed] });
+});
+
+test("off-origin segmented merges retain all four sides and hidden first segments over three rounds", async () => {
+  let document = segmentedBorderDeck(createPresentation);
+  const grids = doc => resolveLayout(doc).slides.map(s => s.elements[0].borderGrid);
+  const expected = grids(document);
+  for (let round = 0; round < 3; round++) {
+    const result = await generatePptx(document), session = await importPptx(result.bytes, profile);
+    try {
+      assert.deepEqual(grids(session.document), expected);
+      document = session.document;
+    } finally { session.dispose(); }
+  }
 });

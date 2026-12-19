@@ -10,7 +10,7 @@ Priority is visible, explicit, width, dash rank, then upper/left owner. Same-own
 
 ## Native findings and representation
 
-Independent native output exposed a missing-perimeter bug: writing only physical slot edges puts noFill on a merged anchor's right/bottom, which some producers treat as the logical merged border. Uniform logical outer sides now also go on the anchor. Continuations retain physical hints and Office-required duplicated merge spans. Heterogeneous sides get explicit native warnings and noFill anchors; neighboring/perimeter segments remain, without claiming native parity.
+Independent native output exposed a missing-perimeter bug: writing only physical slot edges puts noFill on a merged anchor's right/bottom, which some producers treat as the logical merged border. Uniform logical outer sides now also go on the anchor. Continuations retain physical hints and Office-required duplicated merge spans. For heterogeneous sides, PowerPoint can hide the first segment when given a noFill placeholder. The anchor therefore repeats the actual first perimeter segment in grid order, including an intentional gap. The other physical hints and native warning remain.
 
 Office ignores graphic-frame rotation/flips. Fresh transformed tables use a native group holding the authored root identity/action and a private editable table child. This keeps the intended group transform in a supported OOXML location; it introduces a documented hierarchy change and does not certify all applications. Named LibreOffice PDF geometry/flip discrepancies remain partial.
 

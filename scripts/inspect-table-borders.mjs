@@ -77,8 +77,8 @@ def inspect(root,table,colors,strict):
       props=cell.find(A+'tcPr');actual={}
       edges=[('lnL',g['vertical'][r*(len(cols)+1)+c]),('lnR',g['vertical'][r*(len(cols)+1)+c+1]),('lnT',g['horizontal'][r*len(cols)+c]),('lnB',g['horizontal'][(r+1)*len(cols)+c])]
       if (r,c)==at[:2] and (at[2]>1 or at[3]>1):
-        sides=[[g['vertical'][(r+i)*(len(cols)+1)+c] for i in range(at[2])],[g['vertical'][(r+i)*(len(cols)+1)+c+at[3]] for i in range(at[2])],[g['horizontal'][r*len(cols)+c+i] for i in range(at[3])],[g['horizontal'][(r+at[2])*len(cols)+c+i] for i in range(at[3])]]
-        edges=[(tag,side[0] if all(s==side[0] for s in side) else dict(side[0],width=0,paint={'type':'none'})) for (tag,_),side in zip(edges,sides)]
+        edges[1]=('lnR',g['vertical'][r*(len(cols)+1)+c+at[3]])
+        edges[3]=('lnB',g['horizontal'][(r+at[2])*len(cols)+c])
       for tag,style in edges:
         actual[tag]=line(props.find(A+tag) if props is not None else None,colors);want=expectedStroke(style,table,sp);checked+=1
         if not equal(actual[tag],want,0.1 if not strict else 0.00004):errors.append({'row':r,'column':c,'side':tag,'expected':want,'actual':actual[tag]})
@@ -94,7 +94,7 @@ s,n=package(source),package(native);sp,np=palette(s),palette(n);observations=[]
 for role,value in expected['theme']['colors'].items():assert sp[roles.get(role,role)].upper()==value.upper().lstrip('#')
 for i,t in enumerate(expected['tables']):
   part='ppt/slides/slide%d.xml'%(i+1);root=E.fromstring(s[part]);src=inspect(root,t,sp,True)
-  damaged=copy.deepcopy(root);first=damaged.find('.//'+A+'lnL');first.set('w',str(int(first.get('w','0'))+12700))
+  damaged=copy.deepcopy(root);first=damaged.find('.//'+A+('lnR' if i==1 else 'lnL'));first.set('w',str(int(first.get('w','0'))+12700))
   try:inspect(damaged,t,sp,True)
   except AssertionError:mutationRejected=True
   else:mutationRejected=False

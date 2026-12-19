@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-10-25T21:48:20.710Z",
+  "recordedAt": "2026-12-19T19:35:47.434Z",
   "application": "LibreOfficeDev 26.8.0.0.alpha0 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5",
   "platform": "darwin 25.5.0 arm64",
-  "artifactsDirectory": ".tmp/table-borders-native/run-TUgimL",
+  "artifactsDirectory": ".tmp/table-borders-native/run-46UoJ2",
   "scope": "Direct per-edge table authoring and deterministic shared physical border grids. Independent source XML, native direct-property observations and saved-output PDF line/PNG observations; not full style inheritance, interactive editability, schema certification or source style preservation writes.",
-  "sourceSha256": "b75aefb7ccce25ff1aee01bc11e874d310bda17c3d92e0856df7f8f76ce314fa",
-  "nativeSha256": "b863165478415518fa5c13ddc37b8d8a9737e9e5aba35f9a18e602b54c9e6239",
-  "pdfSha256": "51a21e8c1f23372b62c7565a261c90a679c26636315cd1e2bdd1e8b0110ab7af",
-  "sourceControlPdfSha256": "46dd3b0a02dae7c27f56973e8f83633071967d6b00fe420cdfb845fe17037bfb",
+  "sourceSha256": "f718d7126ac8ca985d8a7f8ed9d59cb37cc0ad75d57061725e8ee6678283c05f",
+  "nativeSha256": "b5261b4e8ce491f8aaad7b9601f0dc8cbc7f5737f8beca43cc8b6aa7bd82eef3",
+  "pdfSha256": "bb5505d0d2aee15f02db1283125c22d2e88a3bb56885562d02a2b670e438535c",
+  "sourceControlPdfSha256": "3a649dda078f08716e2179a77bd373d74e80876ee40495b7ff6ff133b0cac8b6",
   "independent": {
     "verified": true,
     "oracle": "Python zipfile + ElementTree physical edges/Office merge spans + PyMuPDF straight-line coverage and PNG",
@@ -37,23 +37,6 @@
           "checkedPhysicalEdges": 36,
           "status": "partial",
           "differences": [
-            {
-              "row": 0,
-              "column": 0,
-              "side": "lnR",
-              "expected": {
-                "width": 0,
-                "dash": "solid",
-                "color": null,
-                "alpha": 0
-              },
-              "actual": {
-                "width": 1,
-                "dash": "solid",
-                "color": null,
-                "alpha": 0
-              }
-            },
             {
               "row": 0,
               "column": 1,
@@ -3320,15 +3303,15 @@
     }
   },
   "nativeLog": {
-    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/native/source.pptx using filter : Impress Office Open XML\n",
+    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/native/source.pptx using filter : Impress Office Open XML\n",
     "stderr": "Fontconfig warning: no <cachedir> elements found. Check configuration.\nFontconfig warning: adding <cachedir>/@.__________________________________________________OOO/var/cache/fontconfig</cachedir>\nFontconfig warning: adding <cachedir prefix=\"xdg\">fontconfig</cachedir>\n"
   },
   "pdfLog": {
-    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/native/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/pdf/source.pdf using filter : impress_pdf_Export\n",
+    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/native/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/pdf/source.pdf using filter : impress_pdf_Export\n",
     "stderr": "Fontconfig warning: no <cachedir> elements found. Check configuration.\nFontconfig warning: adding <cachedir>/@.__________________________________________________OOO/var/cache/fontconfig</cachedir>\nFontconfig warning: adding <cachedir prefix=\"xdg\">fontconfig</cachedir>\n"
   },
   "controlLog": {
-    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-TUgimL/source-pdf/source.pdf using filter : impress_pdf_Export\n",
+    "stdout": "convert /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/source.pptx as a Impress document -> /Volumes/github/private/pptkit/.tmp/table-borders-native/run-46UoJ2/source-pdf/source.pdf using filter : impress_pdf_Export\n",
     "stderr": "Fontconfig warning: no <cachedir> elements found. Check configuration.\nFontconfig warning: adding <cachedir>/@.__________________________________________________OOO/var/cache/fontconfig</cachedir>\nFontconfig warning: adding <cachedir prefix=\"xdg\">fontconfig</cachedir>\n"
   },
   "interactiveEditing": "not-performed",
