@@ -103,6 +103,8 @@ The [cell text layout profile](../api/table-text-save.md#existing-direct-cell-te
 
 The [direct RGB cell fill profile](../api/table-text-save.md#existing-direct-rgb-cell-fills) binds the literal RGB and optional absolute alpha of a cell-owned fill. Parser owns native percentage encoding and validates direct raw ancestry and a complete simple color declaration. Theme/style evaluation stays in the reader, and shared definitions remain outside the write set.
 
+[CLI table edit manifests](../api/cli-save.md#table-text-layout-and-fills) stage semantic values against the imported document and a captured source digest. V2 discovery uses Parser's opt-in style bindings alongside its numeric bindings. The existing Parser transaction owns closure checks, exact percentage encoding, combined grid verification, and candidate read-back.
+
 ## Source relationship closure
 
 Parser's [closure inspector](../api/preservation-closure.md) uses an internal relationship-only tree-retention mode to analyze all raw declarations, including inactive MCE branches, without retaining ordinary XML trees. It reports selected parts/footprint, outside incoming owners, unreached parts and located incompleteness/identity findings. Metadata is detached and frozen; no source trees, cleanup authority or edit-save capability enter Core or consumers. [ADR 0006](decisions/0006-source-relationship-closure.md) separates this graph analysis from arbitrary XML/binary references and later preservation-state reconciliation.

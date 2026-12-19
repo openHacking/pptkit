@@ -1,25 +1,34 @@
-import type { PresentationElement, PresentationElementInput, PresentationSlide, TableElementInput } from "@pptkit/core";
-import type { ImportedPresentation, TableScalarField } from "@pptkit/pptx-parser";
+import type { PresentationElement, PresentationElementInput, PresentationSlide, TableCellStyleInput, TableElementInput } from "@pptkit/core";
+import type { ImportedPresentation, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "@pptkit/pptx-parser";
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const version = "pptkit-table-edits-v1";
-export const tableSaveOptions = {
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2" } as const;
+type Version = keyof typeof versions;
+export const tableSaveOptions = (version: Version) => ({
   editSaveProfile: "text-runs-v3",
   tableCellMarginSaveProfile: "direct-v1",
   tableGridSizeSaveProfile: "exact-v1",
-} as const;
-type Target = { slideId: string; elementId: string; field: TableScalarField; expectedEmu: number };
-type Edit = Target & { replacementEmu: number };
+  ...(version === "v2" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
+} as const);
+type Field = TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type Target = { slideId: string; elementId: string; field: Field; expected: string | number };
+type Edit = Target & { replacement: string | number };
+const alignments = ["top", "middle", "bottom"] as const satisfies readonly NonNullable<TableCellStyleInput["verticalAlign"]>[];
+const directions = ["horizontal", "rotate90", "rotate270", "eastAsianVertical", "mongolianVertical", "stackedVertical", "stackedVerticalRtl"] as const satisfies readonly NonNullable<TableCellStyleInput["textDirection"]>[];
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const index = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0);
 const ownerKey = (slideId: string, id: string) => JSON.stringify([slideId, id]);
-const targetKey = (item: Target) => JSON.stringify([item.slideId, item.elementId, item.field]);
+const numericField = (field: Field): field is TableScalarField => field.kind === "margin" || field.kind === "size";
+function targetKey({ slideId, elementId, field }: Target): string {
+  if (field.kind === "size") return JSON.stringify([slideId, elementId, field.kind, field.axis, field.index]);
+  return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, field.kind === "margin" ? field.side : field.property]);
+}
 const invalid = (message: string): never => { throw new CliError("table-edits-invalid", message, 3); };
 
-function parseField(value: unknown): TableScalarField {
+function parseField(value: unknown, version: Version): Field {
   if (record(value)) {
-    const { kind, rowIndex, cellIndex, side, axis, index: track } = value;
+    const { kind, rowIndex, cellIndex, side, axis, index: track, property } = value;
     if (kind === "margin" && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
       index(rowIndex) && index(cellIndex) && (side === "left" || side === "right" || side === "top" || side === "bottom")) {
       return { kind, rowIndex, cellIndex, side };
@@ -28,71 +37,121 @@ function parseField(value: unknown): TableScalarField {
       (axis === "width" || axis === "height") && (track === undefined || index(track))) {
       return { kind, axis, ...(track === undefined ? {} : { index: track }) };
     }
+    if (version === "v2" && index(rowIndex) && index(cellIndex) && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "property"].includes(key))) {
+      if (kind === "text-layout" && (property === "verticalAlign" || property === "textDirection")) return { kind, rowIndex, cellIndex, property };
+      if (kind === "fill" && (property === "color" || property === "opacity")) return { kind, rowIndex, cellIndex, property };
+    }
   }
-  return invalid("Table edits require a valid margin side, track size or frame dimension.");
+  return invalid("Table edits require a field supported by the manifest version.");
 }
 
-export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): Edit[] {
+function readValue(field: Field, value: unknown): string | number {
+  if (numericField(field)) {
+    const [min, max] = field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
+    if (index(value) && value >= min && value <= max) return value;
+    return invalid("Table values must be integer EMUs within the range for the selected field.");
+  }
+  if (field.kind === "text-layout") {
+    const supported = field.property === "verticalAlign" ? alignments : directions;
+    const result = supported.find(item => item === value);
+    if (result !== undefined) return result;
+  } else if (field.property === "color") {
+    if (typeof value === "string" && /^[0-9A-F]{6}$/.test(value)) return value;
+  } else if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0) && value >= 0 && value <= 1) {
+    return value;
+  }
+  return invalid("Table style values must match the selected layout or fill property.");
+}
+
+export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { version: Version; edits: Edit[] } {
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { return invalid("Table edits must be valid UTF-8 JSON."); }
-  if (!record(value) || value.version !== version || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
+  if (!record(value) || (value.version !== versions.v1 && value.version !== versions.v2) || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1 or pptkit-table-edits-v2 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
-  return value.edits.map((edit: unknown) => {
-    if (!record(edit) || Object.keys(edit).some(key => !["slideId", "elementId", "field", "expectedEmu", "replacementEmu"].includes(key)) ||
-      typeof edit.slideId !== "string" || !edit.slideId || typeof edit.elementId !== "string" || !edit.elementId) {
+  const version = value.version === versions.v2 ? "v2" : "v1";
+  const edits = value.edits.map((edit: unknown) => {
+    if (!record(edit) || typeof edit.slideId !== "string" || !edit.slideId || typeof edit.elementId !== "string" || !edit.elementId) {
       return invalid("Table edits need a slide and drawing identity.");
     }
-    const field = parseField(edit.field), { expectedEmu, replacementEmu } = edit;
-    const [min, max] = field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
-    if (!index(expectedEmu) || !index(replacementEmu) || expectedEmu < min || expectedEmu > max || replacementEmu < min || replacementEmu > max) {
-      return invalid("Table values must be integer EMUs within the range for the selected field.");
-    }
-    return { slideId: edit.slideId, elementId: edit.elementId, field, expectedEmu, replacementEmu };
+    const field = parseField(edit.field, version);
+    const [before, after] = numericField(field) ? ["expectedEmu", "replacementEmu"] as const : ["expected", "replacement"] as const;
+    if (Object.keys(edit).some(key => !["slideId", "elementId", "field", before, after].includes(key))) return invalid("Unexpected property in a table edit.");
+    return { slideId: edit.slideId, elementId: edit.elementId, field, expected: readValue(field, edit[before]), replacement: readValue(field, edit[after]) };
   });
+  return { version, edits };
 }
 
-function boundTargets(session: ImportedPresentation, signal?: AbortSignal) {
+function boundTargets(session: ImportedPresentation, version: Version, signal?: AbortSignal) {
   const targets = new Map<string, Target>();
-  for (const { slideId, elementId, field, expectedEmu } of session.report.tableScalarSources ?? []) {
+  const add = (target: Target) => {
     checkAbort(signal);
-    const target = { slideId, elementId, field, expectedEmu }, key = targetKey(target);
+    const key = targetKey(target);
     if (targets.has(key)) throw new CliError("table-candidates-inconsistent", "Table target identity is ambiguous.", 3);
     targets.set(key, target);
+  };
+  for (const { slideId, elementId, field, expectedEmu } of session.report.tableScalarSources ?? []) add({ slideId, elementId, field, expected: expectedEmu });
+  if (version === "v2") {
+    for (const { slideId, elementId, field, expected } of session.report.tableCellTextLayoutSources ?? []) add({ slideId, elementId, field, expected });
+    for (const { slideId, elementId, field, expected } of session.report.tableCellFillSources ?? []) add({ slideId, elementId, field, expected });
   }
   return targets;
 }
-export function tableCandidates(session: ImportedPresentation, sourceSha256: string, signal?: AbortSignal) {
-  return { version, sourceSha256, targets: [...boundTargets(session, signal).values()] };
+export function tableCandidates(session: ImportedPresentation, sourceSha256: string, version: Version, signal?: AbortSignal) {
+  const targets = [...boundTargets(session, version, signal).values()].map(({ expected, ...target }) =>
+    numericField(target.field) ? { ...target, expectedEmu: expected } : { ...target, expected });
+  return { version: versions[version], sourceSha256, targets };
 }
 
-function replaceValue(table: TableElementInput, { field, expectedEmu, replacementEmu }: Edit): void {
-  const before = expectedEmu / 12700, after = replacementEmu / 12700;
-  const check = (value: number | undefined) => {
-    if (value !== before) throw new CliError("table-edits-baseline-mismatch", "Expected table value does not match the imported baseline.", 3);
-  };
+const checkBaseline = (value: unknown, expected: string | number) => {
+  if (!Object.is(value, expected)) throw new CliError("table-edits-baseline-mismatch", "Expected table value does not match the imported baseline.", 3);
+};
+
+function replaceStyle(table: TableElementInput, field: TableCellTextLayoutField | TableCellFillField, expected: string | number, replacement: string | number): void {
+  const style = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style;
+  if (!style) throw new CliError("table-edits-target-unbound", "Table cell style is unavailable.", 3);
+  if (field.kind === "text-layout") {
+    checkBaseline(style[field.property], expected);
+    if (field.property === "verticalAlign") {
+      style.verticalAlign = alignments.find(item => item === replacement) ?? invalid("Invalid vertical alignment.");
+    } else {
+      style.textDirection = directions.find(item => item === replacement) ?? invalid("Invalid text direction.");
+    }
+    return;
+  }
+  if (style.fill?.type !== "solid") throw new CliError("table-edits-target-unbound", "Table solid fill is unavailable.", 3);
+  const original = field.property === "opacity" ? style.fill.opacity ?? 1 : style.fill.color;
+  checkBaseline(original, expected);
+  if (field.property === "color" && typeof replacement === "string") style.fill.color = replacement;
+  else if (field.property === "opacity" && typeof replacement === "number") style.fill.opacity = replacement;
+  else invalid("Table style values must match the selected fill property.");
+}
+
+function replaceValue(table: TableElementInput, { field, expected, replacement }: Edit): void {
+  if (!numericField(field)) return replaceStyle(table, field, expected, replacement);
+  const before = Number(expected) / 12700, after = Number(replacement) / 12700;
   if (field.kind === "margin") {
     const margin = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style?.margin;
     if (!margin || typeof margin !== "object") throw new CliError("table-edits-target-unbound", "Table margin object is unavailable.", 3);
-    check(margin[field.side]); margin[field.side] = after;
+    checkBaseline(margin[field.side], before); margin[field.side] = after;
   } else if (field.index === undefined) {
     if (!table.box) throw new CliError("table-edits-target-unbound", "Table frame is unavailable.", 3);
-    check(table.box[field.axis]); table.box[field.axis] = after;
+    checkBaseline(table.box[field.axis], before); table.box[field.axis] = after;
   } else if (field.axis === "width") {
-    check(table.columns[field.index]); table.columns[field.index] = after;
+    checkBaseline(table.columns[field.index], before); table.columns[field.index] = after;
   } else {
     const row = table.rows[field.index];
     if (!row) throw new CliError("table-edits-target-unbound", "Table row is unavailable.", 3);
-    check(row.height); row.height = after;
+    checkBaseline(row.height, before); row.height = after;
   }
 }
 
-export function applyTableEdits(session: ImportedPresentation, edits: readonly Edit[], signal?: AbortSignal) {
-  const bound = boundTargets(session, signal), seen = new Set<string>();
+export function applyTableEdits(session: ImportedPresentation, { version, edits }: ReturnType<typeof parseTableEdits>, signal?: AbortSignal) {
+  const bound = boundTargets(session, version, signal), seen = new Set<string>();
   const owners = new Map<string, { slide: PresentationSlide; root: PresentationElement; indices: number[] } | null>();
   for (const slide of session.document.slides) for (const root of slide.elements) {
     const pending = [{ element: root, indices: [] as number[] }];
@@ -114,7 +173,7 @@ export function applyTableEdits(session: ImportedPresentation, edits: readonly E
     if (seen.has(key)) invalid("Duplicate table target in manifest.");
     seen.add(key);
     if (!target || !owner) throw new CliError("table-edits-target-unbound", "Table target is missing, ambiguous or not source-bound.", 3);
-    if (target.expectedEmu !== edit.expectedEmu) throw new CliError("table-edits-baseline-mismatch", "Expected table value does not match the imported baseline.", 3);
+    checkBaseline(target.expected, edit.expected);
     const rootKey = ownerKey(edit.slideId, owner.root.id);
     let entry = staged.get(rootKey);
     if (!entry) {

@@ -41,6 +41,34 @@ The size axis `width` indexes columns and `height` indexes rows. Omitting the tr
 
 Publishing requires a new destination and re-prepares the whole candidate from the captured source. Stale hashes or expected values, duplicate targets, unbound changes and rejected Parser plans block publication. Native application checks remain separate.
 
+## Table text layout and fills
+
+Use `--table-values-v2` to discover existing direct vertical alignment, text direction, literal RGB and explicit alpha alongside the v1 margin and size targets.
+
+```sh
+pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v2 --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --json
+```
+
+Copy `version` and `sourceSha256` from `tableEditCandidates`. Copy the selected targets into `edits`, using `replacement` for text layout and fill and `replacementEmu` for the original margin and size fields. Style field indices identify the zero-based row and compact anchor cell.
+
+```json
+{
+  "version": "pptkit-table-edits-v2",
+  "sourceSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "edits": [
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "text-layout", "rowIndex": 0, "cellIndex": 0, "property": "verticalAlign" }, "expected": "top", "replacement": "middle" },
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "fill", "rowIndex": 0, "cellIndex": 0, "property": "color" }, "expected": "AABBCC", "replacement": "1166DD" },
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "fill", "rowIndex": 0, "cellIndex": 0, "property": "opacity" }, "expected": 0.5, "replacement": 0.35 }
+  ]
+}
+```
+
+For `kind: "text-layout"`, select `verticalAlign` or `textDirection` and use the values in the [Parser text layout contract](table-text-save.md#existing-direct-cell-text-layout). For `kind: "fill"`, use uppercase six-digit RGB for `color`, or a number from 0 to 1 for `opacity`. Existing opacity targets must round-trip through their source percentage representation. Style source locations appear in `report.tableCellTextLayoutSources` and `report.tableCellFillSources`. Inherited properties, missing alpha and unsupported paint declarations have no direct style target. [Parser fill contract](table-text-save.md#existing-direct-rgb-cell-fills).
+
+A v2 manifest can mix style, margin and size edits and join a v3 `--text-edits` manifest. Dry run and create-only publication use the same Parser transaction and guards. The original `--table-values` flag continues to emit the v1 manifest and EMU fields.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

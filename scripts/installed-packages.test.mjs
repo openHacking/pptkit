@@ -39,7 +39,8 @@ function command(command, args, cwd) {
 
 const dataModule = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 
-test("packed packages work in an isolated npm consumer through every declared entry", { timeout: 240000 }, async (t) => {
+// Pack, install and run the Node, CLI and browser scenarios in one disposable consumer.
+test("packed packages work in an isolated npm consumer through every declared entry", { timeout: 420000 }, async (t) => {
   const temporary = await mkdtemp(path.join(tmpdir(), "pptkit-installed-"));
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const tarballs = path.join(temporary, "tarballs");
@@ -404,7 +405,7 @@ test("packed packages work in an isolated npm consumer through every declared en
     const v2Saved = invoke(["save", "cli-v2.pptx", "cli-v2-saved.pptx", "--mode", "edit", "--text-edits", "cli-v2-edits.json", "--json"]); assert.equal(v2Saved.status, 0, v2Saved.stderr);
     const checkV2 = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-v2-saved.pptx'),{projection:'content'}); console.log(s.document.slides[0].elements[0].text.content[0].runs[0].text+':'+s.document.slides[0].notes[0].runs[0].text); s.dispose();`;
     assert.equal(command(process.execPath, ["--input-type=module", "-e", checkV2], consumer).trim(), "Shape edited:Notes edited");
-    await writeFile(path.join(consumer, "cli-v3.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "table", box: { x: 0, y: 0, width: 120, height: 40 }, columns: [60, 60], rows: [{ height: 40, cells: [{ content: "Cell original" }, { content: "Other" }] }] }] }] }));
+    await writeFile(path.join(consumer, "cli-v3.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "table", box: { x: 0, y: 0, width: 120, height: 40 }, columns: [60, 60], rows: [{ height: 40, cells: [{ content: "Cell original", style: { textDirection: "horizontal", fill: { type: "solid", color: "AABBCC", opacity: 0.5 } } }, { content: "Other" }] }] }] }] }));
     const v3Generated = invoke(["generate", "cli-v3.json", "cli-v3.pptx", "--json"]); assert.equal(v3Generated.status, 0, v3Generated.stderr);
     const v3Inspect = invoke(["inspect", "cli-v3.pptx", "--projection", "content", "--edit-save-profile", "text-runs-v3", "--text-values", "--json"]); assert.equal(v3Inspect.status, 0, v3Inspect.stderr);
     const v3Report = JSON.parse(v3Inspect.stdout), v3Candidates = v3Report.textEditCandidates, v3Cell = v3Candidates.targets.find(item => item.owner === "table-cell" && item.rowIndex === 0 && item.cellIndex === 0); assert.equal(v3Cell.expected, "Cell original");
@@ -427,6 +428,22 @@ test("packed packages work in an isolated npm consumer through every declared en
     assert.equal(tableSaved.status, 0, tableSaved.stderr);
     const checkTable = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-table-saved.pptx'),{projection:'content'});const table=s.document.slides[0].elements[0];console.log(JSON.stringify([table.rows[0].height,table.box.height,table.rows[0].cells[0].style.margin.left]));s.dispose();`;
     assert.deepEqual(JSON.parse(command(process.execPath, ["--input-type=module", "-e", checkTable], consumer)), [50, 50, 3]);
+    const styleInspection = invoke(["inspect", "cli-table-saved.pptx", "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v2", "--json"]);
+    assert.equal(styleInspection.status, 0, styleInspection.stderr);
+    const { version: tableVersion, sourceSha256: tableHash, targets: tableTargets } = JSON.parse(styleInspection.stdout).tableEditCandidates;
+    assert.equal(tableVersion, "pptkit-table-edits-v2");
+    const replacements = { verticalAlign: "bottom", textDirection: "rotate270", color: "1166DD", opacity: 0.35 };
+    const styleEdits = tableTargets.filter(item => item.field.cellIndex === 0 && Object.hasOwn(replacements, item.field.property))
+      .map(item => ({ ...item, replacement: replacements[item.field.property] }));
+    assert.equal(styleEdits.length, 4);
+    await writeFile(path.join(consumer, "cli-table-style-edits.json"), JSON.stringify({ version: tableVersion, sourceSha256: tableHash, edits: styleEdits }));
+    const styleSaveArgs = ["save", "cli-table-saved.pptx", "cli-table-style-saved.pptx", "--mode", "edit", "--table-edits", "cli-table-style-edits.json", "--json"];
+    const styleDry = invoke([...styleSaveArgs, "--dry-run"]); assert.equal(styleDry.status, 0, styleDry.stderr);
+    await assert.rejects(readFile(path.join(consumer, "cli-table-style-saved.pptx")), { code: "ENOENT" });
+    const styleSaved = invoke(styleSaveArgs); assert.equal(styleSaved.status, 0, styleSaved.stderr);
+    assert.deepEqual(JSON.parse(styleSaved.stdout).report.changes, JSON.parse(styleDry.stdout).report.changes);
+    const checkStyle = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-table-style-saved.pptx'),{projection:'content'});const table=s.document.slides[0].elements[0],style=table.rows[0].cells[0].style;console.log(JSON.stringify([table.box.height,style.margin.left,style.verticalAlign,style.textDirection,style.fill.color,style.fill.opacity]));s.dispose();`;
+    assert.deepEqual(JSON.parse(command(process.execPath, ["--input-type=module", "-e", checkStyle], consumer)), [50, 3, "bottom", "rotate270", "1166DD", 0.35]);
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);
