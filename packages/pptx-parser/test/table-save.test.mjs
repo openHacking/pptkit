@@ -940,3 +940,54 @@ test("matching zero-width continuations bind only when both strokes are supporte
     else assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
   }
 });
+
+function conflictingBorders(lastTop = line("T", "12700"), lastLeft = line("L", "12700")) {
+  const slot = (attributes, lines, text) => cell({ attributes, properties: `<a:tcPr>${lines}</a:tcPr>`, ...(text ? { text } : { body: "" }) });
+  const oldRight = line("R", "63500"), oldBottom = line("B", "63500");
+  return table({ columns: [30, 30, 40], rows: [
+    tableRow([slot('gridSpan="2" rowSpan="2"', line("R", "12700") + line("B", "12700"), "Anchor"),
+      slot('hMerge="1"', oldRight), slot("", line("L", "12700"), "A")]),
+    tableRow([slot('vMerge="1"', oldBottom), slot('hMerge="1" vMerge="1"', oldRight + oldBottom), slot("", lastLeft, "B")]),
+    tableRow([slot("", line("T", "12700"), "C"), slot("", lastTop, "D"), slot("", line("R", "25400"), "Control")], 10),
+  ] });
+}
+
+test("merged preview uses corroborated direct anchor lines and protects both owners through text saves", async t => {
+  for (const strict of [false, true]) {
+    const fixture = tableFixture(conflictingBorders(), strict);
+    const session = await open(fixture, mergedBorderProfile);
+    t.after(() => session.dispose());
+    const widths = s => {
+      const borders = s.document.slides[0].elements[0].rows[0].cells[0].style.borders;
+      return [borders.right.width, borders.bottom.width];
+    };
+    assert.deepEqual(widths(session), [1, 1]);
+    const conflicts = session.report.findings.filter(f => f.operation === "import" && f.reason.includes("confirmed by all adjacent cells"));
+    assert.equal(conflicts.length, 2);
+    for (const conflict of conflicts) assert.match(conflict.source.path, /tr\[1\]\/a:tc\[1\]\/a:tcPr\[1\]\/a:ln[RB]\[1\]$/);
+    assert.deepEqual(session.report.tableCellBorderWidthSources.map(({ field }) => [field.rowIndex, field.cellIndex, field.side]), [[2, 2, "right"]]);
+    edit(session, 0, 0, "Updated");
+    const saved = await save(session);
+    unchanged(encodeStructure(fixture), saved.bytes);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), fixture.parts["deck/z.xml"].replace("Anchor", "Updated"));
+    const reopened = await importPptx(saved.bytes, mergedBorderProfile);
+    t.after(() => reopened.dispose());
+    assert.deepEqual(widths(reopened), [1, 1]);
+    modify(reopened, 2, table => {
+      table.rows[2].cells[2].style.borders.right.width = 3;
+      table.rows[2].cells[1].style.borders.top.width = 2;
+    });
+    assert.equal((await reopened.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+});
+
+test("missing, implicit or disagreeing neighbors keep the perimeter and do not lock partial matches", async t => {
+  for (const mismatch of ["", line("T"), line("T", "25400"), line("T", "12700").replace("456789", "ABCDEF")]) {
+    const session = await open(tableFixture(conflictingBorders(mismatch, "")), mergedBorderProfile);
+    t.after(() => session.dispose());
+    const borders = session.document.slides[0].elements[0].rows[0].cells[0].style.borders;
+    assert.deepEqual([borders.bottom.width, borders.right.width], [5, 5]);
+    assert.ok(session.report.tableCellBorderWidthSources.some(({ field }) => field.rowIndex === 2 && field.cellIndex === 0 && field.side === "top"));
+    assert.ok(session.report.tableCellBorderWidthSources.some(({ field }) => field.rowIndex === 0 && field.cellIndex === 1 && field.side === "left"));
+  }
+});

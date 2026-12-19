@@ -323,6 +323,8 @@ test("PowerPoint round-join edits rebind across three CLI saves while a conflict
     assert.equal(direct.expectedEmu, left);
     assert.equal(merged.expectedEmu, right);
     assert.equal(target(257, "bottom"), undefined);
+    assert.equal(targets.some(item => item.slideId === "source-slide-257" && item.field.kind === "border-width" &&
+      item.field.rowIndex === 2 && item.field.cellIndex < 2 && item.field.side === "top"), false);
     const edits = [{ ...direct, replacementEmu: nextLeft }, { ...merged, replacementEmu: nextRight }];
     const output = `round-${nextLeft}.pptx`, args = ["save", name, output, ...borderArgs.slice(3)];
     if (name === "source.pptx") {

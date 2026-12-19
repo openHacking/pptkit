@@ -111,6 +111,7 @@ export async function contentTable(
   if (sourceStyle?.conditional) r.note(table, "Conditional table style regions use the experimental direct-region projection order; native overlap precedence is not certified. Merged cells additionally use an anchor/boundary approximation.");
   const rows: TableRowInput[] = [];
   const { borderStyles, continuationBorders, anchorBorders } = await mergedBorderStyles(sourceRows, anchors, columns.length, r, checkpoint, sourceStyle, observeSegment);
+  const borderFallback = continuationBorders.size > 0 && await projectSharedBorders(anchors, columns.length, borderStyles, anchorBorders, r, checkpoint);
   for (const [index, row] of anchors.entries()) {
     await checkpoint();
     const cells: TableCellInput[] = [];
@@ -128,7 +129,7 @@ export async function contentTable(
     }
     rows.push({ height: heights[index]!, cells });
   }
-  return { fields: { type: "table", columns, rows, ...(sourceStyle?.nativePreset === undefined ? {} : { nativeTableStylePreset: sourceStyle.nativePreset }), ...(Object.keys(nativeTableStyleFlags).length ? { nativeTableStyleFlags } : {}), ...(nativeFirstRowStyle === undefined ? {} : { nativeFirstRowStyle }) }, previewFallback: previewFallback || Boolean(sourceStyle?.conditional) || sourceStyle?.nativePreset === "medium-2-accent-2" };
+  return { fields: { type: "table", columns, rows, ...(sourceStyle?.nativePreset === undefined ? {} : { nativeTableStylePreset: sourceStyle.nativePreset }), ...(Object.keys(nativeTableStyleFlags).length ? { nativeTableStyleFlags } : {}), ...(nativeFirstRowStyle === undefined ? {} : { nativeFirstRowStyle }) }, previewFallback: previewFallback || borderFallback || Boolean(sourceStyle?.conditional) || sourceStyle?.nativePreset === "medium-2-accent-2" };
 }
 
 async function continuationHasContent(cell: XmlElement, r: ContentReader, checkpoint: () => Promise<void>): Promise<boolean> {
@@ -220,6 +221,62 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
     result.set(merge, borders);
   }
   return { borderStyles: result, continuationBorders, anchorBorders };
+}
+
+function visibleBorderKey(stroke: StrokeStyleInput | undefined) {
+  if (stroke?.paint?.type !== "solid" || (stroke.paint.opacity ?? 1) <= 0 || (stroke.width ?? 0) <= 0) return undefined;
+  return JSON.stringify([stroke.width, stroke.paint.color, stroke.paint.opacity ?? 1, stroke.dash ?? "solid",
+    stroke.beginArrow ?? "none", stroke.endArrow ?? "none"]);
+}
+
+// PowerPoint can leave the old perimeter in place after changing a merged
+// edge. Only use the anchor when every facing ordinary cell confirms it.
+async function projectSharedBorders(
+  anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number,
+  borders: Map<Merge, Borders>, direct: Map<Merge, Borders>, r: ContentReader, checkpoint: () => Promise<void>,
+) {
+  const ordinary = new Map<number, { node: XmlElement; merge: Merge }>();
+  for (const row of anchors) for (const entry of row) {
+    await checkpoint();
+    const m = entry.merge;
+    if (m.rows === 1 && m.columns === 1) ordinary.set(m.row * columns + m.column, entry);
+  }
+  function explicitLine(node: XmlElement, side: TableCellEdge) {
+    const properties = r.one(node, r.a, "tcPr");
+    const line = properties && r.one(properties, r.a, borderNames[side]);
+    return line && attribute(line, "w") !== undefined ? line : undefined;
+  }
+  let fallback = false;
+  for (const row of anchors) for (const { node, merge } of row) {
+    await checkpoint();
+    if (merge.rows < 2 || merge.columns < 2) continue;
+    for (const side of ["bottom", "right"] as const) {
+      const bottom = side === "bottom", facing = bottom ? "top" : "left";
+      if (!bottom && merge.column + merge.columns === columns) continue;
+      const edges = borders.get(merge)!, perimeter = edges[side], hint = direct.get(merge)![side];
+      const key = visibleBorderKey(hint), oldKey = visibleBorderKey(perimeter);
+      if (!hint || !key || !oldKey || key === oldKey || merge.blockedSides?.has(side)) continue;
+      const line = explicitLine(node, side);
+      if (!line) continue;
+      const count = bottom ? merge.columns : merge.rows, neighbors: Merge[] = [];
+      for (let i = 0; i < count; i++) {
+        await checkpoint();
+        const y = merge.row + (bottom ? merge.rows : i), x = merge.column + (bottom ? i : merge.columns);
+        const other = ordinary.get(y * columns + x);
+        if (!other || other.merge.blockedSides?.has(facing) || !explicitLine(other.node, facing) ||
+          visibleBorderKey(direct.get(other.merge)![facing]) !== key) break;
+        neighbors.push(other.merge);
+      }
+      if (neighbors.length !== count) continue;
+      edges[side] = hint;
+      // A width-only save on either side could invalidate this projection.
+      (merge.blockedSides ??= new Set()).add(side);
+      for (const neighbor of neighbors) (neighbor.blockedSides ??= new Set()).add(facing);
+      r.note(line, `Merged ${side} border differs from the perimeter. Preview uses the anchor confirmed by all adjacent cells. Both sides remain source-only.`);
+      fallback = true;
+    }
+  }
+  return fallback;
 }
 
 async function cellStyle(cell: XmlElement, body: XmlElement | undefined, r: ContentReader, edges: Borders, inherited?: TableCellStyleInput, sourceStyle?: SourceTableStyle): Promise<TableCellStyleInput> {

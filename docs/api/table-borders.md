@@ -38,6 +38,16 @@ Office [ignores rotation/flips on graphic frames](https://learn.microsoft.com/en
 
 Parser imports unequal/incomplete supported direct sRGB/none lines as sparse borders; equal four-sided strokes keep the legacy uniform representation. Uniform outer segments on merged continuations aggregate into a logical side. Unequal or partially absent segments stay source-only with located findings. Legacy merges lacking explicit continuation lines keep their anchor-only projection. Theme/table-style inheritance and unknown modifiers remain separately audited. Scalar source text saves retain original border XML. The [direct and merged width profiles](table-text-save.md#merged-cell-border-widths) admit existing source-bound widths. Structural changes remain blocked.
 
+### Merged anchor conflicts
+
+A [PowerPoint edit](table-text-save.md#powerpoint-interactive-border-edits) left a 5 pt yellow-green lower perimeter in the file even though the reopened table displayed a 4.5 pt black line. Parser can use the direct anchor stroke for preview when all of these conditions hold.
+
+- The merge spans at least two rows and two columns. The affected side is bottom or right.
+- The complete perimeter has one uniform visible stroke. The anchor has a different visible stroke with an explicit width.
+- Every facing cell is unmerged and has a direct stroke with explicit width matching the anchor in width, resolved color, opacity, dash and line ends.
+
+Parser reports the conflict at the anchor line and marks the preview as a fallback. Neither the merged side nor its facing widths are offered for source edits. Other sides follow the usual binding rules. Missing or disagreeing neighbors leave the existing perimeter projection unchanged. The PowerPoint file demonstrates the bottom case. The symmetric right case has synthetic coverage. Layout's shared edge rules are unchanged.
+
 ## Evidence and limits
 
 Focused Core/Layout/Parser tests cover normalization, priority, invalid strokes, merge ownership, quotas, frame mismatch, two dialects and three source text-save rounds. [Cross-package tests](../../scripts/table-borders-parity.test.mjs) compare Node/ESM/global, exact work limits, fresh RGB rounds, independent Chromium DOM physical edges/merge spans, SVG paint/opacity, sizing/pagination, JSON transport and source-write rejection. Uniform dashed strokes are additionally checked through three fresh export/import rounds against the resolved physical border graph. Exporter tests cover spans 2/3/7, logical merged-anchor sides, hidden interiors and group identity/action/opacity.

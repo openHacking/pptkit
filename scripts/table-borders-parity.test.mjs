@@ -287,10 +287,24 @@ test("PowerPoint round joins retain the visible ordinary edge and expose no conf
   assert.deepEqual(left.paint, { type: "solid", color: "000000", opacity: 1 });
   const targets = session.report.tableCellBorderWidthSources;
   assert.equal(targets.some(item => item.slideId === merged.id && item.field.rowIndex === 0 && item.field.cellIndex === 0 && item.field.side === "bottom"), false);
+  const bottomStyle = merged.elements[0].rows[0].cells[0].style.borders.bottom;
+  assert.equal(bottomStyle.width, 4.5);
+  assert.deepEqual(bottomStyle.paint, left.paint);
+  const origin = session.report.tableStyleInheritance.properties.find(item => item.source.part === "/ppt/slides/slide2.xml" &&
+    item.rowIndex === 0 && item.columnIndex === 0 && item.property === "cell.border.bottom");
+  assert.equal(origin.source.path, origin.target.path + "/a:tcPr[1]/a:lnB[1]");
+  assert.deepEqual(origin.value, bottomStyle);
+  assert.equal(targets.some(item => item.slideId === merged.id && item.field.rowIndex === 2 && item.field.cellIndex < 2 && item.field.side === "top"), false);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const preview = await renderPresentationToSvg(session.document);
+  await page.setContent(preview.slides[1].svg);
+  for (const column of [0, 1]) {
+    const segment = page.locator(`[data-pptkit-table-border="h:2:${column}"]`);
+    assert.equal(await segment.getAttribute("stroke-width"), "4.5");
+    assert.equal(await segment.getAttribute("stroke"), "#000000");
+  }
   await page.setContent(preview.slides[0].svg);
   const edge = page.locator('[data-pptkit-table-border="v:0:0"]');
   assert.equal(await edge.getAttribute("stroke-width"), "2.25");
@@ -302,6 +316,7 @@ test("PowerPoint round joins retain the visible ordinary edge and expose no conf
       const cells = slides.map(xml => Array.from(new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS("*", "tc")));
       const width = (cell, side) => cell.getElementsByTagNameNS("*", "ln" + side)[0].getAttribute("w");
       return {
+        bottomStyle: session.document.slides[1].elements[0].rows[0].cells[0].style.borders.bottom,
         left: session.document.slides[0].elements[0].rows[0].cells[0].style.borders.left,
         targets: session.report.tableCellBorderWidthSources,
         ordinary: width(cells[0][0], "L"),
@@ -312,6 +327,6 @@ test("PowerPoint round joins retain the visible ordinary edge and expose no conf
       };
     } finally { session.dispose(); }
   }, { bytes: Array.from(bytes), slides: [1, 2, 3].map(i => parts.get(`ppt/slides/slide${i}.xml`).toString()), options });
-  assert.deepEqual(actual, { left, targets, ordinary: "28575", span: ["2", "2"], bottom: ["57150", "63500", "63500"],
+  assert.deepEqual(actual, { left, bottomStyle, targets, ordinary: "28575", span: ["2", "2"], bottom: ["57150", "63500", "63500"],
     neighbors: ["57150", "57150"], wide: Array(4).fill("76200") });
 });

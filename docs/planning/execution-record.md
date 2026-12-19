@@ -3462,3 +3462,9 @@ Review covered stale values, duplicate targets with reordered keys, out-of-range
 An additional regression checks that an unsupported line projected as zero cannot acquire edit authority from a coincident raw zero. Valid explicit zero widths remain editable.
 
 The PowerPoint file also demonstrates divergent merged anchor and continuation widths. Chromium independently checks the source slots, SVG and Parser discovery. CLI rejects a transaction containing the conflicting side, then changes the ordinary edge and a consistent four-location merged edge over three rounds with exact package payload comparisons. The final round restores the baseline. Shared border precedence remains open.
+
+## Merged border preview — IMP-06.1.4
+
+The [PowerPoint sample](../api/table-text-save.md#powerpoint-interactive-border-edits) previously produced two yellow-green 5 pt SVG segments. Node and Chromium now agree on the direct anchor stroke. Chromium checks both black 4.5 pt segments against the recorded observation. Source attribution points to the anchor line. CLI discovery excludes the facing widths across three rounds.
+
+Strict and Transitional fixtures cover both axes, text-only preservation, reimport and rejection of a mixed edit involving a protected neighbor. A missing line, implicit width, different color or different width prevents adoption and leaves partial matches editable. Native right-edge behavior and conflict writes remain open.
