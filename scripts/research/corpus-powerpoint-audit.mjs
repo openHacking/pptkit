@@ -30,12 +30,13 @@ async function evidence(id) {
   const suffix = id === "table" ? "-fresh" : "";
   const bytes = await load(`docs/testing/corpus-${name}-powerpoint${suffix}-evidence.json`);
   const record = JSON.parse(bytes);
+  assert.equal(sha(await load("tests/fixtures/powerpoint-inputs/" + id + ".pptx")), record.input.sha256);
   assert.equal(sha(await load(record.output.path)), record.output.sha256);
   const prefix = ["table", "text"].includes(id) ? "fresh-" : "";
   return { record, recordSha256: sha(bytes), prefix, captures: record.captures ?? record.sha256 };
 }
 
-// Only the original capture machine needs the presentation inputs, JPEGs and AX logs.
+// Only the original capture machine needs the full-window JPEGs and AX logs.
 async function collect(directory) {
   const browser = await chromium.launch();
   const samples = [];
@@ -44,7 +45,6 @@ async function collect(directory) {
     await mkdir(directory);
     for (const { id } of fixtureCatalog) {
       const { record, recordSha256, prefix, captures } = await evidence(id);
-      assert.equal(sha(await load(record.input.path)), record.input.sha256);
       const sample = { id, recordSha256 };
       for (const step of ["first", "reopen"]) {
         const stem = prefix + step;
@@ -75,27 +75,35 @@ async function collect(directory) {
   } finally { await browser.close(); }
 }
 
-export async function powerpointAudit() {
+export async function readPowerPointPairs() {
   const raw = await load(folder + "manifest.json");
   const manifest = JSON.parse(raw);
   assert.deepEqual(manifest.clip, clip);
   assert.deepEqual(manifest.samples.map(s => s.id), fixtureCatalog.map(f => f.id));
+  const pairs = [];
+  for (const sample of manifest.samples) {
+    const { id } = sample;
+    const { record, recordSha256, prefix, captures } = await evidence(id);
+    assert.equal(sample.recordSha256, recordSha256);
+    const images = [];
+    for (const step of ["first", "reopen"]) {
+      assert.equal(sample[step].captureSha256, captures[prefix + step + ".png"]);
+      const bytes = await load(folder + id + "-" + step + ".png");
+      assert.equal(sha(bytes), sample[step].pngSha256);
+      assert.equal(bytes.readUInt32BE(16), clip.width);
+      assert.equal(bytes.readUInt32BE(20), clip.height);
+      images.push(bytes.toString("base64"));
+    }
+    pairs.push({ id, record, images, target: edits[id] });
+  }
+  return { pairs, cursor, manifestSha256: sha(raw) };
+}
+
+export async function powerpointAudit() {
+  const { pairs, manifestSha256 } = await readPowerPointPairs();
   const results = [];
   await withPageReader(async compare => {
-    for (const sample of manifest.samples) {
-      const { id } = sample;
-      const { record, recordSha256, prefix, captures } = await evidence(id);
-      assert.equal(sample.recordSha256, recordSha256);
-      const images = [];
-      for (const step of ["first", "reopen"]) {
-        assert.equal(sample[step].captureSha256, captures[prefix + step + ".png"]);
-        const bytes = await load(folder + id + "-" + step + ".png");
-        assert.equal(sha(bytes), sample[step].pngSha256);
-        assert.equal(bytes.readUInt32BE(16), clip.width);
-        assert.equal(bytes.readUInt32BE(20), clip.height);
-        images.push(bytes.toString("base64"));
-      }
-      const target = edits[id];
+    for (const { id, record, images, target } of pairs) {
       const { difference } = await compare(images, { target, cursor, fixture: id });
       if (difference.motion) {
         const before = id === "geometry" ? record.outerOffsetBeforeEMU : [record.sourceFrameEMU[0]];
@@ -106,7 +114,7 @@ export async function powerpointAudit() {
       results.push({ id, target, ...difference });
     }
   });
-  return { manifestSha256: sha(raw), cursor, results };
+  return { manifestSha256, cursor, results };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

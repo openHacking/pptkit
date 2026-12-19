@@ -8,8 +8,9 @@ import { inspectZipArchive, inspectXmlPart, inspectOpcPackage, inspectPptx, impo
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderLayoutToSvg } from "../packages/svg-renderer/dist/index.js";
 import { createFixture, fixtureCatalog } from "../tests/fixtures/presentations.mjs";
+import { crossApplicationAudit } from "./research/corpus-cross-application.mjs";
 import { powerpointAudit } from "./research/corpus-powerpoint-audit.mjs";
-import { compareEdit, comparePages } from "./research/corpus-raster-delta.mjs";
+import { chartRows, compareEdit, comparePages } from "./research/corpus-raster-delta.mjs";
 import { stableAudit } from "./research/corpus-stable-audit.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { inspectXmlPackage } from "../tests/support/inspect-xml-package.mjs";
@@ -218,4 +219,49 @@ test("PowerPoint regions partition edge pixels, reject overlap and expose out-of
   }
   assert.throws(() => compareEdit(source, saved, { ...settings, fixture: "geometry" }), /Missing blue/);
   assert.throws(() => compareEdit(source, saved, { ...settings, fixture: "images" }), /Missing green/);
+});
+
+test("same-input PowerPoint and Impress comparisons recover chart, crop and group geometry", async () => {
+  const expected = JSON.parse(await readFile(new URL("../docs/testing/corpus-cross-application-deltas.json", import.meta.url)));
+  const audit = await crossApplicationAudit();
+  assert.deepEqual(audit, expected);
+  assert.equal(audit.results.length, 14);
+  for (const { id, residual, changed, displacement, chart } of audit.results) {
+    assert.ok(changed >= residual);
+    assert.equal(residual === 0, id === "missing-asset");
+    if (id === "geometry" || id === "images") {
+      assert.deepEqual(displacement.map(m => m.threshold), [60, 100, 140]);
+      for (const { delta } of displacement) {
+        assert.equal(delta.length, id === "geometry" ? 2 : 1);
+        assert.ok(delta.every(v => Math.abs(v) <= (id === "geometry" ? 0.5 : 2)));
+      }
+    }
+    if (id === "charts") {
+      const { powerpoint, impress } = chart;
+      assert.equal(impress.title[0] - powerpoint.title[0], 7);
+      assert.equal(impress.legend[0] - powerpoint.legend[0], -16);
+      assert.equal(impress.columns.length, 3);
+      for (const [i, rows] of impress.columns.entries()) {
+        assert.ok(rows.every((v, j) => Math.abs(v - powerpoint.columns[i][j]) <= 1));
+      }
+    }
+  }
+});
+
+test("chart comparison rejects missing columns and separates text from saturated marks", () => {
+  const width = 1227, height = 690;
+  const data = new Uint8Array(width * height * 3).fill(255);
+  const mark = (x, y, blue) => data.set([0, 0, blue], (y * width + x) * 3);
+  mark(220, 118, 0);
+  mark(350, 308, 255);
+  mark(120, 402, 255);
+  mark(190, 360, 255);
+  mark(250, 330, 0);
+  assert.throws(() => chartRows({ width, height, data }), /Missing chart feature/);
+  mark(250, 332, 255);
+  mark(250, 420, 255);
+  assert.deepEqual(chartRows({ width, height, data }), {
+    title: [118, 118], legend: [308, 308], columns: [[402, 402], [360, 360], [332, 420]],
+  });
+  assert.throws(() => chartRows({ width: 1226, height, data }), /viewport/);
 });

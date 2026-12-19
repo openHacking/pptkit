@@ -1,0 +1,356 @@
+{
+  "application": "LibreOffice 26.8.2.2 9dea406ab7695df6325b11b0e19fdca8db4b7276",
+  "platform": "macOS-26.5-arm64-arm-64bit-Mach-O",
+  "pymupdf": "1.28.0",
+  "warnings": [
+    "Fontconfig warning: adding <cachedir prefix=\"xdg\">fontconfig</cachedir>",
+    "Fontconfig warning: adding <cachedir>/usr/local/var/cache/fontconfig</cachedir>",
+    "Fontconfig warning: no <cachedir> elements found. Check configuration."
+  ],
+  "pages": [
+    {
+      "fixture": "text",
+      "step": "first",
+      "pptxSha256": "3497fc8d803406fd1899facf38b57bb90491b2486974ed59e4d987bce603cb43",
+      "pdfSha256": "58ded726080e3cb6a21b0117f151f76c5b732b94c3dd34bda577d19094c17cb5",
+      "pngSha256": "cfe4b7441fcd8c9efc55641760b5f15ca822cb76a63cde0c5768f2ce31f431d5",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "FrankRuhlHofshi-Bold",
+        "LinuxLibertineG",
+        "LinuxLibertineGI",
+        "OpenSymbol"
+      ],
+      "text": [
+        "Rich & <editable> text",
+        "3.",
+        "Numbered paragraph",
+        "*",
+        "Bulleted paragraph",
+        "Go to notes"
+      ]
+    },
+    {
+      "fixture": "text",
+      "step": "reopen",
+      "pptxSha256": "06a3d51e6837f861fce101fd5e2129c9b468c9eac83a339657d3abfc0176ef49",
+      "pdfSha256": "63226128cac77062aceed78a52ac0e413806169bb88033ef5556b8203543e577",
+      "pngSha256": "a067e3ac3e3e21391a7d184ad1cb4f3a7f704f81f89c4db6bdcffb5a32ad5550",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "FrankRuhlHofshi-Bold",
+        "LinuxLibertineG",
+        "LinuxLibertineGI",
+        "OpenSymbol"
+      ],
+      "text": [
+        "Edited & <editable> text",
+        "3.",
+        "Revised paragraph",
+        "*",
+        "Bulleted paragraph",
+        "Go to notes"
+      ]
+    },
+    {
+      "fixture": "theme-layout",
+      "step": "first",
+      "pptxSha256": "66ee758482b05422fbae5a4329da4485dbbf1638b0b71be63452d7099c981dfd",
+      "pdfSha256": "5a09f7a37b2789eac497d4fd5b09f06c565a2e3f40d18c36ec4e1c2363b3ed1c",
+      "pngSha256": "7dd0cdca35075760b911b3d9c3fa4dbe58f43aec34b56b03abcaec4c9c4bd7b1",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Inherited title"
+      ]
+    },
+    {
+      "fixture": "theme-layout",
+      "step": "reopen",
+      "pptxSha256": "fe900d73329f71129f4da3559820b5e1091cc3e2c768ed3180c3935911a1b558",
+      "pdfSha256": "90563d37d62b33315e70187274a013a916c0644e2fce04601fc3cfddcf2e7767",
+      "pngSha256": "9bff16450757f9435ca5834837a08555ca0c5b19fe32df5521d5bea39c99bbe4",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Edited title"
+      ]
+    },
+    {
+      "fixture": "geometry",
+      "step": "first",
+      "pptxSha256": "22ca387cab3ff26e5b922186a0357fa526f2c05abb3f0a403732a9df78575af2",
+      "pdfSha256": "d95fe5628116c143d54f9fa71f1cad4d3e8fbf7568c039fbf73db21ac4f2a1d5",
+      "pngSha256": "e3ffe049a23dccecddcc3585973ad55c26ba31d781421bd7af079f1523bf7baf",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Source",
+        "Nested"
+      ]
+    },
+    {
+      "fixture": "geometry",
+      "step": "reopen",
+      "pptxSha256": "cd310ce80e1359a9fb044d0a568e9791037ec9a338077ae605e80b028f47c220",
+      "pdfSha256": "b50e24d0b9746a9c6460938bd7547d8ca96d2d34cfa07d282000bd9445c091f1",
+      "pngSha256": "572e5aaefbc58de8f1ad745b7334b7125c4c700d093df3fe58d06e8db47249e8",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Source",
+        "Nested"
+      ]
+    },
+    {
+      "fixture": "images",
+      "step": "first",
+      "pptxSha256": "13f81c7d9c65ca846503cc1ce4a344eaed1eb73a24d42fad1b78fcd7dcd996f8",
+      "pdfSha256": "761b7f309ded7f4347bf5000701c7af1dc8385e73a4e2a208d6e4b0b17659106",
+      "pngSha256": "be7f532adcfe33bd285c0001ca0f23aaf82f84c4da17cd1207c6279837870543",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "stretch",
+        "contain",
+        "cover",
+        "crop"
+      ]
+    },
+    {
+      "fixture": "images",
+      "step": "reopen",
+      "pptxSha256": "9c5850a67505a26a12a99edd15ce3862b876e5274e13151406e0085de1bbc035",
+      "pdfSha256": "d0e07098f40fa4873276a67aa76f75f357da07d9673925a64cf5652b30301b9c",
+      "pngSha256": "248f3f44632fc648da175e1c080a574e778abbfe927dd542a6eca9d1afb3aa66",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "stretch",
+        "contain",
+        "cover",
+        "crop"
+      ]
+    },
+    {
+      "fixture": "table",
+      "step": "first",
+      "pptxSha256": "b370a1a185f309ed33234668aa7bf979be9bbd6ed94f7651dda69273edbdac20",
+      "pdfSha256": "f6aa7774263d08a6b02fc7234d35a075427fa888e8b884928a105c02000671cb",
+      "pngSha256": "a75f06bcf0da7107a76116ba87e8a45828ff9bd6bd64a090d88ce65ab305392f",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Merged heading",
+        "Two rows",
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    },
+    {
+      "fixture": "table",
+      "step": "reopen",
+      "pptxSha256": "11da796d9e8d2135e62ca7c23332af0958a4e51595f7c85e7920febbcb1fa9a5",
+      "pdfSha256": "0a2125bc5e9a90d1493b0e737f7bed69038ceea7d7666274171cff0679ec3201",
+      "pngSha256": "b45dcb76e465770568625b6c01ef73e221c5db608f6572f61f467c0bff9494ad",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "Merged heading",
+        "Edited rows",
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    },
+    {
+      "fixture": "charts",
+      "step": "first",
+      "pptxSha256": "497af383e22e7865a74394c834ac11fa64aa7464572b54483cb9c21635cbbb33",
+      "pdfSha256": "736730dfc2a7382217c95dc008d89010272abe151ab17a49e0dcb2f8f945ea4e",
+      "pngSha256": "823e7cdf4285e54d412544bc345071c6d7a5756cd801aed075a00eeab079f301",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "FrankRuhlHofshi-Bold",
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "A",
+        "B",
+        "C",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "bar",
+        "Series",
+        "A",
+        "B",
+        "C",
+        "2",
+        "2.5",
+        "3",
+        "3.5",
+        "4",
+        "4.5",
+        "line",
+        "Series",
+        "pie",
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    {
+      "fixture": "charts",
+      "step": "reopen",
+      "pptxSha256": "44b04afbb9fe648e7409151162961ebc0f2f9c447a5449d8c2fd66013cd9106f",
+      "pdfSha256": "abfae97ad3759654aab40e890e3c17e9896bfa79d3a1fd07d6437a43f23caa2f",
+      "pngSha256": "c510932c48d69e3fd742975a5a7767c15ee8f8f058593b98783c1cfefbc73a12",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [
+        "FrankRuhlHofshi-Bold",
+        "LinuxLibertineG"
+      ],
+      "text": [
+        "A",
+        "B",
+        "C",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "Edited bar",
+        "Series",
+        "A",
+        "B",
+        "C",
+        "2",
+        "2.5",
+        "3",
+        "3.5",
+        "4",
+        "4.5",
+        "line",
+        "Series",
+        "pie",
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    {
+      "fixture": "missing-asset",
+      "step": "first",
+      "pptxSha256": "ed6dd8d479b0193dc257aec014450cb287126d3b969e4d4546cc8b332b86a56d",
+      "pdfSha256": "b2b1bdf1b8e9e6ae8b798fc38f8c9048545008894c68ed39fc2bbbaf528af761",
+      "pngSha256": "ca205e26db1afc08937872c1c0b1f03affe7aa82227529f3d1bacca9b798f1b1",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [],
+      "text": []
+    },
+    {
+      "fixture": "missing-asset",
+      "step": "reopen",
+      "pptxSha256": "64bb78b94b59a39ebf4b074c57769d67d4f026c275f3da89ef6b3e11f18a6bbe",
+      "pdfSha256": "52f136795400c0fd041182a07608846363f11dddc6cedeb0aad3a74e2d24e8df",
+      "pngSha256": "ca205e26db1afc08937872c1c0b1f03affe7aa82227529f3d1bacca9b798f1b1",
+      "rectPt": [
+        0.0,
+        0.0,
+        960.0094604492188,
+        540.0
+      ],
+      "fonts": [],
+      "text": []
+    }
+  ]
+}

@@ -71,7 +71,31 @@ function greenEdge({ width, data }, [left, , right], threshold) {
   return [samples.sort((a, b) => a - b)[2]];
 }
 
-export function compareEdit(a, b, { target, cursor, fixture }) {
+// Fixed windows for the column chart only. Measure text separately from
+// plotted data so a shifted title cannot masquerade as a value change.
+export function chartRows({ width, height, data }) {
+  if (width !== 1227 || height !== 690) throw new Error("Unexpected chart viewport");
+  function rows(left, right, top, bottom, match) {
+    let first, last;
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const i = (y * width + x) * 3;
+      if (!match(data[i], data[i + 1], data[i + 2])) continue;
+      first ??= y;
+      last = y;
+      break;
+    }
+    if (first === undefined) throw new Error("Missing chart feature");
+    return [first, last];
+  }
+  const blue = (r, g, b) => b - r > 100;
+  return {
+    title: rows(148, 300, 90, 138, (r, g, b) => Math.max(r, g, b) < 160),
+    legend: rows(340, 378, 200, 390, blue),
+    columns: [[112, 145], [173, 211], [238, 275]].map(([left, right]) => rows(left, right, 155, 452, blue)),
+  };
+}
+
+export function compareEdit(a, b, { target, cursor, fixture, crossApplication }) {
   for (const rect of [cursor, target]) {
     if (rect === null) continue;
     const [x, y, endX, endY] = rect;
@@ -89,6 +113,9 @@ export function compareEdit(a, b, { target, cursor, fixture }) {
     area.changed++;
     if (diff > tolerance) area.residual++;
   });
+  if (crossApplication && fixture === "charts") {
+    return { full, areas, chart: { powerpoint: chartRows(a), impress: chartRows(b) } };
+  }
   const measure = fixture === "geometry" ? centroid : fixture === "images" ? greenEdge : null;
   if (!measure) return { full, areas };
   const motion = [60, 100, 140].map(threshold => {

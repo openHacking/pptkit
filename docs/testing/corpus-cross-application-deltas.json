@@ -1,0 +1,338 @@
+{
+  "powerpointManifestSha256": "c543997556a279b1163f670a48cac7b36c8b0d0fbf08fcf0b170485025862b6e",
+  "impressManifestSha256": "6bfe98eeef387d00d301c008d07c7f7dc96e9899934af9898e960e54c6af14cd",
+  "cursor": [
+    960,
+    352,
+    1024,
+    416
+  ],
+  "results": [
+    {
+      "id": "text",
+      "step": "first",
+      "changed": 16679,
+      "residual": 8171,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    },
+    {
+      "id": "text",
+      "step": "reopen",
+      "changed": 16571,
+      "residual": 8054,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    },
+    {
+      "id": "theme-layout",
+      "step": "first",
+      "changed": 840287,
+      "residual": 5512,
+      "pointer": {
+        "changed": 4096,
+        "residual": 1776
+      }
+    },
+    {
+      "id": "theme-layout",
+      "step": "reopen",
+      "changed": 840315,
+      "residual": 4802,
+      "pointer": {
+        "changed": 4096,
+        "residual": 1776
+      }
+    },
+    {
+      "id": "geometry",
+      "step": "first",
+      "changed": 47257,
+      "residual": 3505,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      },
+      "displacement": [
+        {
+          "threshold": 60,
+          "delta": [
+            0.1441,
+            -0.0247
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            0.1453,
+            -0.0428
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            0.084,
+            -0.0593
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geometry",
+      "step": "reopen",
+      "changed": 46636,
+      "residual": 3498,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      },
+      "displacement": [
+        {
+          "threshold": 60,
+          "delta": [
+            0.1855,
+            0.0017
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            0.1339,
+            -0.0731
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            0.1022,
+            -0.0692
+          ]
+        }
+      ]
+    },
+    {
+      "id": "images",
+      "step": "first",
+      "changed": 153582,
+      "residual": 64258,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      },
+      "displacement": [
+        {
+          "threshold": 60,
+          "delta": [
+            0
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            0
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "images",
+      "step": "reopen",
+      "changed": 149650,
+      "residual": 62749,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      },
+      "displacement": [
+        {
+          "threshold": 60,
+          "delta": [
+            2
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            0
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "table",
+      "step": "first",
+      "changed": 32612,
+      "residual": 3017,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    },
+    {
+      "id": "table",
+      "step": "reopen",
+      "changed": 32973,
+      "residual": 3102,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    },
+    {
+      "id": "charts",
+      "step": "first",
+      "changed": 69370,
+      "residual": 13706,
+      "pointer": {
+        "changed": 4091,
+        "residual": 1089
+      },
+      "chart": {
+        "powerpoint": {
+          "title": [
+            117,
+            126
+          ],
+          "legend": [
+            306,
+            311
+          ],
+          "columns": [
+            [
+              325,
+              446
+            ],
+            [
+              202,
+              446
+            ],
+            [
+              263,
+              446
+            ]
+          ]
+        },
+        "impress": {
+          "title": [
+            124,
+            133
+          ],
+          "legend": [
+            290,
+            296
+          ],
+          "columns": [
+            [
+              324,
+              446
+            ],
+            [
+              202,
+              446
+            ],
+            [
+              263,
+              446
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "charts",
+      "step": "reopen",
+      "changed": 70061,
+      "residual": 14233,
+      "pointer": {
+        "changed": 4091,
+        "residual": 1115
+      },
+      "chart": {
+        "powerpoint": {
+          "title": [
+            117,
+            126
+          ],
+          "legend": [
+            306,
+            311
+          ],
+          "columns": [
+            [
+              325,
+              446
+            ],
+            [
+              202,
+              446
+            ],
+            [
+              263,
+              446
+            ]
+          ]
+        },
+        "impress": {
+          "title": [
+            124,
+            133
+          ],
+          "legend": [
+            290,
+            296
+          ],
+          "columns": [
+            [
+              324,
+              446
+            ],
+            [
+              202,
+              446
+            ],
+            [
+              263,
+              446
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "missing-asset",
+      "step": "first",
+      "changed": 1590,
+      "residual": 0,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    },
+    {
+      "id": "missing-asset",
+      "step": "reopen",
+      "changed": 1590,
+      "residual": 0,
+      "pointer": {
+        "changed": 3609,
+        "residual": 1986
+      }
+    }
+  ]
+}

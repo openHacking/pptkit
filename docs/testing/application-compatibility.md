@@ -24,6 +24,8 @@ Generated inputs come from `pnpm fixtures:export`; retain their manifest hashes 
 | PowerPoint / Windows | Untested | Untested | Untested | Untested |
 | Debian stable LibreOffice 25.2.3.2 / Linux arm64 container | Seven loaded headlessly; repair dialogs unobservable | Untested | All seven saved and reopened to PDF; chart workbooks removed | [Exact and neighborhood deltas with displacement and color controls](corpus-stable-review.md) |
 
+The [same-file comparison](corpus-cross-application.md) measures both applications on seven original decks and their PowerPoint saves. The column tops agree within one pixel, while the chart title and legend positions differ. This compares PowerPoint screen captures with stable Impress PDF output on macOS.
+
 ## Evidence required for each fixture
 
 Record fixture ID and input SHA-256, exact app/OS/font versions, operation sequence, repair/warning dialogs, visible differences, whether objects remain natively editable, output SHA-256, and reopened results. Attach screenshots or rendered pages and the saved artifact where licensing permits.

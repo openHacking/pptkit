@@ -33,7 +33,7 @@ These are retained UI observations. They do not authenticate the capture process
 
 ## Reproduce
 
-Run `pnpm test:fixtures` with Playwright Chromium to replay both application comparisons. Run `node scripts/research/corpus-powerpoint-audit.mjs` for the PowerPoint JSON alone. Replay checks each saved PPTX, operation record, capture reference and slide PNG against pinned hashes. It needs no Office installation.
+Run `pnpm test:fixtures` with Playwright Chromium to replay both application comparisons. Run `node scripts/research/corpus-powerpoint-audit.mjs` for the PowerPoint JSON alone. Replay checks each original and saved PPTX, operation record, capture reference and slide PNG against pinned hashes. It needs no Office installation.
 
 With the original local files and the pinned browser, use a new directory to repeat collection. The independent verifiers also inspect the source and saved OOXML.
 
