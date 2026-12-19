@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runCliAsync } from "../dist/index.js";
 import { importPptx, compareOpcPackages } from "@pptkit/pptx-parser";
-import { table, cell, tableRow, tableBytes, uniformMerge } from "../../pptx-parser/test/table-fixture.mjs";
+import { table, cell, tableRow, tableBytes, uniformMerge, adjacentTable } from "../../pptx-parser/test/table-fixture.mjs";
 import { group } from "../../pptx-parser/test/content-fixture.mjs";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 
@@ -647,5 +647,45 @@ test("v8 exposes one all-sides color for grouped uniform merges and rejects inde
     assert.deepEqual(edges(await inspect("out.pptx", 8)), [{ ...target, expected: valid.replacement }]);
     const actual = readGeneratedZip(await readFile(join(dir, "out.pptx")));
     assert.deepEqual(actual.get("deck/z.xml"), readGeneratedZip(tableBytes(group(uniformMerge("229966")), strict)).get("deck/z.xml"));
+  }
+});
+
+test("v9 coordinates adjacent merges through one address per property", async t => {
+  const flags = v => v5Inspection.map(arg => arg === "--table-values-v5" ? "--table-values-v" + v : arg);
+  for (const vertical of [false, true]) {
+    const strict = vertical;
+    const { dir, run } = await setupSource(t, tableBytes(group(adjacentTable(vertical)), strict));
+    const inspect = async (file, v) => readResult(await run(["inspect", file, ...flags(v)]), 0).tableEditCandidates;
+    const shared = m => m.targets.filter(t => ["shared-border-width", "edge-border-color"].includes(t.field.kind));
+    const older = await inspect("source.pptx", 8);
+    assert.deepEqual(shared(older), []);
+    const m = await inspect("source.pptx", 9);
+    assert.equal(m.version, "pptkit-table-edits-v9");
+    assert.equal(shared(m).length, 2);
+    const width = { ...shared(m).find(t => t.expectedEmu === 25400), replacementEmu: 63500 };
+    const color = { ...shared(m).find(t => t.expected === "AABBCC"), replacement: "BB1155" };
+    for (const { field } of [width, color]) assert.deepEqual(field, {
+      kind: field.kind, rowIndex: 0, cellIndex: 0, side: vertical ? "right" : "bottom",
+    });
+    const write = (edits, version = m.version) => writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256: m.sourceSha256, edits }));
+    for (const [edits, error, version] of [
+      [[width, color], "table-edits-target-unbound", older.version],
+      [[width, color, color], "table-edits-invalid"],
+      [[width, { ...color, expected: "123456" }], "table-edits-baseline-mismatch"],
+      [[color, { ...width, field: { ...width.field, cellIndex: 1 } }], "table-edits-target-unbound"],
+    ]) {
+      await write(edits, version);
+      assert.equal(readResult(await run(borderArgs), 3).error.code, error);
+      await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+    }
+    await write([width, color]);
+    const dry = readResult(await run([...borderArgs, "--dry-run"]), 0);
+    assert.equal(dry.report.changes.length, 8);
+    await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+    assert.deepEqual(readResult(await run(borderArgs), 0).report.changes, dry.report.changes);
+    const actual = readGeneratedZip(await readFile(join(dir, "out.pptx")));
+    assert.deepEqual(actual.get("deck/z.xml"), readGeneratedZip(tableBytes(group(adjacentTable(vertical, "63500", "BB1155")), strict)).get("deck/z.xml"));
+    assert.deepEqual(shared(await inspect("out.pptx", 9)), shared(m).map(t =>
+      t.expectedEmu ? { ...t, expectedEmu: 63500 } : { ...t, expected: "BB1155" }));
   }
 });

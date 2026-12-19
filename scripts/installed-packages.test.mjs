@@ -522,10 +522,22 @@ test("packed packages work in an isolated npm consumer through every declared en
       import { writeFile } from 'node:fs/promises';
       import { createPresentation } from '@pptkit/core';
       import { generatePptx } from '@pptkit/pptx-exporter';
-      import { segmentedBorderDeck } from './table-borders.mjs';
+      import { adjacentBorderDeck, segmentedBorderDeck } from './table-borders.mjs';
+      await writeFile('adjacent.pptx', (await generatePptx(adjacentBorderDeck(createPresentation))).bytes);
       await writeFile('segments.pptx', (await generatePptx(segmentedBorderDeck(createPresentation))).bytes);
       await writeFile('uniform-source.pptx', (await generatePptx(segmentedBorderDeck(createPresentation, { color: '2266CC' }))).bytes);
     `], consumer);
+    const adjacent = inspectTableVersion("adjacent.pptx", 9);
+    const adjacentEdits = adjacent.targets.filter(t => t.expected === "2266CC" || t.expectedEmu === 38100)
+      .map(t => t.expected ? { ...t, replacement: "BB1155" } : { ...t, replacementEmu: 63500 });
+    assert.equal(adjacentEdits.length, 4);
+    await writeFile(path.join(consumer, "adjacent.json"), JSON.stringify({
+      version: adjacent.version, sourceSha256: adjacent.sourceSha256, edits: adjacentEdits,
+    }));
+    const adjacentSave = invoke(["save", "adjacent.pptx", "adjacent-out.pptx", "--mode", "edit", "--table-edits", "adjacent.json", "--json"]);
+    assert.equal(adjacentSave.status, 0, adjacentSave.stderr);
+    const reboundAdjacent = inspectTableVersion("adjacent-out.pptx", 9);
+    assert.equal(reboundAdjacent.targets.filter(t => t.expected === "BB1155" || t.expectedEmu === 63500).length, 4);
     const joinSource = inspectTableVersion("uniform-source.pptx", 5);
     const joinEdits = joinSource.targets.filter(t => t.field.kind === "segment-border-width").map(t => ({ ...t, replacementEmu: 44450 }));
     await writeFile(path.join(consumer, "join.json"), JSON.stringify({

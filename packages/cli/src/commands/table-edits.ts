@@ -3,9 +3,10 @@ import type { ImportedPresentation, TableCellBorderColorField, TableCellEdgeColo
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5", v6: "pptkit-table-edits-v6", v7: "pptkit-table-edits-v7", v8: "pptkit-table-edits-v8" } as const;
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5", v6: "pptkit-table-edits-v6", v7: "pptkit-table-edits-v7", v8: "pptkit-table-edits-v8", v9: "pptkit-table-edits-v9" } as const;
 type Version = keyof typeof versions;
-const hasEdgeColors = (version: Version) => version === "v7" || version === "v8";
+const hasPerimeters = (version: Version) => version === "v8" || version === "v9";
+const hasEdgeColors = (version: Version) => version === "v7" || hasPerimeters(version);
 const hasColors = (version: Version) => version === "v6" || hasEdgeColors(version);
 const hasSegments = (version: Version) => version === "v5" || hasColors(version);
 const hasSharedWidths = (version: Version) => version === "v4" || hasSegments(version);
@@ -16,13 +17,13 @@ export const tableSaveOptions = (version: Version) => ({
   tableGridSizeSaveProfile: "exact-v1",
   ...(version !== "v1" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
   ...(hasColors(version) ? { tableCellBorderColorSaveProfile:
-    version === "v8" ? "perimeter-rgb-v3" : version === "v7" ? "edges-rgb-v2" : "segments-rgb-v1" } as const : {}),
-  ...(hasSegments(version) ? { tableCellBorderWidthSaveProfile: "segments-v4" } as const :
+    hasPerimeters(version) ? "perimeter-rgb-v3" : version === "v7" ? "edges-rgb-v2" : "segments-rgb-v1" } as const : {}),
+  ...(hasSegments(version) ? { tableCellBorderWidthSaveProfile: version === "v9" ? "adjacent-v5" : "segments-v4" } as const :
     version === "v4" ? { tableCellBorderWidthSaveProfile: "shared-v3" } as const :
     version === "v3" ? { tableCellBorderWidthSaveProfile: "merged-v2" } as const : {}),
 } as const);
 type BorderField = Pick<TableCellBorderWidthField, "kind" | "rowIndex" | "cellIndex"> & { side: TableCellBorderWidthField["side"] | "all" };
-type SharedField = { kind: "shared-border-width" } & Omit<NonNullable<TableCellBorderWidthField["sharedEdge"]>, "span">;
+type SharedField = { kind: "shared-border-width" } & Pick<NonNullable<TableCellBorderWidthField["sharedEdge"]>, "rowIndex" | "cellIndex" | "side">;
 type SegmentField = { kind: "segment-border-width" } & Omit<NonNullable<TableCellBorderWidthField["segmentOf"]>, "role">;
 type ColorField = { kind: "segment-border-color" } & Omit<TableCellBorderColorField["segmentOf"], "role">;
 type EdgeField = { kind: "edge-border-color" } & Omit<BorderField, "kind">;
@@ -53,7 +54,7 @@ function parseField(value: unknown, version: Version): Field {
     }
     if (Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
       index(rowIndex) && index(cellIndex)) {
-      if (hasEdgeColors(version) && kind === "edge-border-color" && (version === "v8" && side === "all" || side === "left" || side === "right" || side === "top" || side === "bottom")) return { kind, rowIndex, cellIndex, side };
+      if (hasEdgeColors(version) && kind === "edge-border-color" && (hasPerimeters(version) && side === "all" || side === "left" || side === "right" || side === "top" || side === "bottom")) return { kind, rowIndex, cellIndex, side };
       if (hasSharedWidths(version) && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
       if (kind === "margin" || hasWidths(version) && kind === "border-width") {
         if (kind === "border-width" && side === "all") return { kind, rowIndex, cellIndex, side };
@@ -98,7 +99,7 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
   if (!record(value) || !version || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4, v5, v6, v7 or v8 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4, v5, v6, v7, v8 or v9 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
   const edits = value.edits.map((edit: unknown) => {
@@ -160,8 +161,10 @@ function boundTargets(session: ImportedPresentation, version: Version, signal?: 
         continue;
       }
       if (field.sharedEdge) {
-        if (field.segmentIndex !== undefined) continue;
         const edge = field.sharedEdge;
+        // Each adjacent merged cell owns its first slot. Extra anchor
+        // declarations and subsequent slots follow that same Core path.
+        if (edge.adjacent ? field.mergedAnchor || (field.segmentIndex ?? 0) !== 0 : field.segmentIndex !== undefined) continue;
         const target: Target = { slideId, elementId, expected: expectedEmu,
           field: { kind: "shared-border-width", rowIndex: edge.rowIndex, cellIndex: edge.cellIndex, side: edge.side } };
         addShared(target, { kind, rowIndex, cellIndex, side });

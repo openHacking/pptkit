@@ -7,7 +7,7 @@ import { resolveLayout, resolveNormalizedLayout, resolveTableBorders } from "../
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderPresentationToSvg, renderLayoutToSvg } from "../packages/svg-renderer/dist/index.js";
 import { importPptx } from "../packages/pptx-parser/dist/index.js";
-import { segmentedBorderDeck, tableBorderDeck } from "../tests/fixtures/table-borders.mjs";
+import { adjacentBorderDeck, segmentedBorderDeck, tableBorderDeck } from "../tests/fixtures/table-borders.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { table as sourceTable, tableRow, cell, tableBody, tableBytes } from "../packages/pptx-parser/test/table-fixture.mjs";
 const profile = { projection: "content", editSaveProfile: "text-runs-v3" };
@@ -683,6 +683,10 @@ test("whole edge colors survive segment consolidation on four sides without fill
   assert.equal(reopened.report.tableCellEdgeColorSources.length, 32);
   assert.deepEqual(resolveLayout(reopened.document).slides.map(s => s.elements[0].borderGrid),
     resolveLayout(session.document).slides.map(s => s.elements[0].borderGrid));
+  await verifyEdgeBrowserSave(t, joined.bytes, options, tables, sources, saved.bytes);
+});
+
+async function verifyEdgeBrowserSave(t, input, options, tables, sources, output) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -695,6 +699,44 @@ test("whole edge colors survive segment consolidation on four sides without fill
       const saved = await session.save(prepared.plan);
       return { sources: session.report.tableCellEdgeColorSources, bytes: [...saved.bytes] };
     } finally { session.dispose(); }
-  }, { input: [...joined.bytes], options, tables });
-  assert.deepEqual(result, { sources, bytes: [...saved.bytes] });
+  }, { input: [...input], options, tables });
+  assert.deepEqual(result, { sources, bytes: [...output] });
+}
+
+test("staggered adjacent merges update all physical lines in Node and Chromium", async t => {
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "adjacent-v5", tableCellBorderColorSaveProfile: "perimeter-rgb-v3" };
+  const { bytes } = await generatePptx(adjacentBorderDeck(createPresentation));
+  const session = await importPptx(bytes, options);
+  t.after(() => session.dispose());
+  const sources = session.report.tableCellEdgeColorSources;
+  const widths = [5, 6], colors = ["BB1155", "118855"];
+  const tables = session.document.slides.map((slide, i) => {
+    const table = structuredClone(slide.elements[0]);
+    const group = sources.filter(s => s.slideId === slide.id && s.field.edge.adjacent && s.expected === "2266CC");
+    assert.equal(group.length, 10);
+    for (const { field } of group) {
+      if (field.role === "perimeter") continue;
+      const line = table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side];
+      line.width = widths[i];
+      line.paint.color = colors[i];
+    }
+    slide.replaceElement(table.id, table);
+    return table;
+  });
+  const saved = await session.save((await session.prepareSave({ mode: "edit" })).plan);
+  assert.equal(saved.report.changes.length, 16);
+  const after = readGeneratedZip(saved.bytes);
+  for (const [name, body] of readGeneratedZip(bytes)) {
+    const i = Number(/^ppt\/slides\/slide([12])\.xml$/.exec(name)?.[1]) - 1;
+    if (Number.isNaN(i)) { assert.deepEqual(after.get(name), body); continue; }
+    const src = 'w="38100"><a:solidFill><a:srgbClr val="2266CC"';
+    assert.equal(body.toString().split(src).length, 11);
+    assert.equal(after.get(name).toString(), body.toString().replaceAll(src,
+      src.replace("38100", String(widths[i] * 12700)).replace("2266CC", colors[i])));
+  }
+  const reopened = await importPptx(saved.bytes, options);
+  t.after(() => reopened.dispose());
+  assert.deepEqual(resolveLayout(reopened.document).slides.map(s => s.elements[0].borderGrid),
+    resolveLayout(session.document).slides.map(s => s.elements[0].borderGrid));
+  await verifyEdgeBrowserSave(t, bytes, options, tables, sources, saved.bytes);
 });

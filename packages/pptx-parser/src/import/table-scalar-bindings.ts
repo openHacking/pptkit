@@ -56,7 +56,7 @@ export interface TableScalarCapture {
   borderColor?: boolean;
   uniformColors?: boolean;
   mergedBorders: boolean;
-  sharedBorders: boolean | "segments" | "colors";
+  sharedBorders: boolean | "segments" | "colors" | "adjacent";
   /** During candidate validation only, retain direct sources even when the four sides now share a stroke. */
   verifyCollapsedBorders?: boolean;
   bindings: TableScalarBinding[];
@@ -292,7 +292,7 @@ export async function tableScalarSource(
     }
     for (const [edge, lines] of sharedLines) {
       await checkpoint();
-      if (lines.length !== 2 * edge.span + 1) continue;
+      if (lines.length !== (edge.sourceCount ?? 2 * edge.span + 1)) continue;
       for (const line of lines) { await checkpoint(); record(line); }
     }
     // A uniform stroke has one Core path. Publishing fewer than four
@@ -311,12 +311,13 @@ export async function tableScalarSource(
     for (const [group, lines] of edgeColors) {
       const { edge, color } = group, uniform = uniformEdges.has(group);
       if (lines.length !== edge.sourceCount) continue;
-      const hasAnchor = lines.some(line => line.field.mergedAnchor);
-      for (const { field: { rowIndex, cellIndex, side, segmentIndex }, rgb } of lines) {
+      const hasAnchor = !edge.adjacent && lines.some(line => line.field.mergedAnchor);
+      for (const { field: { rowIndex, cellIndex, side, segmentIndex, mergedAnchor }, rgb } of lines) {
         await checkpoint();
         const owner = rowIndex === edge.rowIndex && cellIndex === edge.cellIndex;
         const representative = (!uniform || side === "left") && (hasAnchor ? segmentIndex === undefined : segmentIndex === 0);
-        const role = !owner ? "facing" : representative ? "merged" : "perimeter";
+        const copy = edge.adjacent ? mergedAnchor || (segmentIndex ?? 0) !== 0 : owner && !representative;
+        const role = copy ? "perimeter" : owner ? "merged" : "facing";
         const field: TableCellEdgeColorField = { kind: "edge-color", rowIndex, cellIndex, side, edge, role,
           ...(uniform ? { uniformPerimeter: true } : {}),
           ...(segmentIndex === undefined ? {} : { segmentIndex }) };
@@ -356,6 +357,7 @@ export async function tableScalarSource(
           continue;
         }
         const sharedEdge = capture.sharedBorders ? merge.sharedEdges?.[side] : undefined;
+        if (uniform && sharedEdge?.adjacent) continue;
         if (width === undefined || (sharedEdge ? uniform && !uniformColor && !capture.verifyCollapsedBorders : merge.blockedSides?.has(side))) continue;
         const field = { kind: "border-width", rowIndex, cellIndex, side, uniform, ...(sharedEdge ? { sharedEdge } : {}) } as const;
         if (!physicalAnchor) {
@@ -389,7 +391,7 @@ export async function tableScalarSource(
         // perimeter. All visible Core owners must still agree.
         const groupColor = merge.colorEdges?.[binding.field.side];
         if (groupColor && (!uniform || uniformColor) && binding.rgb &&
-          (binding.field.segmentIndex !== undefined && shared || binding.rgb.expected.toUpperCase() === groupColor.color)) {
+          (binding.field.segmentIndex !== undefined && shared && !shared.adjacent || binding.rgb.expected.toUpperCase() === groupColor.color)) {
           const colors = edgeColors.get(groupColor) ?? [];
           colors.push({ field: binding.field, rgb: binding.rgb });
           edgeColors.set(groupColor, colors);

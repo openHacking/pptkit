@@ -130,12 +130,13 @@ export function captureImportOptions(options: PptxImportOptions) {
     throw new TypeError("Table cell text layout preservation requires direct-v1 with text-runs-v3 content projection.");
   }
   const tableCellBorderWidthSaveProfile = options.tableCellBorderWidthSaveProfile;
-  if (tableCellBorderWidthSaveProfile !== undefined && ((tableCellBorderWidthSaveProfile !== "direct-v1" && tableCellBorderWidthSaveProfile !== "merged-v2" && tableCellBorderWidthSaveProfile !== "shared-v3" && tableCellBorderWidthSaveProfile !== "segments-v4") || profile !== "text-runs-v3")) {
-    throw new TypeError("Table border width preservation requires direct-v1, merged-v2, shared-v3 or segments-v4 with text-runs-v3 content projection.");
+  const adjacent = tableCellBorderWidthSaveProfile === "adjacent-v5";
+  if (tableCellBorderWidthSaveProfile !== undefined && (!["direct-v1", "merged-v2", "shared-v3", "segments-v4", "adjacent-v5"].includes(tableCellBorderWidthSaveProfile) || profile !== "text-runs-v3")) {
+    throw new TypeError("Table border width preservation requires direct-v1, merged-v2, shared-v3, segments-v4 or adjacent-v5 with text-runs-v3 content projection.");
   }
   const tableCellBorderColorSaveProfile = options.tableCellBorderColorSaveProfile;
-  if (tableCellBorderColorSaveProfile !== undefined && (!["segments-rgb-v1", "edges-rgb-v2", "perimeter-rgb-v3"].includes(tableCellBorderColorSaveProfile) || tableCellBorderWidthSaveProfile !== "segments-v4")) {
-    throw new TypeError("Border color preservation requires segments-rgb-v1, edges-rgb-v2 or perimeter-rgb-v3 with segments-v4.");
+  if (tableCellBorderColorSaveProfile !== undefined && (!["segments-rgb-v1", "edges-rgb-v2", "perimeter-rgb-v3"].includes(tableCellBorderColorSaveProfile) || (adjacent ? tableCellBorderColorSaveProfile !== "perimeter-rgb-v3" : tableCellBorderWidthSaveProfile !== "segments-v4"))) {
+    throw new TypeError("Border color preservation requires segments-rgb-v1, edges-rgb-v2 or perimeter-rgb-v3 with segments-v4, or perimeter-rgb-v3 with adjacent-v5.");
   }
   const tableCellFillSaveProfile = options.tableCellFillSaveProfile;
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
@@ -173,7 +174,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames);
     const uniformColors = tableCellBorderColorSaveProfile === "perimeter-rgb-v3";
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile
-      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, fill: tableCellFillSaveProfile !== undefined, borderWidth: tableCellBorderWidthSaveProfile !== undefined, borderColor: tableCellBorderColorSaveProfile !== undefined, mergedBorders: tableCellBorderWidthSaveProfile !== undefined && tableCellBorderWidthSaveProfile !== "direct-v1", uniformColors, sharedBorders: uniformColors || tableCellBorderColorSaveProfile === "edges-rgb-v2" ? "colors" : tableCellBorderWidthSaveProfile === "segments-v4" ? "segments" : tableCellBorderWidthSaveProfile === "shared-v3", bindings: [] } : undefined;
+      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, fill: tableCellFillSaveProfile !== undefined, borderWidth: tableCellBorderWidthSaveProfile !== undefined, borderColor: tableCellBorderColorSaveProfile !== undefined, mergedBorders: tableCellBorderWidthSaveProfile !== undefined && tableCellBorderWidthSaveProfile !== "direct-v1", uniformColors, sharedBorders: tableCellBorderWidthSaveProfile === "adjacent-v5" ? "adjacent" : uniformColors || tableCellBorderColorSaveProfile === "edges-rgb-v2" ? "colors" : tableCellBorderWidthSaveProfile === "segments-v4" ? "segments" : tableCellBorderWidthSaveProfile === "shared-v3", bindings: [] } : undefined;
     const bindings: TextRunBinding[] | undefined = profile ? [] : undefined;
     const chartBindings: ChartValueBinding[] | undefined = chartEditSaveProfile ? [] : undefined;
     const chartLabelBindings: import("./chart-label-bindings.js").ChartLabelBinding[] | undefined = (chartEditSaveProfile === "existing-values-and-labels-v4" || chartEditSaveProfile === "existing-values-and-series-names-v5" || chartEditSaveProfile === "existing-series-order-v6") ? [] : undefined;

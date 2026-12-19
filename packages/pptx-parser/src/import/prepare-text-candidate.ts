@@ -437,14 +437,16 @@ export async function prepareTextCandidate(
     const reboundLabels: ChartLabelBinding[] | undefined = analysis.chartLabels?.length ? [] : undefined;
     const reboundOrders: ChartSeriesOrderBinding[] | undefined = analysis.chartOrders?.length ? [] : undefined;
     const edgeColors = analysis.tableScalars?.some(edit => edit.binding.field.kind === "edge-color") ?? false;
+    const adjacent = analysis.tableScalars?.some(({ binding: { field } }) =>
+      field.kind === "edge-color" ? field.edge.adjacent : field.kind === "border-width" && field.sharedEdge?.adjacent);
     const reboundTableScalars: TableScalarCapture | undefined = analysis.tableScalars?.length ? {
       margins: analysis.tableScalars.some(edit => edit.binding.field.kind === "margin"),
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
       verifyCollapsedBorders: !!analysis.tableSegmentSources,
       uniformColors: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "edge-color" && field.uniformPerimeter),
-      sharedBorders: edgeColors ? "colors" : analysis.tableSegmentSources ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
-      mergedBorders: edgeColors || !!analysis.tableSegmentSources || analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
+      sharedBorders: adjacent ? "adjacent" : edgeColors ? "colors" : analysis.tableSegmentSources ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
+      mergedBorders: !!adjacent || edgeColors || !!analysis.tableSegmentSources || analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
       borderColor: edgeColors || analysis.tableScalars.some(edit => edit.binding.field.kind === "border-color"),
       borderWidth: edgeColors || !!analysis.tableSegmentSources || analysis.tableScalars.some(edit => edit.binding.field.kind === "border-width"),
       fill: analysis.tableScalars.some(edit => edit.binding.field.kind === "fill"),

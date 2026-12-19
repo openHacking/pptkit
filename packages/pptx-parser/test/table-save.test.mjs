@@ -8,7 +8,7 @@ import { normalizePresentation } from "../../core/dist/index.js";
 import { importPptx, compareOpcPackages, DEFAULT_SESSION_LIMITS } from "../dist/index.js";
 import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { analyzeTextEdits } from "../dist/import/analyze-text-edits.js";
-import { table, cell, tableBody, tableRow, tableFixture, tableTransform, uniformMerge } from "./table-fixture.mjs";
+import { table, cell, tableBody, tableRow, tableFixture, tableTransform, uniformMerge, adjacentTable } from "./table-fixture.mjs";
 import { shape, body } from "./content-fixture.mjs";
 import { notesFixture, notesShape } from "./notes-fixture.mjs";
 import { encodeStructure } from "./structure-fixture.mjs";
@@ -1602,4 +1602,120 @@ test("perimeter color opt-in enforces the profile and logical change limits", as
   t.after(() => session.dispose());
   recolorPerimeter(session, "EE8822");
   await assert.rejects(session.prepareSave({ mode: "edit" }), code("save-limit-exceeded"));
+});
+
+const adjacentProfile = { ...perimeterRgb, tableCellBorderWidthSaveProfile: "adjacent-v5" };
+const adjacentWidths = s => s.report.tableCellBorderWidthSources.filter(t => t.field.sharedEdge?.adjacent);
+function changeAdjacent(s, width, color, count = Infinity) {
+  modify(s, 2, table => {
+    for (const { field } of adjacentWidths(s)) {
+      if (field.mergedAnchor || (field.segmentIndex ?? 0) !== 0 || count-- <= 0) continue;
+      const line = table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side];
+      if (width) line.width = width;
+      if (color) line.paint.color = color;
+    }
+  });
+}
+
+test("adjacent merges with staggered endpoints retain both axes, text and all copies over three rounds", async () => {
+  for (const vertical of [false, true]) for (const strict of [false, true]) {
+    let units = "025400", rgb = "aabbcc", text = "A0";
+    let bytes = encodeStructure(tableFixture(adjacentTable(vertical), strict));
+    for (const [width, color] of [[3, "BB1177"], [undefined, "2277AA"], [4]]) {
+      const s = await importPptx(bytes, adjacentProfile);
+      try {
+        const widths = adjacentWidths(s), colors = s.report.tableCellEdgeColorSources;
+        assert.equal(widths.length, 10);
+        assert.equal(colors.length, 10);
+        assert.equal(colors.filter(c => c.field.role !== "perimeter").length, 4);
+        assert.ok(colors.every(c => c.expected === rgb.toUpperCase()));
+        const edge = { rowIndex: 0, cellIndex: 0, side: vertical ? "right" : "bottom", span: 4, sourceCount: 10, adjacent: true };
+        for (const item of widths) assert.deepEqual(item.field.sharedEdge, edge);
+        for (const item of colors) assert.deepEqual(item.field.edge, edge);
+        const noop = await s.prepareSave({ mode: "no-op" });
+        assert.equal(digest((await s.save(noop.plan)).bytes), digest(bytes));
+        changeAdjacent(s, width, color);
+        if (width) units = String(width * 12700);
+        if (color) rgb = color;
+        text += "!";
+        edit(s, 0, 0, text);
+        const saved = await save(s);
+        assert.equal(saved.report.changes.length, width && color ? 9 : 5);
+        unchanged(bytes, saved.bytes);
+        const expected = adjacentTable(vertical, units, rgb).replace(">A0<", ">" + text + "<");
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(expected, strict).parts["deck/z.xml"]);
+        bytes = saved.bytes;
+      } finally { s.dispose(); }
+    }
+  }
+});
+
+test("adjacent merges withhold disputed sources and never expose a single owner as a fallback", async t => {
+  const xml = adjacentTable(false);
+  for (const bad of [xml.replace("025400", "038100"), xml.replace("aabbcc", "11aa22"),
+    xml.replace(" w='025400'", ""), xml.replace("75000", "0"), xml.replace('val="dash"', 'val="dot"')]) {
+    const s = await open(tableFixture(bad), adjacentProfile);
+    t.after(() => s.dispose());
+    assert.deepEqual(s.report.tableCellBorderWidthSources, []);
+    assert.deepEqual(s.report.tableCellEdgeColorSources, []);
+  }
+  const missing = await open(tableFixture(xml.replace('val="aabbcc"', 'val="aabbcc" extra="x"')), adjacentProfile);
+  t.after(() => missing.dispose());
+  assert.deepEqual(missing.report.tableCellEdgeColorSources, []);
+  assert.equal(adjacentWidths(missing).length, 10);
+  const old = await open(tableFixture(xml), perimeterRgb);
+  t.after(() => old.dispose());
+  assert.deepEqual(adjacentWidths(old), []);
+  const widthOnly = await open(tableFixture(xml), { ...profile, tableCellBorderWidthSaveProfile: "adjacent-v5" });
+  t.after(() => widthOnly.dispose());
+  assert.equal(widthOnly.report.tableCellEdgeColorSources, undefined);
+  changeAdjacent(widthOnly, 3);
+  assert.equal((await save(widthOnly)).report.changes.length, 4);
+});
+
+test("adjacent groups reject missing, divergent, zero or stale edits and retry atomically", async t => {
+  const s = await open(tableFixture(adjacentTable(true)), adjacentProfile);
+  t.after(() => s.dispose());
+  edit(s, 0, 0, "Pending");
+  changeAdjacent(s, 4, "CC4455", 3);
+  assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+  for (const [width, color] of [[5, "CC4455"], [0, "CC4455"], [4, "117744"]]) {
+    changeAdjacent(s, 4, "CC4455");
+    modify(s, 2, table => {
+      const line = table.rows[0].cells[1].style.borders.left;
+      line.width = width; line.paint.color = color;
+    });
+    assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+  }
+  changeAdjacent(s, 4, "CC4455");
+  await assert.rejects(s.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const { plan } = await save(s);
+  changeAdjacent(s, 3);
+  await assert.rejects(s.save(plan), code("save-snapshot-stale"));
+  assert.equal((await save(s)).report.changes.length, 9);
+});
+
+test("adjacent edits stop at the next common endpoint even for identical strokes", async t => {
+  for (const vertical of [false, true]) {
+    const xml = adjacentTable(vertical, "025400", "aabbcc", true);
+    const s = await open(tableFixture(xml), adjacentProfile);
+    t.after(() => s.dispose());
+    const first = adjacentWidths(s).filter(({ field: { sharedEdge: edge } }) => !edge.rowIndex && !edge.cellIndex);
+    assert.equal(first.length, 5);
+    modify(s, 2, table => {
+      for (const { field } of first) {
+        if (field.mergedAnchor || field.segmentIndex) continue;
+        const line = table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side];
+        line.width = 5;
+        line.paint.color = "BB1155";
+      }
+    });
+    const saved = await save(s);
+    assert.equal(saved.report.changes.length, 4);
+    let index = 0;
+    const slots = vertical ? [0, 1, 2, 4, 5] : [0, 4, 5, 8, 9];
+    const expected = xml.replace(/<a:tc[ >][\s\S]*?<\/a:tc>/g, cell =>
+      slots.includes(index++) ? cell.replace("025400", "63500").replace("aabbcc", "BB1155") : cell);
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(expected).parts["deck/z.xml"]);
+  }
 });

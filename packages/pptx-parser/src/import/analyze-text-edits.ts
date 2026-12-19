@@ -127,7 +127,7 @@ export async function analyzeTextEdits(
       } else if (previous && field.kind === "edge-color" && previous.field.kind === "edge-color") {
         const prior = previous.field;
         const valid = field.edge === prior.edge
-          ? prior.segmentIndex !== undefined && (field.segmentIndex ?? field.edge.span) === prior.segmentIndex + 1
+          ? prior.segmentIndex !== undefined && (field.edge.adjacent && field.segmentIndex === undefined || (field.segmentIndex ?? field.edge.span) === prior.segmentIndex + 1)
           : field.uniformPerimeter && prior.uniformPerimeter && field.segmentIndex === 0 &&
             !group.some(item => item.field.kind === "edge-color" && item.field.side === field.side);
         if (!valid || binding.baseline !== previous.baseline) {
@@ -343,7 +343,7 @@ export async function analyzeTextEdits(
     const edge = binding.field.kind === "edge-color" ? binding.field.edge : binding.field.kind === "border-width" && binding.field.sharedEdge;
     if (edge) {
       const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.kind, edge.rowIndex, edge.cellIndex, edge.side]);
-      const expected = "sourceCount" in edge ? edge.sourceCount : 2 * edge.span + 1;
+      const expected = edge.sourceCount ?? 2 * edge.span + 1;
       const group = sharedChanges.get(key) ?? { binding, replacement, count: 0, expected, consistent: true };
       group.count++;
       group.consistent &&= group.replacement === replacement && replacement !== "0";

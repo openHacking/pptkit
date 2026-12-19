@@ -267,12 +267,15 @@ export interface TableCellBorderWidthField {
     readonly index: number;
     readonly role: "facing" | "perimeter" | "anchor";
   };
-  /** shared-v3 and segments-v4. All members on this table must change to one positive width together. */
+  /** shared-v3 and later. All members on this table must change to one positive width together. */
   readonly sharedEdge?: {
     readonly rowIndex: number;
     readonly cellIndex: number;
     readonly side: "bottom" | "right";
     readonly span: number;
+    /** Adjacent merges can have multiple anchor hints, or none. */
+    readonly adjacent?: true;
+    readonly sourceCount?: number;
   };
 }
 export interface ImportedTableCellBorderWidthSource {
@@ -307,6 +310,7 @@ export interface TableCellEdgeColorField {
     readonly side: TableCellBorderWidthField["side"];
     readonly span: number;
     readonly sourceCount: number;
+    readonly adjacent?: true;
   };
   /** All four edges share one merged stroke. Change it and every facing side together. */
   readonly uniformPerimeter?: true;
@@ -571,8 +575,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   /** Content with text-runs-v3 only. Replace existing literal RGB fills and explicit alpha. */
   tableCellFillSaveProfile?: "solid-rgb-v1";
   /** Content with text-runs-v3 only. Modify direct cell line widths, optionally including complete merged edges. */
-  tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3" | "segments-v4";
-  /** With segments-v4, edit matched direct RGB segments, complete edges or uniform merged perimeters. */
+  tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3" | "segments-v4" | "adjacent-v5";
+  /** With segments-v4 or adjacent-v5, edit matched direct RGB segments, complete edges or uniform merged perimeters. */
   tableCellBorderColorSaveProfile?: "segments-rgb-v1" | "edges-rgb-v2" | "perimeter-rgb-v3";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";

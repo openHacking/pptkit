@@ -22,6 +22,10 @@ Parser projects supported direct unequal/incomplete edges sparsely; full uniform
 
 [Uniform perimeter colors](../../api/table-text-save.md#uniform-merged-perimeter-colors) bind four complete groups to one merged stroke. Parser defers publication until all ordinary neighbors and all four sides have been checked. The first left-hand slot represents the merged stroke once. The remaining perimeter slots retain their physical identities for validation. Shared width permissions stay independent. A uniform facing cell is ineligible because its unrelated sides would also change.
 
+### Adjacent merged cells
+
+Parser's opt-in [adjacent profile](../../api/table-text-save.md#adjacent-merged-borders) walks opposing anchor spans up to each common endpoint. Indexing anchor corners keeps auxiliary storage proportional to the number of logical cells. Parser blocks independent bindings on both sides before publishing a complete group. Each physical declaration binds once, including optional right and bottom hints. CLI exposes one target per property and expands it to the participating Core paths. Layout and Core retain their existing contracts.
+
 ## Alternatives, consequences and evidence
 
 Independent per-cell CSS borders cause double/conflicting edges and disagree with fresh output. Collapsing unequal edges into one stroke loses authored data. Format rules in Core would violate package direction. The shared Layout graph avoids these alternatives without a new package or dependency. A complete theme/style cascade is future work.

@@ -41,3 +41,27 @@ export function segmentedBorderDeck(createPresentation, { color } = {}) {
   }
   return document;
 }
+
+// The two partitions first meet again at the far end of the common edge.
+export function adjacentBorderDeck(createPresentation) {
+  const document = createPresentation({ size: { width: 420, height: 300 } });
+  const edge = stroke("2266CC", 3);
+  const block = (text, side, rowSpan, colSpan) => cell(text, { [side]: edge }, { rowSpan, colSpan });
+  for (const vertical of [false, true]) {
+    const id = vertical ? "vertical" : "horizontal";
+    const rows = vertical ? [
+      [block("A", "right", 2, 2), block("C", "left", 1, 1)],
+      [block("D", "left", 3, 1)],
+      [block("B", "right", 2, 2)],
+      [],
+    ] : [
+      [block("A", "bottom", 2, 2), block("B", "bottom", 2, 2)],
+      [],
+      [block("C", "top", 1, 1), block("D", "top", 1, 3)],
+    ];
+    document.addSlide({ id }).addElement({ id: id + "-table", type: "table",
+      box: { x: 42, y: 54, width: 336, height: 192 }, columns: vertical ? [112, 112, 112] : [84, 84, 84, 84],
+      rows: rows.map(cells => ({ height: 192 / rows.length, cells })) });
+  }
+  return document;
+}

@@ -1,3 +1,4 @@
+import { linkAdjacentBorders } from "./table-adjacent-borders.js";
 import type { Box, ElementAction, NativeTableStyleFlags, StrokeStyleInput, TableCellEdge, TableCellInput, TableCellStyleInput, TableElementInput, TableRowInput } from "@pptkit/core";
 import { attribute, children, invalidStructure } from "../presentation/structure-xml.js";
 import { type TableMerge as Merge, type TableScalarCapture, borderNames, tableTextDirection, tableVerticalAlign } from "./table-scalar-bindings.js";
@@ -211,6 +212,20 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
       }
     }
   }
+  if (captureSharedBorders === "adjacent") {
+    await linkAdjacentBorders(entries, columns, (merge, side) => {
+      const observation = entries.get(merge)![side];
+      const merged = merge.rows > 1 || merge.columns > 1;
+      if (!observation.equal || merge.blockedSides?.has(side) || (merged && !continuationBorders.has(merge))) return;
+      const key = visibleBorderKey(observation.first);
+      if (!key) return;
+      const hint = anchorBorders.get(merge)![side];
+      const extra = !!hint && (side === "right" && merge.columns > 1 || side === "bottom" && merge.rows > 1);
+      if (extra && visibleBorderKey(hint) !== key) return;
+      const color = visiblePaint(observation.first)?.color;
+      return { key, extra, ...(typeof color === "string" ? { color } : {}) };
+    }, checkpoint);
+  }
   const borderFallback = continuationBorders.size > 0 && await projectSharedBorders(anchors, columns, entries, anchorBorders, r, checkpoint, captureSharedBorders, continuationBorders);
   const result = new Map<Merge, Borders>();
   for (const [merge, observations] of entries) {
@@ -314,7 +329,7 @@ async function projectSharedBorders(
       const extra = side === "right" && merge.columns > 1 || side === "bottom" && merge.rows > 1;
       const span = horizontal ? merge.columns : merge.rows;
       const whole = perimeter.equal || !!perimeter.confirmedAnchor;
-      if (whole && captureSharedBorders !== "colors") continue;
+      if (whole && captureSharedBorders !== "colors" && captureSharedBorders !== "adjacent") continue;
       const stroke = perimeter.confirmedAnchor ?? perimeter.first;
       const color = visiblePaint(stroke)?.color, edgeKey = visibleBorderKey(stroke);
       if (whole && (typeof color !== "string" || merge.blockedSides?.has(side) && !perimeter.confirmedAnchor)) continue;

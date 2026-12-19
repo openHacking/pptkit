@@ -660,7 +660,7 @@ export async function projectContent(document: ManagedPresentationDocument, base
   const tableCellBorderColorSources = tableCapture?.borderColor
     ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, baseline }) => field.kind === "border-color" && typeof baseline === "string"
       ? [{ slideId, elementId, field, source, expected: baseline }] : []) : undefined;
-  const tableCellEdgeColorSources = tableCapture?.sharedBorders === "colors"
+  const tableCellEdgeColorSources = tableCapture?.borderColor && (tableCapture.sharedBorders === "colors" || tableCapture.sharedBorders === "adjacent")
     ? tableCapture.bindings.flatMap(({ slideId, elementId, field, source, expected, baseline }) => field.kind === "edge-color" && typeof baseline === "string"
       ? [{ slideId, elementId, field, source, expected: baseline, sourceRgb: expected.toUpperCase() }] : []) : undefined;
   const tableCellFillSources = tableCapture?.fill

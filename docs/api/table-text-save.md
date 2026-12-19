@@ -302,6 +302,18 @@ In `report.tableCellEdgeColorSources`, select entries marked `field.uniformPerim
 
 The entire group requires four [complete sides](#complete-merged-edge-colors), including direct visible RGB and matching ordinary neighbors wherever the edge is inside the table. A neighbor whose four sides share one stroke prevents the edit because its other three sides would change too. Missing sources withhold the entire group. Width eligibility stays unchanged. The profile does not split a uniform stroke into independently editable sides.
 
+### Adjacent merged borders
+
+With content projection and `text-runs-v3`, select `tableCellBorderWidthSaveProfile: "adjacent-v5"`. Add `tableCellBorderColorSaveProfile: "perimeter-rgb-v3"` for direct RGB edits. The earlier profiles keep their original discovery rules.
+
+When both sides contain merges, a shared edge ends where **both** sides have a cell boundary. Two cells spanning 2 + 2 slots opposite cells spanning 1 + 3 form one group. A 2 + 2 split on both sides gives two independent groups. The first cell above or to the left supplies the compact row and cell indices and the `bottom` or `right` address. Group within the same slide and table.
+
+- For widths, find `sharedEdge.adjacent` in `tableCellBorderWidthSources`. Follow the [typed example](../examples/table-shared-width.ts) to set each owner's border width in points. Skip extra anchor hints and nonzero local segment indices.
+- For RGB, find `edge.adjacent` in `tableCellEdgeColorSources`. Set `style.borders[field.side].paint.color` for every `merged` and `facing` entry. Here `facing` includes every additional owner, even another merge on the same side. Skip `perimeter` copies.
+- Apply the same value for each changed property across the group in one save. The source count includes both perimeters and any extra anchor declarations. Partial or conflicting edits block the save.
+
+Discovery requires matching visible strokes, complete direct perimeter sources and independently addressable sides. A missing continuation, conflicting hint or uniform four-sided owner can withhold the group. Reinspect after native edits because PowerPoint can [simplify the grid](../planning/execution-record.md#editing-adjacent-merged-borders).
+
 ### Equalizing segment widths
 
 With `segments-v4`, setting the last differing width can turn a segmented side into a single border. For example, changing the lower segment of a 1 pt and 2 pt blue edge to 1 pt produces a 1 pt blue border. The file keeps its original cell structure and only the requested width attributes change.

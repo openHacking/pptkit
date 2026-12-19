@@ -7,7 +7,7 @@ export async function editSharedTableWidth(
 ) {
   const session = await importPptx(source, {
     projection: "content", editSaveProfile: "text-runs-v3",
-    tableCellBorderWidthSaveProfile: "shared-v3",
+    tableCellBorderWidthSaveProfile: "adjacent-v5",
   });
   try {
     const slide = session.document.slides.find(item => item.id === slideId);
@@ -21,8 +21,10 @@ export async function editSharedTableWidth(
     });
     if (!targets?.length) throw new Error("No complete shared edge.");
     for (const { field } of targets) {
-      // The anchor already represents every perimeter segment in Core.
-      if (field.segmentIndex !== undefined) continue;
+      // Each adjacent owner uses its first physical slot. Older groups use the anchor.
+      if (field.sharedEdge?.adjacent
+        ? field.mergedAnchor || (field.segmentIndex ?? 0) !== 0
+        : field.segmentIndex !== undefined) continue;
       const cell = updated.rows[field.rowIndex]?.cells[field.cellIndex];
       const line = cell?.style?.borders?.[field.side];
       if (!line) throw new Error("Missing direct border.");
