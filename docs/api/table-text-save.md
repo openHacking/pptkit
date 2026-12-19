@@ -280,6 +280,16 @@ Each participating line must have a matching direct `solidFill/srgbClr/@val`. An
 
 You can change width and color together. If the last difference disappears, the [uniform border checks](#equalizing-segment-widths) also apply to color edits. Reimport to discover the remaining targets. The [CLI v6 manifest](cli-save.md#segment-colors) uses the merge coordinates directly.
 
+### Complete merged edge colors
+
+Use `tableCellBorderColorSaveProfile: "edges-rgb-v2"` with `tableCellBorderWidthSaveProfile: "segments-v4"`, content projection and `editSaveProfile: "text-runs-v3"`. This retains the [segment targets](#segment-colors) and adds `report.tableCellEdgeColorSources`. After making all segments on one side match, reimport the result to discover its complete edge.
+
+1. Select a slide and table, then group by `field.edge.rowIndex`, `cellIndex` and `side` on the merged cell. The edge gives the physical span and source count. Each source has its own `field.rowIndex`, `cellIndex` and `side` for the Core edit.
+2. On a cloned table change `style.borders[side].paint.color` for the `merged` and all `facing` entries to the same six uppercase RGB digits. Skip `perimeter` copies. An outside edge has no facing cells. The [typed example](../examples/table-edge-color.ts) and [CLI v7](cli-save.md#complete-merged-edge-colors) show both approaches.
+3. Save once. Parser checks every physical source, including additional right or bottom anchor lines. A partial or inconsistent batch blocks publication. The report counts each changed Core side once. `expected` is the projected RGB and `sourceRgb` is the direct XML color in uppercase. They can differ when PowerPoint left earlier perimeter colors under a confirmed anchor. Recoloring updates those copies too. No-op saves retain their original bytes.
+
+All participating lines need a direct width and simple visible RGB paint. Interior edges require matching ordinary neighbors across the full span. Missing copies, hidden lines, themes, unsupported modifiers, adjacent merges and a cell represented by one four-sided `style.stroke` have no individual whole-edge target. Existing dash and opacity survive unchanged. A change that would collapse four independent sides into a single stroke is blocked.
+
 ### Equalizing segment widths
 
 With `segments-v4`, setting the last differing width can turn a segmented side into a single border. For example, changing the lower segment of a 1 pt and 2 pt blue edge to 1 pt produces a 1 pt blue border. The file keeps its original cell structure and only the requested width attributes change.

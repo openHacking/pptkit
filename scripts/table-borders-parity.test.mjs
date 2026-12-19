@@ -553,6 +553,9 @@ test("equal widths consolidate a complete single-color perimeter without joining
     const remaining = reopened.report.tableCellBorderWidthSources.filter(t => t.field.segmentOf?.role === "facing");
     assert.equal(remaining.length, color ? 3 : 18);
     if (color) {
+      const uniform = await importPptx(saved.bytes, { ...options, tableCellBorderColorSaveProfile: "edges-rgb-v2" });
+      t.after(() => uniform.dispose());
+      assert.ok(!uniform.report.tableCellEdgeColorSources.some(s => s.slideId === uniform.document.slides[0].id));
       assert.equal(first.stroke.width, 3.5);
       assert.equal(first.stroke.paint.color, color);
       assert.equal(first.borders, undefined);
@@ -574,4 +577,78 @@ test("equal widths consolidate a complete single-color perimeter without joining
     }, { input: Array.from(bytes), tables, options });
     assert.deepEqual(result, Array.from(saved.bytes));
   }
+});
+
+test("whole edge colors survive segment consolidation on four sides without filling gaps in Node and Chromium", async t => {
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4", tableCellBorderColorSaveProfile: "edges-rgb-v2" };
+  const { bytes } = await generatePptx(segmentedBorderDeck(createPresentation, { color: "2266CC" }));
+  const widths = { top: 3, bottom: 4, left: 5, right: 6 };
+  const colors = { top: "B01562", bottom: "5D22CC", left: "BB5011", right: "067655" };
+  const initial = await importPptx(bytes, options);
+  t.after(() => initial.dispose());
+  assert.deepEqual(initial.report.tableCellEdgeColorSources, []);
+  for (const slide of initial.document.slides) {
+    const table = structuredClone(slide.elements[0]);
+    for (const { slideId, field } of initial.report.tableCellBorderWidthSources) {
+      if (slide.id !== slideId || field.segmentOf?.role !== "facing") continue;
+      table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side].width = widths[field.segmentOf.side];
+    }
+    slide.replaceElement(table.id, table);
+  }
+  const joined = await initial.save((await initial.prepareSave({ mode: "edit" })).plan);
+  const session = await importPptx(joined.bytes, options);
+  t.after(() => session.dispose());
+  const sources = session.report.tableCellEdgeColorSources;
+  assert.equal(sources.length, 32);
+  assert.equal(session.report.tableCellBorderColorSources.filter(s => s.field.segmentOf.role === "facing").length, 3);
+  const tables = session.document.slides.map((slide, i) => {
+    const table = structuredClone(slide.elements[0]);
+    const group = sources.filter(s => s.slideId === slide.id);
+    assert.deepEqual(group.filter(s => s.field.role === "merged").map(s => s.field.edge.side).sort(),
+      i ? ["left", "top"] : ["bottom", "left", "right", "top"]);
+    for (const { field } of group) {
+      if (field.role === "perimeter") continue;
+      table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side].paint.color = colors[field.edge.side];
+    }
+    slide.replaceElement(table.id, table);
+    return table;
+  });
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  const saved = await session.save(plan.plan);
+  assert.equal(saved.report.changes.length, 21);
+  const before = readGeneratedZip(joined.bytes), after = readGeneratedZip(saved.bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  let changed = 0;
+  for (const [name, body] of before) {
+    const page = /^ppt\/slides\/slide([12])\.xml$/.exec(name)?.[1];
+    if (!page) { assert.deepEqual(after.get(name), body); continue; }
+    const expected = body.toString().replace(/<a:ln[LRTB] w="(\d+)"><a:solidFill><a:srgbClr val="2266CC"/g, (tag, w) => {
+      const side = Object.keys(widths).find(side => widths[side] * 12700 === Number(w));
+      if (page === "2" && (side === "bottom" || side === "right")) return tag;
+      changed++;
+      return tag.replace("2266CC", colors[side]);
+    });
+    assert.equal(after.get(name).toString(), expected);
+  }
+  assert.equal(changed, 32);
+  const reopened = await importPptx(saved.bytes, options);
+  t.after(() => reopened.dispose());
+  assert.equal(reopened.report.tableCellEdgeColorSources.length, 32);
+  assert.deepEqual(resolveLayout(reopened.document).slides.map(s => s.elements[0].borderGrid),
+    resolveLayout(session.document).slides.map(s => s.elements[0].borderGrid));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const result = await page.evaluate(async ({ input, options, tables }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      tables.forEach((table, i) => session.document.slides[i].replaceElement(table.id, table));
+      const prepared = await session.prepareSave({ mode: "edit" });
+      const saved = await session.save(prepared.plan);
+      return { sources: session.report.tableCellEdgeColorSources, bytes: [...saved.bytes] };
+    } finally { session.dispose(); }
+  }, { input: [...joined.bytes], options, tables });
+  assert.deepEqual(result, { sources, bytes: [...saved.bytes] });
 });

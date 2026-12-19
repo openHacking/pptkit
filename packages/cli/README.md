@@ -29,6 +29,7 @@ pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 -
 pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v4 --json
 pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v5 --max-output-bytes 4000000 --json
 pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v6 --max-output-bytes 4000000 --json
+pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v7 --max-output-bytes 4000000 --json
 pptkit save deck.pptx chart-edited.pptx --mode edit --chart-edits charts.json --json
 pptkit save deck.pptx picture-edited.pptx --mode edit --picture-edit picture.json --picture-bytes image.gif --json
 pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --dry-run --json

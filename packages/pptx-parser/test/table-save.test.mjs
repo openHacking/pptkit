@@ -1408,3 +1408,98 @@ test("Node captures segment colors before file I/O and rejects a stale combined 
   assert.equal(readGeneratedZip(await readFile(dest)).get("deck/z.xml").toString(), tableFixture(rgbSegments("112233")).parts["deck/z.xml"]);
   assert.equal(Buffer.compare(await readFile(src), bytes), 0);
 });
+
+const edgeRgb = { ...segmentProfile, tableCellBorderColorSaveProfile: "edges-rgb-v2" };
+const changeEdge = (session, side, rgb) => modify(session, 2, table => {
+  for (const { field } of session.report.tableCellEdgeColorSources) {
+    if (field.edge.side !== side || field.role === "perimeter") continue;
+    table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side].paint.color = rgb;
+  }
+});
+
+test("whole edge RGB replaces superseded perimeter colors alongside shared widths and text", async () => {
+  for (const strict of [false, true]) {
+    let xml = conflictingBorders().replaceAll(/w='63500'([^>]*>.*?<a:srgbClr val=")456789/g, "w='63500'$1aabbcc");
+    let bytes = encodeStructure(tableFixture(xml, strict));
+    for (const rgb of ["1234AA", "2255CC", "456789"]) {
+      const session = await importPptx(bytes, edgeRgb);
+      try {
+        const sources = session.report.tableCellEdgeColorSources;
+        assert.equal(sources.length, 10);
+        assert.equal(sources.filter(s => s.field.role === "merged").length, 2);
+        if (rgb === "1234AA") {
+          assert.deepEqual(sources.filter(s => s.sourceRgb === "AABBCC").map(s => s.field.role), Array(4).fill("perimeter"));
+          assert.ok(sources.every(s => s.expected === "456789"));
+          const noop = await session.prepareSave({ mode: "no-op" });
+          assert.equal(digest((await session.save(noop.plan)).bytes), digest(bytes));
+          changeSharedWidths(session, [3, 3, 3], true);
+          xml = xml.replaceAll(/w='(12700|63500)'/g, "w='38100'");
+          edit(session, 0, 0, "Updated");
+          xml = xml.replace("Anchor", "Updated");
+        }
+        for (const side of ["right", "bottom"]) changeEdge(session, side, rgb);
+        const saved = await save(session);
+        assert.equal(saved.report.changes.filter(c => c.tableCellBorderColor).length, 6);
+        unchanged(bytes, saved.bytes);
+        xml = xml.replaceAll(/w='38100'([^>]*>.*?<a:srgbClr val=")[a-fA-F0-9]{6}/g, "w='38100'$1" + rgb);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(xml, strict).parts["deck/z.xml"]);
+        bytes = saved.bytes;
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("whole edge RGB requires every owner and retries without publishing partial changes", async t => {
+  const xml = rgbSegments("112233", "112233", "25400");
+  const session = await open(tableFixture(xml), edgeRgb);
+  t.after(() => session.dispose());
+  assert.equal(session.report.tableCellEdgeColorSources.length, 5);
+  edit(session, 0, 0, "Updated");
+  for (const color of ["112233", "552266"]) {
+    changeEdge(session, "right", "445566");
+    modify(session, 2, table => { table.rows[1].cells[0].style.borders.left.paint.color = color; });
+    const plan = await session.prepareSave({ mode: "edit" });
+    assert.equal(plan.status, "blocked");
+    assert.ok(plan.report.diagnostics.some(d => d.message.includes("same RGB color")));
+  }
+  changeEdge(session, "right", "445566");
+  const saved = await save(session);
+  assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(xml.replaceAll("112233", "445566").replace("Anchor", "Updated")).parts["deck/z.xml"]);
+  for (const bad of [xml.replace('val="112233"', 'val="112233" x="1"'), xml.replace("112233", "445566"), xml.replace('<a:alpha val="65000"/>', '<a:tint val="10000"/>')]) {
+    const unbound = await open(tableFixture(bad), edgeRgb);
+    t.after(() => unbound.dispose());
+    assert.deepEqual(unbound.report.tableCellEdgeColorSources, []);
+  }
+});
+
+test("outer edge colors need no neighbor and retain single-axis perimeter copies", async t => {
+  const slot = (attributes, text) => cell({ attributes, ...(text ? { text } : { body: "" }),
+    properties: "<a:tcPr>" + line("T", "12700") + line("B", "25400") + "</a:tcPr>" });
+  const xml = table({ columns: [50, 50], rows: [tableRow([slot('gridSpan="2"', "Anchor"), slot('hMerge="1"')], 50)] });
+  const session = await open(tableFixture(xml), edgeRgb);
+  t.after(() => session.dispose());
+  assert.deepEqual(session.report.tableCellEdgeColorSources.map(t => t.field.role), ["merged", "perimeter", "merged", "perimeter"]);
+  changeEdge(session, "top", "33CC88");
+  const saved = await save(session);
+  const top = line("T", "12700");
+  assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(xml.replaceAll(top, top.replace("456789", "33CC88"))).parts["deck/z.xml"]);
+});
+
+test("edge RGB isolates missing owners, charges change limits and rechecks stale plans", async t => {
+  const markup = conflictingBorders().replace(line("T", "12700"), uniformLines("12700"));
+  const fixture = tableFixture(markup);
+  const limited = await open(fixture, { ...edgeRgb, sessionLimits: { maxSaveChanges: 2 } });
+  t.after(() => limited.dispose());
+  assert.deepEqual(limited.report.tableCellEdgeColorSources.map(s => s.field.edge.side), Array(5).fill("right"));
+  changeEdge(limited, "right", "117733");
+  await assert.rejects(limited.prepareSave({ mode: "edit" }), code("save-limit-exceeded"));
+  const session = await open(fixture, edgeRgb);
+  t.after(() => session.dispose());
+  changeEdge(session, "right", "117733");
+  await assert.rejects(session.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  changeEdge(session, "right", "227755");
+  await assert.rejects(session.save(plan.plan), code("save-snapshot-stale"));
+  assert.equal((await save(session)).report.changes.length, 3);
+});

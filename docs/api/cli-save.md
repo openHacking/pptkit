@@ -171,6 +171,26 @@ Run `pptkit inspect source.pptx --projection content --edit-save-profile text-ru
 
 Use six uppercase hexadecimal digits without a leading hash. A separate width edit can address the same segment. Save with the commands above and inspect the result before editing again. A complete edge with identical strokes can lose its individual targets.
 
+## Complete merged edge colors
+
+Run `pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v7 --max-output-bytes 4000000 --json`. Version 7 includes v6 targets and one `edge-border-color` per [eligible merged side](table-text-save.md#complete-merged-edge-colors). The field identifies the merged cell by compact indices. Omit the segment index. Use the displayed baseline from inspection, even if the source contains older perimeter colors.
+
+```json
+{
+  "version": "pptkit-table-edits-v7",
+  "sourceSha256": "d354904bf38a133858469677361a48bbc32a232bd1ab3c042d73dc54dc0c72c7",
+  "edits": [{
+    "slideId": "source-slide-256",
+    "elementId": "source-slide-256-object-2",
+    "field": { "kind": "edge-border-color", "rowIndex": 1, "cellIndex": 1, "side": "top" },
+    "expected": "2266CC",
+    "replacement": "B01562"
+  }]
+}
+```
+
+Save the manifest as `table.json` and run `pptkit save source.pptx recolored.pptx --mode edit --table-edits table.json --dry-run --json`. Remove `--dry-run` to publish. One edit can update several cells. Inspect again after a segment merge. Old segment addresses can become unavailable.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

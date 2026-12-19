@@ -497,6 +497,22 @@ test("packed packages work in an isolated npm consumer through every declared en
     const sharedSave = invoke(sharedArgs); assert.equal(sharedSave.status, 0, sharedSave.stderr);
     assert.deepEqual(JSON.parse(sharedSave.stdout).report.changes, JSON.parse(sharedDry.stdout).report.changes);
     assert.deepEqual(inspectShared("cli-shared-out.pptx").targets.map(t => t.expectedEmu), [57150, 25400]);
+    const inspectEdges = file => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v7", "--json", "--max-output-bytes", "4000000"]);
+      assert.equal(result.status, 0, result.stderr);
+      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
+      assert.equal(version, "pptkit-table-edits-v7");
+      return { version, sourceSha256, edges: targets.filter(t => t.field.kind === "edge-border-color") };
+    };
+    const edgeSource = inspectEdges("cli-shared.pptx");
+    const bottom = edgeSource.edges.find(t => t.field.side === "bottom" && t.expected === "AAAA00");
+    assert.ok(bottom);
+    await writeFile(path.join(consumer, "edge.json"), JSON.stringify({
+      version: edgeSource.version, sourceSha256: edgeSource.sourceSha256, edits: [{ ...bottom, replacement: "1177FF" }],
+    }));
+    const edgeSave = invoke(["save", "cli-shared.pptx", "edge.pptx", "--mode", "edit", "--table-edits", "edge.json", "--json"]);
+    assert.equal(edgeSave.status, 0, edgeSave.stderr);
+    assert.deepEqual(inspectEdges("edge.pptx").edges, edgeSource.edges.map(t => t === bottom ? { ...t, expected: "1177FF" } : t));
     await cp(path.join(repoRoot, "tests/fixtures/table-borders.mjs"), path.join(consumer, "table-borders.mjs"));
     command(process.execPath, ["--input-type=module", "-e", `
       import { writeFile } from 'node:fs/promises';

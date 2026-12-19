@@ -124,6 +124,11 @@ export async function analyzeTextEdits(
           previous.baseline !== binding.baseline || !(a.role === "facing" && b.role === "perimeter" || a.role === "perimeter" && b.role === "anchor" && b.index === 0)) {
           throw new PptxImportError("save-candidate-invalid", "Inconsistent table segment binding.", binding.source);
         }
+      } else if (previous && field.kind === "edge-color" && previous.field.kind === "edge-color") {
+        if (field.edge !== previous.field.edge || binding.baseline !== previous.baseline ||
+          previous.field.segmentIndex === undefined || (field.segmentIndex ?? field.edge.span) !== previous.field.segmentIndex + 1) {
+          throw new PptxImportError("save-candidate-invalid", "Inconsistent whole border color binding.", binding.source);
+        }
       } else if (previous && (field.kind !== "border-width" || previous.field.kind !== "border-width" ||
         field.uniform !== previous.field.uniform || binding.baseline !== previous.baseline ||
         (field.side === previous.field.side
@@ -212,7 +217,7 @@ export async function analyzeTextEdits(
         ? { tableCellMargin: { before: left, after: right, side: tableField.side } } : {}),
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
-      ...(tableField?.kind === "border-color" && strings
+      ...((tableField?.kind === "border-color" || tableField?.kind === "edge-color") && strings
         ? { tableCellBorderColor: { side: tableField.side, before: left, after: right } } : {}),
       ...(tableField?.kind === "border-width" && tableGroup && typeof left === "number" && typeof right === "number"
         ? { tableCellBorderWidth: { sides: [...new Set(tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []))], before: left, after: right } } : {}),
@@ -252,7 +257,7 @@ export async function analyzeTextEdits(
     }
     else addDiagnostic({
       code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner, ...(source ? { source } : {}),
-      message: (tableField?.kind === "border-color" ? "A segment color requires six uppercase RGB digits." : tableField?.kind === "border-width" ? "Table border width requires an existing direct line and an exact integer from 0 to 20116800 EMUs." : tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
+      message: (tableField?.kind === "border-color" || tableField?.kind === "edge-color" ? "A border color requires six uppercase RGB digits." : tableField?.kind === "border-width" ? "Table border width requires an existing direct line and an exact integer from 0 to 20116800 EMUs." : tableField?.kind === "margin" ? "Table cell margin requires an existing bound inset and an exact nonnegative integer EMU value." : tableField?.kind === "size"
         ? "Table grid size requires an existing bound dimension and an exact positive integer EMU value." : tableField?.kind === "fill"
           ? "Cell fill requires an existing simple RGB or alpha attribute and an exactly representable value." : tableField
             ? "Cell text layout requires an existing direct attribute and a supported value." : undefined) ?? labelBinding?.closure.reason ?? chartBinding?.reason ?? binding?.reason ?? (kind === "metadata" ? "The selected preservation profiles cannot represent this metadata change or its source is unavailable." : "The selected preservation profiles admit only bound changes with unchanged document topology and assets."),
@@ -323,19 +328,20 @@ export async function analyzeTextEdits(
     let visibilityGuards = visibilityGuardIndex.get(guard.part); if (!visibilityGuards) { visibilityGuards = []; visibilityGuardIndex.set(guard.part, visibilityGuards); } visibilityGuards.push(guard);
   }
   const parts = new Map<string, BoundXmlTextEdit[]>(), reportedGuards = new Set<TextEditGuard>();
-  const sharedWidths = new Map<string, {
-    binding: TableScalarBinding; width: string; count: number; expected: number; consistent: boolean;
+  const sharedChanges = new Map<string, {
+    binding: TableScalarBinding; replacement: string; count: number; expected: number; consistent: boolean;
   }>();
   const sizeDeltas = new Map<string, { total: bigint; binding: TableScalarBinding }>();
   for (const { binding, replacement } of tableScalars) {
     await charge(1);
-    if (binding.field.kind === "border-width" && binding.field.sharedEdge) {
-      const edge = binding.field.sharedEdge;
-      const key = JSON.stringify([binding.slideId, binding.elementId, edge.rowIndex, edge.cellIndex, edge.side]);
-      const group = sharedWidths.get(key) ?? { binding, width: replacement, count: 0, expected: 2 * edge.span + 1, consistent: true };
+    const edge = binding.field.kind === "edge-color" ? binding.field.edge : binding.field.kind === "border-width" && binding.field.sharedEdge;
+    if (edge) {
+      const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.kind, edge.rowIndex, edge.cellIndex, edge.side]);
+      const expected = "sourceCount" in edge ? edge.sourceCount : 2 * edge.span + 1;
+      const group = sharedChanges.get(key) ?? { binding, replacement, count: 0, expected, consistent: true };
       group.count++;
-      group.consistent &&= group.width === replacement && replacement !== "0";
-      sharedWidths.set(key, group);
+      group.consistent &&= group.replacement === replacement && replacement !== "0";
+      sharedChanges.set(key, group);
     }
     if (binding.field.kind === "size") {
       const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.axis]);
@@ -349,11 +355,11 @@ export async function analyzeTextEdits(
       }
     }
   }
-  for (const { binding, count, expected, consistent } of sharedWidths.values()) {
+  for (const { binding, count, expected, consistent } of sharedChanges.values()) {
     await charge(1);
     if (!consistent || count !== expected) addDiagnostic({
       code: "save-edit-unsupported", severity: "error", source: binding.source, slideId: binding.slideId, elementId: binding.elementId,
-      message: "A shared table edge requires the merged cell and all facing cells to change to the same positive width.",
+      message: binding.field.kind === "edge-color" ? "A shared table edge requires the merged cell and all facing cells to change to the same RGB color." : "A shared table edge requires the merged cell and all facing cells to change to the same positive width.",
     });
   }
   for (const { total, binding } of sizeDeltas.values()) if (total !== 0n) {

@@ -18,6 +18,8 @@ Parser projects supported direct unequal/incomplete edges sparsely; full uniform
 
 [Segment colors](../../api/table-text-save.md#segment-colors) use the same physical lines as segment widths. Parser requires direct matching RGB declarations on every copy before exposing the facing paint. It verifies each replacement on its original line even if reimport consolidates the side. CLI v6 publishes one target per eligible segment and leaves physical roles internal.
 
+[Complete edge colors](../../api/table-text-save.md#complete-merged-edge-colors) reuse perimeter and ordinary-cell width bindings. Parser derives group membership from physical adjacency before projecting compact rows. Every interior segment requires confirmation from its ordinary neighbor. An outer edge has no neighbor requirement. Discovery checks the full count of direct RGB sources before exposing any member. The projected color controls the edit baseline while the original XML value guards each replacement. Width and color edits have separate consistency checks even on the same side.
+
 ## Alternatives, consequences and evidence
 
 Independent per-cell CSS borders cause double/conflicting edges and disagree with fresh output. Collapsing unequal edges into one stroke loses authored data. Format rules in Core would violate package direction. The shared Layout graph avoids these alternatives without a new package or dependency. A complete theme/style cascade is future work.

@@ -134,8 +134,8 @@ export function captureImportOptions(options: PptxImportOptions) {
     throw new TypeError("Table border width preservation requires direct-v1, merged-v2, shared-v3 or segments-v4 with text-runs-v3 content projection.");
   }
   const tableCellBorderColorSaveProfile = options.tableCellBorderColorSaveProfile;
-  if (tableCellBorderColorSaveProfile !== undefined && (tableCellBorderColorSaveProfile !== "segments-rgb-v1" || tableCellBorderWidthSaveProfile !== "segments-v4")) {
-    throw new TypeError("Segment color preservation requires segments-rgb-v1 with segments-v4.");
+  if (tableCellBorderColorSaveProfile !== undefined && (tableCellBorderColorSaveProfile !== "segments-rgb-v1" && tableCellBorderColorSaveProfile !== "edges-rgb-v2" || tableCellBorderWidthSaveProfile !== "segments-v4")) {
+    throw new TypeError("Border color preservation requires segments-rgb-v1 or edges-rgb-v2 with segments-v4.");
   }
   const tableCellFillSaveProfile = options.tableCellFillSaveProfile;
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
@@ -172,7 +172,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const sectionNames = sectionNameSaveProfile ? await bindSectionNames(context, inspection, checkpoint) : undefined;
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames);
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile
-      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, fill: tableCellFillSaveProfile !== undefined, borderWidth: tableCellBorderWidthSaveProfile !== undefined, borderColor: tableCellBorderColorSaveProfile !== undefined, mergedBorders: tableCellBorderWidthSaveProfile !== undefined && tableCellBorderWidthSaveProfile !== "direct-v1", sharedBorders: tableCellBorderWidthSaveProfile === "segments-v4" ? "segments" : tableCellBorderWidthSaveProfile === "shared-v3", bindings: [] } : undefined;
+      ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, fill: tableCellFillSaveProfile !== undefined, borderWidth: tableCellBorderWidthSaveProfile !== undefined, borderColor: tableCellBorderColorSaveProfile !== undefined, mergedBorders: tableCellBorderWidthSaveProfile !== undefined && tableCellBorderWidthSaveProfile !== "direct-v1", sharedBorders: tableCellBorderColorSaveProfile === "edges-rgb-v2" ? "colors" : tableCellBorderWidthSaveProfile === "segments-v4" ? "segments" : tableCellBorderWidthSaveProfile === "shared-v3", bindings: [] } : undefined;
     const bindings: TextRunBinding[] | undefined = profile ? [] : undefined;
     const chartBindings: ChartValueBinding[] | undefined = chartEditSaveProfile ? [] : undefined;
     const chartLabelBindings: import("./chart-label-bindings.js").ChartLabelBinding[] | undefined = (chartEditSaveProfile === "existing-values-and-labels-v4" || chartEditSaveProfile === "existing-values-and-series-names-v5" || chartEditSaveProfile === "existing-series-order-v6") ? [] : undefined;

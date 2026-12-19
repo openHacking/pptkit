@@ -2,16 +2,18 @@ import type { Box, TableCellStyleInput, TableElementInput } from "@pptkit/core";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
 import { PptxImportError } from "../types/import.js";
-import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderColorField, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
+import type { ImportedTableCellTextLayoutSource, PptxSourceLocation, TableCellBorderColorField, TableCellEdgeColorField, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "../types/import.js";
 import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
 type SharedEdge = NonNullable<TableCellBorderWidthField["sharedEdge"]>;
+type ColorEdge = { edge: TableCellEdgeColorField["edge"]; color: string };
 type SegmentLink = { merge: TableMerge; side: Side; index: number; key: string; extra: boolean };
 export type TableMerge = {
   row: number; column: number; rows: number; columns: number; cellIndex: number;
   blockedSides?: Set<Side>;
+  colorEdges?: Partial<Record<Side, ColorEdge>>;
   sharedEdges?: Partial<Record<Side, SharedEdge>>;
   segmentLinks?: Partial<Record<Side, SegmentLink>>;
   segmentHints?: Set<Side>;
@@ -26,7 +28,7 @@ const textLayout = {
 type TextLayoutValue = ImportedTableCellTextLayoutSource["expected"];
 const textLayoutValues = new Set<unknown>([...Object.values(tableVerticalAlign), ...Object.values(tableTextDirection)]);
 export const isTableTextLayoutValue = (value: unknown): value is TextLayoutValue => textLayoutValues.has(value);
-type TableField = TableCellBorderColorField | TableCellBorderWidthField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type TableField = TableCellEdgeColorField | TableCellBorderColorField | TableCellBorderWidthField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 interface TableBindingSource {
   slideId: string;
   elementId: string;
@@ -38,6 +40,7 @@ interface TableBindingSource {
 type BorderBinding = TableBindingSource & { field: TableCellBorderWidthField; baseline: number; rgb?: TableBindingSource };
 export type TableScalarBinding = TableBindingSource & (
   | { field: TableCellBorderColorField; baseline: string; widthBinding: BorderBinding }
+  | { field: TableCellEdgeColorField; baseline: string }
   | BorderBinding
   | { field: TableScalarField; baseline: number }
   | { field: TableCellTextLayoutField; baseline: TextLayoutValue }
@@ -52,7 +55,7 @@ export interface TableScalarCapture {
   borderWidth: boolean;
   borderColor?: boolean;
   mergedBorders: boolean;
-  sharedBorders: boolean | "segments";
+  sharedBorders: boolean | "segments" | "colors";
   /** During candidate validation only, retain direct sources even when the four sides now share a stroke. */
   verifyCollapsedBorders?: boolean;
   bindings: TableScalarBinding[];
@@ -70,7 +73,7 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
     const entry = Object.entries(textLayout[field.property].values).find(([, semantic]) => semantic === value);
     return entry && { replacement: entry[0], value: entry[1] };
   }
-  if (field.kind === "border-color" || field.kind === "fill" && field.property === "color") {
+  if (field.kind === "edge-color" || field.kind === "border-color" || field.kind === "fill" && field.property === "color") {
     return typeof value === "string" && /^[0-9A-F]{6}$/.test(value) ? { replacement: value, value } : undefined;
   }
   if (field.kind === "fill") {
@@ -86,7 +89,7 @@ export function encodeTableValue(field: TableField, value: unknown, expected: st
 }
 
 export function tableScalarTarget(field: TableField) {
-  if (field.kind === "border-color") return { local: "srgbClr", attribute: "val",
+  if (field.kind === "edge-color" || field.kind === "border-color") return { local: "srgbClr", attribute: "val",
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/borders/${field.side}/paint/color` };
   if (field.kind === "border-width") return { local: borderNames[field.segmentOf && field.segmentOf.role !== "facing" ? field.segmentOf.side : field.side], attribute: "w",
     path: `rows/${field.rowIndex}/cells/${field.cellIndex}/style/${field.uniform ? "stroke" : "borders/" + field.side}/width` };
@@ -257,7 +260,8 @@ export async function tableScalarSource(
 
   // Publish a group only after every physical source, including the facing
   // cells later in row-major order, has passed direct XML identity checks.
-  const sharedLines = new Map<SharedEdge, TableScalarBinding[]>();
+  const sharedLines = new Map<SharedEdge, BorderBinding[]>();
+  const edgeColors = new Map<ColorEdge, { field: TableCellBorderWidthField; rgb: TableBindingSource }[]>();
   const facingLines: { link: SegmentLink; binding: BorderBinding; color: string | undefined }[] = [];
   let staged = 0;
   const finishSharedBorders = async () => {
@@ -287,6 +291,18 @@ export async function tableScalarSource(
       if (lines.length !== 2 * edge.span + 1) continue;
       for (const line of lines) { await checkpoint(); record(line); }
     }
+    for (const [{ edge, color }, lines] of edgeColors) {
+      if (lines.length !== edge.sourceCount) continue;
+      const hasAnchor = lines.some(line => line.field.mergedAnchor);
+      for (const { field: { rowIndex, cellIndex, side, segmentIndex }, rgb } of lines) {
+        await checkpoint();
+        const owner = rowIndex === edge.rowIndex && cellIndex === edge.cellIndex;
+        const role = !owner ? "facing" : (hasAnchor ? segmentIndex === undefined : segmentIndex === 0) ? "merged" : "perimeter";
+        const field: TableCellEdgeColorField = { kind: "edge-color", rowIndex, cellIndex, side, edge, role,
+          ...(segmentIndex === undefined ? {} : { segmentIndex }) };
+        record({ ...rgb, field, baseline: color });
+      }
+    }
   };
   const recordCell = async (cell: XmlElement, merge: TableMerge, style: TableCellStyleInput, physicalAnchor?: TableCellStyleInput["borders"]) => {
     const { row: rowIndex, cellIndex, column: columnIndex } = merge;
@@ -295,7 +311,7 @@ export async function tableScalarSource(
     const owner = await directProperties(cell, rowIndex, columnIndex, anchor);
     const merged = merge.rows > 1 || merge.columns > 1;
     if (capture.borderWidth && (!merged || capture.mergedBorders)) {
-      const uniform = !style.borders, lines: TableScalarBinding[] = [];
+      const uniform = !style.borders, lines: BorderBinding[] = [];
       let complete = 0;
       for (const side of Object.keys(borderNames) as Side[]) {
         const stroke = uniform ? style.stroke : style.borders?.[side], width = stroke?.width;
@@ -329,7 +345,7 @@ export async function tableScalarSource(
         if (edge?.size !== (side === "left" || side === "right" ? merge.rows : merge.columns)) continue;
         // Right/bottom anchor lines can be additional logical hints outside the perimeter.
         const extra = (side === "right" && merge.columns > 1) || (side === "bottom" && merge.rows > 1);
-        let hint: TableScalarBinding | undefined;
+        let hint: BorderBinding | undefined;
         if (extra && physicalAnchor[side]) {
           if (!sharedEdge && JSON.stringify(physicalAnchor[side]) !== JSON.stringify(stroke)) continue;
           hint = owner && await borderBinding(owner, { ...field, mergedAnchor: true }, width);
@@ -346,7 +362,16 @@ export async function tableScalarSource(
         complete++;
       }
       if (!uniform || complete === 4) for (const binding of lines) {
-        const shared = binding.field.kind === "border-width" && binding.field.sharedEdge;
+        const shared = binding.field.sharedEdge;
+        // A confirmed PowerPoint anchor can supersede stale RGB on the
+        // perimeter. All visible Core owners must still agree.
+        const groupColor = merge.colorEdges?.[binding.field.side];
+        if (groupColor && !uniform && binding.rgb &&
+          (binding.field.segmentIndex !== undefined && shared || binding.rgb.expected.toUpperCase() === groupColor.color)) {
+          const colors = edgeColors.get(groupColor) ?? [];
+          colors.push({ field: binding.field, rgb: binding.rgb });
+          edgeColors.set(groupColor, colors);
+        }
         if (!shared) { record(binding); continue; }
         if (++staged > maxSegments) throw new PptxImportError("import-limit-exceeded", "Shared border lines exceed maxReportFindings.", source);
         const group = sharedLines.get(shared) ?? [];
