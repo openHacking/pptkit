@@ -12,6 +12,8 @@ The shared [fixture definitions](../../tests/fixtures/presentations.mjs) are the
 | `charts` | Bar/line/pie with embedded workbooks and an asynchronously loaded image | [charts](../../packages/svg-renderer/test/snapshots/corpus-charts.png) | Native chart families, nested workbook structure, concurrent export independence |
 | `missing-asset` | Deliberately unsupported local path in browser-neutral export/preview | No baseline; warning contract | Explicit load/omission warning, valid remaining package |
 
+The [stable LibreOffice review](corpus-stable-review.md) compares retained native renders across saves for these seven fixtures. Its Chromium replay runs as part of `pnpm test:fixtures` and needs no desktop office installation. These inputs are separate from the SVG preview snapshots.
+
 ## Run and reproduce
 
 ```sh

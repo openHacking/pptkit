@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "@playwright/test";
@@ -7,6 +8,8 @@ import { inspectZipArchive, inspectXmlPart, inspectOpcPackage, inspectPptx, impo
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderLayoutToSvg } from "../packages/svg-renderer/dist/index.js";
 import { createFixture, fixtureCatalog } from "../tests/fixtures/presentations.mjs";
+import { comparePages } from "./research/corpus-raster-delta.mjs";
+import { stableAudit } from "./research/corpus-stable-audit.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { inspectXmlPackage } from "../tests/support/inspect-xml-package.mjs";
 
@@ -137,4 +140,46 @@ test("XML package verification catches malformed parts, dangling references, and
     const issues = await page.evaluate(inspectXmlPackage, [...corrupted].map(([name, bytes]) => [name, bytes.toString()]));
     assert.match(issues.join("\n"), expected);
   }
+});
+
+test("stable LibreOffice visible pages reproduce all checked raster deltas", async () => {
+  const expected = JSON.parse(await readFile(new URL("../docs/testing/corpus-stable-deltas.json", import.meta.url)));
+  assert.deepEqual(await stableAudit(), expected);
+});
+
+test("144 dpi controls distinguish displacement, color changes and deletion in either direction", () => {
+  // 3 × 2 pt patch at integer pixel boundaries, surrounded by white.
+  function patch(offset = 0, red = 0) {
+    const width = 16, height = 10;
+    const data = new Uint8Array(width * height * 3).fill(255);
+    for (let y = 3; y < 7; y++) for (let x = 4; x < 10; x++) {
+      data.set([red, 0, 0], (width * y + x + offset) * 3);
+    }
+    return { data, width, height };
+  }
+  const source = patch(), blank = patch();
+  blank.data.fill(255);
+  // At two pixels of displacement the symmetric check also detects the
+  // four interior background pixels that cannot find nearby white.
+  for (const [other, changed, residual, peak] of [
+    [patch(), 0, 0, 0], [patch(1), 8, 0, 0], [patch(2), 16, 12, 255],
+    [patch(0, 8), 24, 0, 8], [patch(0, 9), 24, 24, 9], [blank, 24, 24, 255],
+  ]) {
+    const delta = comparePages(source, other);
+    assert.deepEqual([delta.changed, delta.residual, delta.peak], [changed, residual, peak]);
+    assert.deepEqual(comparePages(other, source), delta);
+  }
+  assert.deepEqual(comparePages(source, blank).residualBoundsInclusive, [4, 3, 9, 6]);
+  assert.throws(() => comparePages(source, { ...blank, width: 10, height: 16 }), /equally sized/);
+  assert.throws(() => comparePages(source, { ...blank, data: blank.data.slice(3) }), /equally sized/);
+});
+
+test("a single missing pixel cannot wrap across rows or match a mixture of different neighbors", () => {
+  const row = pixels => ({ width: 3, height: 2, data: Uint8Array.from(pixels.flat()) });
+  const black = [0, 0, 0], red = [255, 0, 0], blue = [0, 0, 255];
+  const before = row([red, blue, black, black, red, blue]);
+  const after = row([red, blue, black, red, red, blue]);
+  const delta = comparePages(before, after);
+  assert.equal(delta.residual, 1);
+  assert.deepEqual(delta.worst, [0, 1]);
 });

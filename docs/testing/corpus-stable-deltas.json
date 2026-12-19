@@ -1,0 +1,196 @@
+{
+  "manifestSha256": "474c313bb8f07a0abafad402931444beebca9c4135b554e83a5ef95998babf68",
+  "dpi": 144,
+  "results": [
+    {
+      "platform": "macos",
+      "fixture": "text",
+      "changed": 991,
+      "residual": 885,
+      "peak": 116,
+      "worst": [
+        319,
+        184
+      ],
+      "residualBoundsInclusive": [
+        93,
+        78,
+        447,
+        488
+      ]
+    },
+    {
+      "platform": "macos",
+      "fixture": "theme-layout",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    },
+    {
+      "platform": "macos",
+      "fixture": "geometry",
+      "changed": 2979,
+      "residual": 484,
+      "peak": 116,
+      "worst": [
+        163,
+        127
+      ],
+      "residualBoundsInclusive": [
+        157,
+        116,
+        688,
+        702
+      ]
+    },
+    {
+      "platform": "macos",
+      "fixture": "images",
+      "changed": 1027,
+      "residual": 955,
+      "peak": 127,
+      "worst": [
+        181,
+        466
+      ],
+      "residualBoundsInclusive": [
+        175,
+        159,
+        1025,
+        482
+      ]
+    },
+    {
+      "platform": "macos",
+      "fixture": "table",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    },
+    {
+      "platform": "macos",
+      "fixture": "charts",
+      "changed": 10652,
+      "residual": 3580,
+      "peak": 42,
+      "worst": [
+        579,
+        457
+      ],
+      "residualBoundsInclusive": [
+        143,
+        219,
+        1833,
+        729
+      ]
+    },
+    {
+      "platform": "macos",
+      "fixture": "missing-asset",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    },
+    {
+      "platform": "linux",
+      "fixture": "text",
+      "changed": 1403,
+      "residual": 1312,
+      "peak": 127,
+      "worst": [
+        517,
+        121
+      ],
+      "residualBoundsInclusive": [
+        93,
+        76,
+        569,
+        487
+      ]
+    },
+    {
+      "platform": "linux",
+      "fixture": "theme-layout",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    },
+    {
+      "platform": "linux",
+      "fixture": "geometry",
+      "changed": 2857,
+      "residual": 473,
+      "peak": 98,
+      "worst": [
+        349,
+        549
+      ],
+      "residualBoundsInclusive": [
+        291,
+        168,
+        688,
+        702
+      ]
+    },
+    {
+      "platform": "linux",
+      "fixture": "images",
+      "changed": 863,
+      "residual": 848,
+      "peak": 112,
+      "worst": [
+        180,
+        464
+      ],
+      "residualBoundsInclusive": [
+        180,
+        159,
+        879,
+        483
+      ]
+    },
+    {
+      "platform": "linux",
+      "fixture": "table",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    },
+    {
+      "platform": "linux",
+      "fixture": "charts",
+      "changed": 10546,
+      "residual": 3403,
+      "peak": 42,
+      "worst": [
+        397,
+        713
+      ],
+      "residualBoundsInclusive": [
+        143,
+        219,
+        1845,
+        720
+      ]
+    },
+    {
+      "platform": "linux",
+      "fixture": "missing-asset",
+      "changed": 0,
+      "residual": 0,
+      "peak": 0,
+      "worst": null,
+      "residualBoundsInclusive": null
+    }
+  ]
+}

@@ -10,7 +10,7 @@ Status: **in progress, not a support guarantee**. REL-02 requires recorded open/
 
 - Microsoft PowerPoint `16.104` (build `16.104.25121423`) has named Process/Hierarchy SmartArt source-edit observations and seven corpus-sample open/save observations on macOS 26.5; six include a content edit. These do not establish complete compatibility for the seven-fixture baseline or arbitrary native objects. See [the native SmartArt notes](smartart-native-editing.md).
 - `soffice --version` reports `LibreOfficeDev 26.8.0.0.alpha0 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5`. This development build is not evidence for a stable LibreOffice support claim.
-- Windows and Linux native application verification has not yet been performed.
+- The stable Debian container has headless results below. Windows and Linux GUI verification remain open.
 
 ## Verification matrix
 
@@ -20,9 +20,9 @@ Generated inputs come from `pnpm fixtures:export`; retain their manifest hashes 
 | --- | --- | --- | --- | --- |
 | PowerPoint / local macOS | Named Process/Hierarchy sources and all seven newly generated corpus samples | Two named SmartArt cases, merged cell and text/list/title edits, one group move, one image crop and one replacement, one chart title edit and one theme change; chart data editing untested | Process and seven corpus samples save/reopen; missing-asset sample has no content edit; Hierarchy save only | Observed screenshots; no calibrated fidelity comparison |
 | LibreOfficeDev / macOS | Headless load succeeded; repair dialogs unobservable | Untested | All seven fixtures saved and reopened to PDF | Unreviewed; font parity unverified |
-| Stable LibreOffice 26.8.2.2 / macOS arm64 | Seven loaded headlessly; chart sample opened interactively | One native column chart value edited in Data Table | All seven saved and reopened to PDF; edited chart also reopened read-only; chart workbooks removed | Exact source/saved PDF raster comparison; no calibrated fidelity review |
+| Stable LibreOffice 26.8.2.2 / macOS arm64 | Seven loaded headlessly; chart sample opened interactively | One native column chart value edited in Data Table | All seven saved and reopened to PDF; edited chart also reopened read-only; chart workbooks removed | [Exact and neighborhood deltas with displacement and color controls](corpus-stable-review.md) |
 | PowerPoint / Windows | Untested | Untested | Untested | Untested |
-| Debian stable LibreOffice 25.2.3.2 / Linux arm64 container | Seven loaded headlessly; repair dialogs unobservable | Untested | All seven saved and reopened to PDF; chart workbooks removed | Exact source/saved PDF raster comparison; no calibrated fidelity review |
+| Debian stable LibreOffice 25.2.3.2 / Linux arm64 container | Seven loaded headlessly; repair dialogs unobservable | Untested | All seven saved and reopened to PDF; chart workbooks removed | [Exact and neighborhood deltas with displacement and color controls](corpus-stable-review.md) |
 
 ## Evidence required for each fixture
 
