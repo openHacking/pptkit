@@ -306,9 +306,20 @@ export async function analyzeTextEdits(
     let visibilityGuards = visibilityGuardIndex.get(guard.part); if (!visibilityGuards) { visibilityGuards = []; visibilityGuardIndex.set(guard.part, visibilityGuards); } visibilityGuards.push(guard);
   }
   const parts = new Map<string, BoundXmlTextEdit[]>(), reportedGuards = new Set<TextEditGuard>();
+  const sharedWidths = new Map<string, {
+    binding: TableScalarBinding; width: string; count: number; expected: number; consistent: boolean;
+  }>();
   const sizeDeltas = new Map<string, { total: bigint; binding: TableScalarBinding }>();
   for (const { binding, replacement } of tableScalars) {
     await charge(1);
+    if (binding.field.kind === "border-width" && binding.field.sharedEdge) {
+      const edge = binding.field.sharedEdge;
+      const key = JSON.stringify([binding.slideId, binding.elementId, edge.rowIndex, edge.cellIndex, edge.side]);
+      const group = sharedWidths.get(key) ?? { binding, width: replacement, count: 0, expected: 2 * edge.span + 1, consistent: true };
+      group.count++;
+      group.consistent &&= group.width === replacement && replacement !== "0";
+      sharedWidths.set(key, group);
+    }
     if (binding.field.kind === "size") {
       const key = JSON.stringify([binding.slideId, binding.elementId, binding.field.axis]);
       const delta = BigInt(replacement) - BigInt(binding.expected), total = sizeDeltas.get(key)?.total ?? 0n;
@@ -320,6 +331,13 @@ export async function analyzeTextEdits(
         if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
       }
     }
+  }
+  for (const { binding, count, expected, consistent } of sharedWidths.values()) {
+    await charge(1);
+    if (!consistent || count !== expected) addDiagnostic({
+      code: "save-edit-unsupported", severity: "error", source: binding.source, slideId: binding.slideId, elementId: binding.elementId,
+      message: "A shared table edge requires the merged cell and all facing cells to change to the same positive width.",
+    });
   }
   for (const { total, binding } of sizeDeltas.values()) if (total !== 0n) {
     addDiagnostic({ code: "save-edit-unsupported", severity: "error", source: binding.source, slideId: binding.slideId, elementId: binding.elementId,

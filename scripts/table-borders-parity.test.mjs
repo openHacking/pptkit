@@ -330,3 +330,61 @@ test("PowerPoint round joins retain the visible ordinary edge and expose no conf
   assert.deepEqual(actual, { left, bottomStyle, targets, ordinary: "28575", span: ["2", "2"], bottom: ["57150", "63500", "63500"],
     neighbors: ["57150", "57150"], wide: Array(4).fill("76200") });
 });
+
+test("shared-v3 changes exactly five widths on the retained PowerPoint merge in Node and Chromium", async t => {
+  const input = await readFile(new URL("../tests/fixtures/table-border-powerpoint-edit.pptx", import.meta.url));
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "shared-v3" };
+  const session = await importPptx(input, options);
+  t.after(() => session.dispose());
+  const slide = session.document.slides[1], table = structuredClone(slide.elements[0]);
+  const targets = session.report.tableCellBorderWidthSources.filter(item => item.field.sharedEdge);
+  assert.deepEqual(targets.map(t => t.expectedEmu), [63500, 63500, 57150, 57150, 57150]);
+  table.rows[0].cells[0].style.borders.bottom.width = 3;
+  for (const c of table.rows[2].cells.slice(0, 2)) c.style.borders.top.width = 3;
+  slide.replaceElement(table.id, table);
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready", JSON.stringify(plan.report));
+  const saved = await session.save(plan.plan);
+  const before = readGeneratedZip(input), after = readGeneratedZip(saved.bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  for (const [part, body] of before) {
+    if (part !== "ppt/slides/slide2.xml") { assert.deepEqual(after.get(part), body, part); continue; }
+    let slot = -1, replacements = 0;
+    const expected = body.toString().replace(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g, cell => {
+      slot++;
+      const side = [0, 3, 4].includes(slot) ? "B" : [6, 7].includes(slot) ? "T" : undefined;
+      if (!side) return cell;
+      const token = `<a:ln${side} w="${[3, 4].includes(slot) ? 63500 : 57150}"`;
+      assert.ok(cell.includes(token));
+      replacements++;
+      return cell.replace(token, `<a:ln${side} w="38100"`);
+    });
+    assert.equal(replacements, 5);
+    assert.equal(after.get(part).toString(), expected);
+  }
+  const reopened = await importPptx(saved.bytes, options);
+  t.after(() => reopened.dispose());
+  assert.deepEqual(reopened.report.tableCellBorderWidthSources.filter(t => t.field.sharedEdge).map(t => t.expectedEmu), Array(5).fill(38100));
+  const preview = await renderPresentationToSvg(reopened.document);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(preview.slides[1].svg);
+  for (const column of [0, 1]) {
+    const edge = page.locator(`[data-pptkit-table-border="h:2:${column}"]`);
+    assert.equal(await edge.getAttribute("stroke-width"), "3");
+    assert.equal(await edge.getAttribute("stroke"), "#000000");
+  }
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const actual = await page.evaluate(async ({ input, options, table }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      session.document.slides[1].replaceElement(table.id, table);
+      const plan = await session.prepareSave({ mode: "edit" });
+      if (plan.status !== "ready") throw Error(JSON.stringify(plan.report));
+      const saved = await session.save(plan.plan);
+      return { bytes: Array.from(saved.bytes), targets: session.report.tableCellBorderWidthSources.filter(t => t.field.sharedEdge), changes: saved.report.changes };
+    } finally { session.dispose(); }
+  }, { input: Array.from(input), options, table });
+  assert.deepEqual(actual, { bytes: Array.from(saved.bytes), targets, changes: saved.report.changes });
+});

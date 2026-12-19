@@ -237,3 +237,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [PowerPoint border editing](../api/table-text-save.md#powerpoint-interactive-border-edits) advances IMP-09.2.5.1. Direct cell lines with an empty round join retain their paint and width. Three CLI rounds preserve unrelated payloads. A native merged edge with stale continuation widths remains unavailable.
 
 [Merged border preview](../api/table-borders.md#merged-anchor-conflicts) advances IMP-06.1.4. The retained PowerPoint sample now renders both bottom segments in black at 4.5 pt. Conflicting widths on both sides stay protected. Native right-edge confirmation, segmented conflicts and coordinated writes remain open.
+
+[Coordinated shared widths](../api/table-text-save.md#shared-merged-border-widths) advance IMP-09.2.5.1. Parser shared-v3 updates complete groups of direct widths, including the five locations in the retained PowerPoint sample. Independent edits stay blocked. PowerPoint 16.104 preserved all five widths through a control text edit and reopen. CLI discovery for shared groups, native right-edge verification, uneven segments and paint changes remain open.

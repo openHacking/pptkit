@@ -7,7 +7,8 @@ import type { XmlElement } from "../xml/read-xml.js";
 
 const marginAttributes = { left: "marL", right: "marR", top: "marT", bottom: "marB" } as const;
 export const borderNames = { left: "lnL", right: "lnR", top: "lnT", bottom: "lnB" } as const;
-export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number; blockedSides?: Set<Side> };
+type SharedEdge = NonNullable<TableCellBorderWidthField["sharedEdge"]>;
+export type TableMerge = { row: number; column: number; rows: number; columns: number; cellIndex: number; blockedSides?: Set<Side>; sharedEdges?: Partial<Record<Side, SharedEdge>> };
 type Side = keyof typeof marginAttributes;
 export const tableVerticalAlign = { t: "top", ctr: "middle", b: "bottom" } as const;
 export const tableTextDirection = { horz: "horizontal", vert: "rotate90", vert270: "rotate270", eaVert: "eastAsianVertical", mongolianVert: "mongolianVertical", wordArtVert: "stackedVertical", wordArtVertRtl: "stackedVerticalRtl" } as const;
@@ -40,6 +41,7 @@ export interface TableScalarCapture {
   fill: boolean;
   borderWidth: boolean;
   mergedBorders: boolean;
+  sharedBorders: boolean;
   bindings: TableScalarBinding[];
 }
 
@@ -85,7 +87,7 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders" | "sharedBorders">,
   maxSegments: number, checkpoint: () => Promise<void>,
   record: (binding: TableScalarBinding) => void,
 ) {
@@ -210,6 +212,17 @@ export async function tableScalarSource(
     segments.set(merge, edges);
   } : undefined;
 
+  // Publish a group only after every physical source, including the facing
+  // cells later in row-major order, has passed direct XML identity checks.
+  const sharedLines = new Map<SharedEdge, TableScalarBinding[]>();
+  let staged = 0;
+  const finishSharedBorders = async () => {
+    for (const [edge, lines] of sharedLines) {
+      await checkpoint();
+      if (lines.length !== 2 * edge.span + 1) continue;
+      for (const line of lines) { await checkpoint(); record(line); }
+    }
+  };
   const recordCell = async (cell: XmlElement, merge: TableMerge, style: TableCellStyleInput, physicalAnchor?: TableCellStyleInput["borders"]) => {
     const { row: rowIndex, cellIndex, column: columnIndex } = merge;
     const anchor = await directCell(cell, rowIndex, columnIndex);
@@ -221,8 +234,9 @@ export async function tableScalarSource(
       let complete = 0;
       for (const side of Object.keys(borderNames) as Side[]) {
         const stroke = uniform ? style.stroke : style.borders?.[side], width = stroke?.width;
-        if (width === undefined || merge.blockedSides?.has(side)) continue;
-        const field = { kind: "border-width", rowIndex, cellIndex, side, uniform } as const;
+        const sharedEdge = capture.sharedBorders ? merge.sharedEdges?.[side] : undefined;
+        if (width === undefined || (sharedEdge ? uniform : merge.blockedSides?.has(side))) continue;
+        const field = { kind: "border-width", rowIndex, cellIndex, side, uniform, ...(sharedEdge ? { sharedEdge } : {}) } as const;
         if (!physicalAnchor) {
           const binding = owner && await borderBinding(owner, merged ? { ...field, mergedAnchor: true } : field, width);
           if (binding) { lines.push(binding); complete++; }
@@ -234,21 +248,28 @@ export async function tableScalarSource(
         const extra = (side === "right" && merge.columns > 1) || (side === "bottom" && merge.rows > 1);
         let hint: TableScalarBinding | undefined;
         if (extra && physicalAnchor[side]) {
-          if (JSON.stringify(physicalAnchor[side]) !== JSON.stringify(stroke)) continue;
+          if (!sharedEdge && JSON.stringify(physicalAnchor[side]) !== JSON.stringify(stroke)) continue;
           hint = owner && await borderBinding(owner, { ...field, mergedAnchor: true }, width);
           if (!hint) continue;
         }
         const start = lines.length;
         for (const binding of edge) {
           await checkpoint();
-          if (binding.field.kind !== "border-width" || binding.baseline !== width) break;
-          lines.push({ ...binding, field: { ...binding.field, uniform }, baseline: width });
+          if (binding.field.kind !== "border-width" || (!sharedEdge && binding.baseline !== width)) break;
+          lines.push({ ...binding, field: { ...binding.field, ...field }, baseline: width });
         }
         if (lines.length - start !== edge.length) { lines.length = start; continue; }
         if (hint) lines.push(hint);
         complete++;
       }
-      if (!uniform || complete === 4) for (const binding of lines) record(binding);
+      if (!uniform || complete === 4) for (const binding of lines) {
+        const shared = binding.field.kind === "border-width" && binding.field.sharedEdge;
+        if (!shared) { record(binding); continue; }
+        if (++staged > maxSegments) throw new PptxImportError("import-limit-exceeded", "Shared border lines exceed maxReportFindings.", source);
+        const group = sharedLines.get(shared) ?? [];
+        group.push(binding);
+        sharedLines.set(shared, group);
+      }
     }
     if (!owner) return;
     const { properties, rawProperties, path } = owner, { cellSource } = anchor;
@@ -314,5 +335,5 @@ export async function tableScalarSource(
       for (const binding of tracks) record(binding);
     }
   };
-  return { recordCell, recordGrid, observeSegment };
+  return { recordCell, recordGrid, observeSegment, finishSharedBorders };
 }

@@ -338,8 +338,9 @@ export async function projectContent(document: ManagedPresentationDocument, base
           const result = await contentTable(node, geometry.box, r, checkpoint, owner => readAction(owner, at, id), tableRuns ? run => {
             if (bindings!.length + tableRuns.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Text run source bindings exceed maxReportFindings.", at);
             tableRuns.push(run);
-          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout || scalars?.fill || scalars?.borderWidth ? scalarSource?.recordCell : undefined, scalarSource?.observeSegment);
+          } : undefined, props => tableCascade.forTable(props, r, pathByNode, at, sourceSlide.layoutPart), fieldTextProfile, scalars?.margins || scalars?.textLayout || scalars?.fill || scalars?.borderWidth ? scalarSource?.recordCell : undefined, scalarSource?.observeSegment, scalars?.sharedBorders);
           if ("reason" in result) return unsupported(result.reason);
+          if (scalars?.sharedBorders) await scalarSource?.finishSharedBorders();
           if (scalars?.gridSize) await scalarSource?.recordGrid(geometry.box, result.fields, checkpoint);
           input = { ...baseInput, ...result.fields }; previewFallback = result.previewFallback;
           if (bindings && tableRuns) for (const run of tableRuns) {

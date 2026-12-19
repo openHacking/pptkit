@@ -2,7 +2,7 @@
 
 `importPptx(source, { projection: "content", editSaveProfile: "text-runs-v3" })` adds fixed-topology character changes on existing mapped table anchor runs. V3 also admits the existing [V1 text-box](text-edit-save.md) and [V2 shape/notes](text-owner-save.md) operations. Earlier profiles retain their original owner scope and report shape; structure projection rejects all edit profiles.
 
-The base V3 profile covers characters. Separate opt-in profiles below extend **IMP-09.2.5** to direct cell margins, grid dimensions, cell text layout, and existing literal cell fills. Merge changes, row/column structure, table style definitions, and any edit outside the selected profiles block the transaction.
+The base V3 profile covers characters. Separate opt-in profiles below extend **IMP-09.2.5** to direct cell margins, grid dimensions, cell text layout, existing literal cell fills and border widths. Merge changes, row/column structure, table style definitions, and any edit outside the selected profiles block the transaction.
 
 ## Source cells and Core anchors
 
@@ -215,7 +215,7 @@ Read `report.tableCellBorderWidthSources` for the slide and table identities, ze
 
 - With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Preflight blocks this change.
 - With `field.uniform === true`, edit `style.stroke.width` once. All four lines must have direct, matching widths. The report lists four sources, and one logical `tableCellBorderWidth` change records the sides and before/after point values.
-- In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. Both profiles exclude unsupported lines even when their fallback width happens to equal an explicit zero. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
+- In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. All profiles exclude unsupported lines even when their fallback width happens to equal an explicit zero. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
 
 ### Native border width observations
 
@@ -234,6 +234,19 @@ Each `tableCellBorderWidthSources` entry identifies a physical attribute. The ro
 - A uniform stroke needs four complete sides. For separate borders, an incomplete or conflicting side stays unavailable while independent complete sides can still change. Interior continuation lines and neighboring cells keep their original bytes. The visible shared edge may still be determined by the neighbor.
 - Each collected segment counts against `maxReportFindings`. A change reports each logical side once. Candidate verification rechecks every physical source, role and value. A refused mixed edit leaves the original package untouched.
 
+### Shared merged border widths
+
+Use `tableCellBorderWidthSaveProfile: "shared-v3"` with content projection and `editSaveProfile: "text-runs-v3"`. The [typed example](../examples/table-shared-width.ts) edits a shared edge of a top-level table. Older profiles and CLI table manifests keep their previous behavior.
+
+This profile groups bottom and right edges of merges spanning at least two rows and two columns. The anchor and every facing ordinary cell must agree on a visible direct stroke. The complete, uniform perimeter can agree or carry a different visible stroke, as in the [PowerPoint sample](#powerpoint-interactive-border-edits). Every width needs its own direct source. A missing binding or a uniform four-sided Core stroke on any participant withholds the entire group. Other edges follow the merged-v2 rules.
+
+1. Select entries in `report.tableCellBorderWidthSources` by slide, element and `field.sharedEdge`. The group identifies its merged anchor by compact row and cell indices, side and span. Each entry's own `field` identifies the Core cell and side it represents. Its `expectedEmu` describes the actual XML attribute, which can differ from the preview.
+2. For a span of N, expect one merged anchor, N perimeter segments and N facing lines. Skip entries with a defined `segmentIndex` when editing Core. The anchor already represents those segments.
+3. Change all N + 1 Core widths to the same positive value in points, exactly representable in 1–20,116,800 EMUs. Save once. A partial, zero or inconsistent update blocks the whole transaction, including unrelated text changes. A no-op preserves the original discrepancies.
+4. Reimport the result for the next edit. The group persists when all widths agree. Paint, dash and theme references remain untouched, so different perimeter colors can still trigger the preview fallback.
+
+The [Node and Chromium test](../../scripts/table-borders-parity.test.mjs) changes all five widths of the second slide's lower edge to 38,100 EMUs, compares every package payload and verifies both black 3 pt SVG segments on reimport. PowerPoint for Mac 16.104 opened this candidate without a visible repair prompt. After changing the control cell to `Bottom C!`, saving, closing and reopening, the lower edge remained continuous and black. All five XML widths remained 38,100 EMUs. The two continuation colors remained `AAAA00` and the other three lines retained `tx1`. Parser then changed the same group to 2 pt. The [execution record](../planning/execution-record.md#coordinated-shared-table-widths) records the file checks. This observation covers one bottom edge.
+
 ### Impress merged border observations
 
 LibreOfficeDev Impress 26.8.0.0.alpha0 (2c87e51) resaved the [border deck](../../tests/fixtures/table-borders.mjs) three times after Parser edited the second slide's merged bottom edge to 5 pt and the third slide's right and bottom edges to 6 and 5 pt. The [cross-package test](../../scripts/table-borders-parity.test.mjs) verifies the original Parser output against explicit physical slots.
@@ -251,7 +264,7 @@ In Table Design, the pen weight and border commands applied a 4.5 pt bottom bord
 | Location | PowerPoint save | Parser and CLI result |
 | --- | --- | --- |
 | Ordinary left edge | 28,575 EMUs, theme text color, flat cap and empty round join | Projects as a 2.25 pt black line. The original width can be edited again. |
-| 2 × 2 bottom edge | Anchor and both neighbors below store 57,150 EMUs. The two continuations still store 63,500. | PowerPoint and SVG show a continuous 4.5 pt black edge. The merged bottom and both facing top widths stay unavailable because the declarations disagree. |
+| 2 × 2 bottom edge | Anchor and both neighbors below store 57,150 EMUs. The two continuations still store 63,500. | PowerPoint and SVG show a continuous 4.5 pt black edge. The merged bottom and both facing top widths stay unavailable in merged-v2. [Shared-v3](#shared-merged-border-widths) accepts a coordinated update. |
 | 3 × 3 right edge | The anchor and all three perimeter lines retain 76,200 EMUs. | One CLI target updates four locations together. |
 
 [Chromium checks](../../scripts/table-borders-parity.test.mjs) compare raw XML slots, Node and browser discovery, and the SVG left edge and both merged bottom segments. See the [shared edge fallback](table-borders.md#merged-anchor-conflicts) for the exact preview and save conditions. [CLI tests](../../packages/cli/test/table-edits.test.mjs) reject the conflicting edge in a mixed save and verify three successful edit rounds on slides 1 and 3. The final round restores all original package payloads. This covers one interactive PowerPoint save and reopen. It does not establish a general rule for resolving shared border conflicts.

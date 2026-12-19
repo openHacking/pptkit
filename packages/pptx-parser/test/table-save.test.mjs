@@ -991,3 +991,95 @@ test("missing, implicit or disagreeing neighbors keep the perimeter and do not l
     assert.ok(session.report.tableCellBorderWidthSources.some(({ field }) => field.rowIndex === 0 && field.cellIndex === 1 && field.side === "left"));
   }
 });
+
+const sharedBorderProfile = { ...profile, tableCellBorderWidthSaveProfile: "shared-v3" };
+function changeSharedWidths(session, [anchor, first, second], both = false) {
+  modify(session, 2, table => {
+    const [a, b, c] = table.rows.map(row => row.cells);
+    a[0].style.borders.bottom.width = anchor;
+    c[0].style.borders.top.width = first;
+    c[1].style.borders.top.width = second;
+    if (both) {
+      a[0].style.borders.right.width = anchor;
+      a[1].style.borders.left.width = first;
+      b[0].style.borders.left.width = second;
+    }
+  });
+}
+
+test("shared-v3 writes two complete shared edges with text over three rounds in both dialects", async () => {
+  for (const strict of [false, true]) {
+    let markup = conflictingBorders(), before = encodeStructure(tableFixture(markup, strict));
+    let previous = "12700", perimeter = "63500", text = "Anchor";
+    for (const next of ["63500", "25401", "12700"]) {
+      const session = await importPptx(before, sharedBorderProfile);
+      try {
+        const sources = session.report.tableCellBorderWidthSources;
+        for (const side of ["bottom", "right"]) {
+          const lines = sources.filter(({ field }) => field.sharedEdge?.side === side);
+          assert.equal(lines.length, 5);
+          for (const { field } of lines) assert.deepEqual(field.sharedEdge, { rowIndex: 0, cellIndex: 0, side, span: 2 });
+          assert.deepEqual(lines.map(item => item.expectedEmu), [perimeter, perimeter, previous, previous, previous].map(Number));
+        }
+        changeSharedWidths(session, Array(3).fill(Number(next) / 12700), true);
+        edit(session, 0, 0, text + "!");
+        const saved = await save(session);
+        assert.equal(saved.report.changes.filter(c => c.tableCellBorderWidth).length, 6);
+        unchanged(before, saved.bytes);
+        text += "!";
+        markup = conflictingBorders().replaceAll("w='12700'", "w='" + next + "'").replaceAll("w='63500'", "w='" + next + "'").replace("Anchor", text);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(markup, strict).parts["deck/z.xml"]);
+        previous = perimeter = next;
+        before = saved.bytes;
+      } finally { session.dispose(); }
+    }
+  }
+});
+
+test("shared-v3 rejects partial, divergent and invisible edits atomically and allows a corrected retry", async t => {
+  const fixture = tableFixture(conflictingBorders());
+  await assert.rejects(open(fixture, { ...sharedBorderProfile, editSaveProfile: "text-runs-v2" }), TypeError);
+  const session = await open(fixture, sharedBorderProfile);
+  t.after(() => session.dispose());
+  edit(session, 0, 0, "Mixed");
+  for (const values of [[2, 1, 1], [1, 2, 2], [2, 2, 1], [2, 2, 3], [0, 0, 0]]) {
+    changeSharedWidths(session, values);
+    const plan = await session.prepareSave({ mode: "edit" });
+    assert.equal(plan.status, "blocked");
+    assert.ok(plan.report.diagnostics.some(d => d.code === "save-edit-unsupported" && d.message.includes("shared table edge")));
+  }
+  changeSharedWidths(session, [2, 2, 2]);
+  const saved = await save(session);
+  const xml = readGeneratedZip(saved.bytes).get("deck/z.xml").toString();
+  assert.equal(xml, fixture.parts["deck/z.xml"].replace("Anchor", "Mixed").replace(/<a:ln[BT] w='\d+'/g, tag => tag.replace(/\d+/, "25400")));
+});
+
+test("shared-v3 withholds the entire group when one physical source is implicit or one facing stroke is uniform", async t => {
+  const missing = conflictingBorders().replaceAll(line("B", "63500"), line("B"));
+  const uniform = conflictingBorders().replace(line("T", "12700"), uniformLines("12700"));
+  for (const markup of [missing, uniform]) {
+    const session = await open(tableFixture(markup), sharedBorderProfile);
+    t.after(() => session.dispose());
+    const sources = session.report.tableCellBorderWidthSources;
+    assert.equal(sources.filter(item => item.field.sharedEdge?.side === "right").length, 5);
+    assert.equal(sources.some(({ field }) => field.side === "bottom" || field.side === "top"), false);
+  }
+});
+
+test("shared-v3 charges every logical change and rejects cancelled and stale saves", async t => {
+  const fixture = tableFixture(conflictingBorders());
+  const limited = await open(fixture, { ...sharedBorderProfile, sessionLimits: { maxSaveChanges: 2 } });
+  t.after(() => limited.dispose());
+  changeSharedWidths(limited, [2, 2, 2]);
+  await assert.rejects(limited.prepareSave({ mode: "edit" }), code("save-limit-exceeded"));
+  const session = await open(fixture, sharedBorderProfile);
+  t.after(() => session.dispose());
+  changeSharedWidths(session, [2, 2, 2]);
+  await assert.rejects(session.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  changeSharedWidths(session, [3, 3, 3]);
+  await assert.rejects(session.save(plan.plan), code("save-snapshot-stale"));
+  const saved = await save(session);
+  assert.equal(saved.report.changes.length, 3);
+});
