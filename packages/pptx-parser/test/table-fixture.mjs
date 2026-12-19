@@ -56,3 +56,20 @@ export function adjacentTable(vertical, width = "025400", rgb = "aabbcc", aligne
   return table({ columns: vertical ? [30, 30, 40] : [25, 25, 25, 25], rows: rows.map((cells, i) =>
     tableRow(cells, i ? 10 : vertical ? 20 : 30)) });
 }
+
+// Native compaction leaves 2 + 1 slots facing 1 + 2. The first merge's
+// final slot explicitly suppresses its copy of the shared boundary.
+export function compactAdjacent(vertical, width = 63500, color = "BB1155", hidden = [1]) {
+  const rows = Array.from({ length: vertical ? 3 : 2 }, () => []);
+  for (let i = 0; i < 6; i++) {
+    const x = i % 3, y = Math.floor(i / 3);
+    const side = vertical ? (y ? "L" : "R") : (y ? "T" : "B");
+    const anchor = i === 0 || i === 4, continuation = i === 1 || i === 5;
+    const attributes = anchor ? (vertical ? 'rowSpan="2"' : 'gridSpan="2"') : continuation ? (vertical ? 'vMerge="1"' : 'hMerge="1"') : "";
+    const line = hidden.includes(i) ? 'w="0"><a:noFill/>' : `w="${width}"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill>`;
+    rows[vertical ? x : y].push(cell({ attributes, ...(continuation ? { body: "" } : { text: "Cell" + i }),
+      properties: `<a:tcPr><a:ln${side} ${line}<a:prstDash val="solid"/></a:ln${side}></a:tcPr>` }));
+  }
+  return table({ columns: vertical ? [60, 40] : [25, 25, 50],
+    rows: rows.map((cells, index) => tableRow(cells, vertical ? [15, 15, 20][index] : 25)) });
+}

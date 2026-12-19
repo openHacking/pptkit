@@ -2,7 +2,7 @@ import type { TableCellEdge } from "@pptkit/core";
 import type { TableMerge } from "./table-scalar-bindings.js";
 
 type Member = { merge: TableMerge; side: TableCellEdge };
-type Stroke = { key: string; color?: string; extra: boolean };
+type Stroke = { key: string; color?: string; extra: boolean; hidden: number };
 const merged = (cell: TableMerge) => cell.rows > 1 || cell.columns > 1;
 
 /** Walk opposite sides between consecutive common endpoints. A staggered
@@ -48,11 +48,18 @@ export async function linkAdjacentBorders(
       // Disable independent writes even if one participant is unsupported.
       const baseline = stroke(first, side);
       let valid = a === b && !!baseline, sourceCount = 2 * a;
+      let incompleteSide: TableCellEdge | undefined;
       for (const member of members) {
         await checkpoint();
         const line = stroke(member.merge, member.side);
         valid &&= !!line && line.key === baseline?.key;
         if (line?.extra) sourceCount++;
+        // Only a fully painted opposite side can confirm a hidden continuation.
+        if (line?.hidden) {
+          incompleteSide ??= member.side;
+          valid &&= incompleteSide === member.side;
+          sourceCount -= line.hidden;
+        }
         (member.merge.blockedSides ??= new Set()).add(member.side);
       }
       if (!valid || !baseline) continue;

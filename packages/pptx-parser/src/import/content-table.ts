@@ -162,8 +162,21 @@ async function continuationHasContent(cell: XmlElement, r: ContentReader, checkp
 type Borders = Partial<Record<TableCellEdge, StrokeStyleInput>>;
 type Observation = {
   seen: boolean; key?: string; first?: StrokeStyleInput; equal: boolean; conflict?: XmlElement;
-  missingOrHidden?: boolean; confirmedAnchor?: StrokeStyleInput;
+  hiddenTail?: number; missingOrHidden?: boolean; confirmedAnchor?: StrokeStyleInput;
 };
+// PowerPoint may explicitly suppress trailing copies when it compacts the grid.
+// Never infer this from an absent line, transparent color or unsupported style.
+function hiddenContinuation(properties: XmlElement, ns: string, side: TableCellEdge) {
+  const line = children(properties).find(n => n.namespaceUri === ns && n.local === borderNames[side]);
+  if (!line || attribute(line, "w") !== "0" || line.attributes.some(a => a.namespaceUri || a.local !== "w")) return false;
+  const parts = children(line), fill = parts[0], dash = parts[1];
+  const hasText = (node: XmlElement) => node.children.some(n => (n.kind === "text" || n.kind === "cdata") && n.value.trim());
+  if (hasText(line) || parts.some(hasText)) return false;
+  return fill?.namespaceUri === ns && fill.local === "noFill" && !fill.attributes.length && !children(fill).length &&
+    (parts.length === 1 || parts.length === 2 && dash?.namespaceUri === ns && dash.local === "prstDash" &&
+      dash.attributes.length === 1 && attribute(dash, "val") === "solid" && !children(dash).length);
+}
+
 /** Stream physical borders with O(columns + anchors) state, never a source rectangle allocation. */
 async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: readonly { node: XmlElement; merge: Merge }[][], columns: number, r: ContentReader, checkpoint: () => Promise<void>, captureSharedBorders: TableScalarCapture["sharedBorders"], sourceStyle?: SourceTableStyle, observeSegment?: ObserveSegment) {
   const entries = new Map<Merge, Record<TableCellEdge, Observation>>(), active: (Merge | undefined)[] = new Array(columns);
@@ -204,6 +217,12 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
           (typeof captureSharedBorders === "string" || mayOverride || observation.equal && (!observation.seen || observation.key === key))) {
           await observeSegment(merge, cell, row, column, side, border.width, typeof captureSharedBorders === "string" ? visibleBorderKey(border) : undefined);
         }
+        if (captureSharedBorders === "adjacent" && observation.seen && observation.key !== key &&
+          (observation.equal || observation.hiddenTail) && properties && hiddenContinuation(properties, r.a, side)) {
+          observation.hiddenTail = (observation.hiddenTail ?? 0) + 1;
+        } else if (observation.hiddenTail) {
+          delete observation.hiddenTail;
+        }
         if (!observation.seen) { observation.seen = true; if (key !== undefined) observation.key = key; if (border !== undefined) observation.first = border; }
         else if (observation.key !== key && observation.equal) {
           observation.equal = false;
@@ -216,14 +235,14 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
     await linkAdjacentBorders(entries, columns, (merge, side) => {
       const observation = entries.get(merge)![side];
       const merged = merge.rows > 1 || merge.columns > 1;
-      if (!observation.equal || merge.blockedSides?.has(side) || (merged && !continuationBorders.has(merge))) return;
+      if ((!observation.equal && !observation.hiddenTail) || merge.blockedSides?.has(side) || (merged && !continuationBorders.has(merge))) return;
       const key = visibleBorderKey(observation.first);
       if (!key) return;
       const hint = anchorBorders.get(merge)![side];
       const extra = !!hint && (side === "right" && merge.columns > 1 || side === "bottom" && merge.rows > 1);
       if (extra && visibleBorderKey(hint) !== key) return;
       const color = visiblePaint(observation.first)?.color;
-      return { key, extra, ...(typeof color === "string" ? { color } : {}) };
+      return { key, extra, hidden: observation.hiddenTail ?? 0, ...(typeof color === "string" ? { color } : {}) };
     }, checkpoint);
   }
   const borderFallback = continuationBorders.size > 0 && await projectSharedBorders(anchors, columns, entries, anchorBorders, r, checkpoint, captureSharedBorders, continuationBorders);
@@ -238,7 +257,13 @@ async function mergedBorderStyles(sourceRows: readonly XmlElement[], anchors: re
     for (const side of ["left", "right", "top", "bottom"] as const) {
       const observation = observations[side];
       if (observation.confirmedAnchor) { borders[side] = observation.confirmedAnchor; continue; }
-      if (observation.equal && observation.first !== undefined) { const copy = { ...observation.first, paint: observation.first.paint ?? { type: "none" as const } }; sourceStyle?.copyStroke(observation.first, copy); borders[side] = copy; }
+      const confirmedTail = observation.hiddenTail && merge.sharedEdges?.[side]?.adjacent;
+      if ((observation.equal || confirmedTail) && observation.first !== undefined) {
+        const copy = { ...observation.first, paint: observation.first.paint ?? { type: "none" as const } };
+        sourceStyle?.copyStroke(observation.first, copy);
+        borders[side] = copy;
+        continue;
+      }
       if (!observation.equal && observation.conflict) {
         (merge.blockedSides ??= new Set()).add(side);
         const reason = `Unequal or partially missing physical ${side} border segments cannot be represented by one logical cell edge; that edge remains source-only.`;
@@ -324,6 +349,7 @@ async function projectSharedBorders(
     await checkpoint();
     const borders = entries.get(merge)!;
     for (const [side, facing] of [["left", "right"], ["right", "left"], ["top", "bottom"], ["bottom", "top"]] as const) {
+      if (merge.sharedEdges?.[side]?.adjacent) continue;
       const perimeter = borders[side];
       const horizontal = side === "top" || side === "bottom";
       const extra = side === "right" && merge.columns > 1 || side === "bottom" && merge.rows > 1;

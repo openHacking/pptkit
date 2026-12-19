@@ -376,12 +376,15 @@ export async function tableScalarSource(
           if (!hint) continue;
         }
         const start = lines.length;
+        let hidden = 0;
         for (const { binding } of edge.values()) {
           await checkpoint();
+          // Keep original zero-width noFill continuations byte-identical.
+          if (sharedEdge?.adjacent && binding.baseline === 0) { hidden++; continue; }
           if (!sharedEdge && binding.baseline !== width) break;
           lines.push({ ...binding, field: { ...binding.field, ...field }, baseline: width });
         }
-        if (lines.length - start !== edge.size) { lines.length = start; continue; }
+        if (lines.length - start + hidden !== edge.size) { lines.length = start; continue; }
         if (hint) lines.push(hint);
         complete++;
       }

@@ -24,7 +24,7 @@ Parser projects supported direct unequal/incomplete edges sparsely; full uniform
 
 ### Adjacent merged cells
 
-Parser's opt-in [adjacent profile](../../api/table-text-save.md#adjacent-merged-borders) walks opposing anchor spans up to each common endpoint. Indexing anchor corners keeps auxiliary storage proportional to the number of logical cells. Parser blocks independent bindings on both sides before publishing a complete group. Each physical declaration binds once, including optional right and bottom hints. CLI exposes one target per property and expands it to the participating Core paths. Layout and Core retain their existing contracts.
+Parser's opt-in [adjacent profile](../../api/table-text-save.md#adjacent-merged-borders) walks opposing anchor spans up to each common endpoint. Indexing anchor corners keeps auxiliary storage proportional to the number of logical cells. Parser blocks independent bindings on both sides before publishing a complete group. Each visible declaration binds once, including optional right and bottom hints. A zero-width noFill suffix can be excluded only when all opposite slots are painted and every visible declaration agrees. The reader still validates the physical slots before binding the visible subset. CLI exposes one target per property and expands it to the participating Core paths. Layout and Core retain their existing contracts.
 
 ## Alternatives, consequences and evidence
 

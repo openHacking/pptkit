@@ -8,7 +8,7 @@ import { normalizePresentation } from "../../core/dist/index.js";
 import { importPptx, compareOpcPackages, DEFAULT_SESSION_LIMITS } from "../dist/index.js";
 import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { analyzeTextEdits } from "../dist/import/analyze-text-edits.js";
-import { table, cell, tableBody, tableRow, tableFixture, tableTransform, uniformMerge, adjacentTable } from "./table-fixture.mjs";
+import { table, cell, tableBody, tableRow, tableFixture, tableTransform, uniformMerge, adjacentTable, compactAdjacent } from "./table-fixture.mjs";
 import { shape, body } from "./content-fixture.mjs";
 import { notesFixture, notesShape } from "./notes-fixture.mjs";
 import { encodeStructure } from "./structure-fixture.mjs";
@@ -1718,4 +1718,66 @@ test("adjacent edits stop at the next common endpoint even for identical strokes
       slots.includes(index++) ? cell.replace("025400", "63500").replace("aabbcc", "BB1155") : cell);
     assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(expected).parts["deck/z.xml"]);
   }
+});
+
+test("compacted adjacent borders preserve hidden trailing copies on either side through repeated edits", async t => {
+  for (const vertical of [false, true]) for (const strict of [false, true]) for (const hidden of [[1], [5]]) {
+    let bytes = encodeStructure(tableFixture(compactAdjacent(vertical, 63500, "BB1155", hidden), strict));
+    for (const [width, color] of [[4, "2244CC"], [3, "AA3355"]]) {
+      const s = await importPptx(bytes, adjacentProfile);
+      t.after(() => s.dispose());
+      assert.ok(!s.report.findings.some(f => /Unequal or partially missing/.test(f.reason)));
+      assert.equal(adjacentWidths(s).length, 5);
+      assert.ok(adjacentWidths(s).every(t => t.expectedEmu > 0 && t.field.sharedEdge.sourceCount === 5));
+      assert.equal(s.report.tableCellEdgeColorSources.length, 5);
+      changeAdjacent(s, width, color, 3);
+      assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+      changeAdjacent(s, width, color);
+      const saved = await save(s);
+      assert.equal(saved.report.changes.length, 8);
+      unchanged(bytes, saved.bytes);
+      const expected = compactAdjacent(vertical, width * 12700, color, hidden);
+      assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(expected, strict).parts["deck/z.xml"]);
+      bytes = saved.bytes;
+    }
+  }
+});
+
+test("compacted adjacent borders require a complete facing side and exact suppression markup", async t => {
+  const xml = compactAdjacent(false);
+  const zero = '<a:lnB w="0"><a:noFill/><a:prstDash val="solid"/></a:lnB>';
+  for (const bad of [
+    compactAdjacent(false, 63500, "BB1155", [1, 5]),
+    compactAdjacent(false, 63500, "BB1155", [0]),
+    xml.replace(zero, ""), xml.replace("BB1155", "1177DD"), xml.replace('w="0"', 'w="12700"'),
+    xml.replace("<a:noFill/>", '<a:solidFill><a:srgbClr val="BB1155"/></a:solidFill>'),
+    xml.replace("<a:noFill/>", "<a:noFill/><a:round/>"),
+    xml.replace(zero, zero.replace("solid", "dash")),
+    xml.replace("<a:noFill/>", "<a:noFill>unexpected</a:noFill>"),
+  ]) {
+    assert.notEqual(bad, xml);
+    const s = await open(tableFixture(bad), adjacentProfile);
+    t.after(() => s.dispose());
+    assert.deepEqual(s.report.tableCellBorderWidthSources, []);
+    assert.deepEqual(s.report.tableCellEdgeColorSources, []);
+  }
+});
+
+test("adjacent groups distinguish consecutive hidden tails from an internal gap", async t => {
+  const suppress = slots => {
+    let index = 0;
+    return adjacentTable(false).replace(/<a:lnT .*?<\/a:lnT>/g, line =>
+      slots.includes(index++) ? '<a:lnT w="0"><a:noFill/></a:lnT>' : line);
+  };
+  const gap = await open(tableFixture(suppress([2])), adjacentProfile);
+  t.after(() => gap.dispose());
+  assert.deepEqual(gap.report.tableCellBorderWidthSources, []);
+  const xml = suppress([2, 3]);
+  const s = await open(tableFixture(xml), { ...profile, tableCellBorderWidthSaveProfile: "adjacent-v5" });
+  t.after(() => s.dispose());
+  assert.equal(adjacentWidths(s).length, 8);
+  changeAdjacent(s, 4);
+  const saved = await save(s);
+  assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(),
+    tableFixture(xml.replaceAll("025400", "50800")).parts["deck/z.xml"]);
 });

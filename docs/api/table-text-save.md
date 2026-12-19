@@ -310,9 +310,11 @@ When both sides contain merges, a shared edge ends where **both** sides have a c
 
 - For widths, find `sharedEdge.adjacent` in `tableCellBorderWidthSources`. Follow the [typed example](../examples/table-shared-width.ts) to set each owner's border width in points. Skip extra anchor hints and nonzero local segment indices.
 - For RGB, find `edge.adjacent` in `tableCellEdgeColorSources`. Set `style.borders[field.side].paint.color` for every `merged` and `facing` entry. Here `facing` includes every additional owner, even another merge on the same side. Skip `perimeter` copies.
-- Apply the same value for each changed property across the group in one save. The source count includes both perimeters and any extra anchor declarations. Partial or conflicting edits block the save.
+- Apply the same value for each changed property across the group in one save. The source count includes visible declarations on both perimeters and any matching extra anchor declarations. Partial or conflicting edits block the save.
 
-Discovery requires matching visible strokes, complete direct perimeter sources and independently addressable sides. A missing continuation, conflicting hint or uniform four-sided owner can withhold the group. Reinspect after native edits because PowerPoint can [simplify the grid](../planning/execution-record.md#editing-adjacent-merged-borders).
+Discovery requires matching visible strokes, direct perimeter sources and independently addressable sides. A missing continuation, conflicting hint or uniform four-sided owner can withhold the group. Reinspect after native edits because PowerPoint can [simplify the grid](../planning/execution-record.md#editing-adjacent-merged-borders).
+
+PowerPoint can leave [explicitly hidden trailing copies](../planning/execution-record.md#reediting-compacted-table-borders) after a visible prefix. The adjacent profile accepts zero-width `noFill` lines with an optional solid dash on one side if the opposite side still paints the full boundary. It preserves those XML lines unchanged and excludes them from editable source counts. A hidden first slot, internal gap, suppression on both sides or absent line still prevents group discovery.
 
 ### Equalizing segment widths
 

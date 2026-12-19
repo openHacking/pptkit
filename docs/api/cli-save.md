@@ -215,7 +215,7 @@ Use the same dry run and save commands as for complete edges. One edit updates t
 
 Run `pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v9 --max-output-bytes 4000000 --json`. Copy the returned version `pptkit-table-edits-v9`, source digest and selected targets into the edits manifest. Each [shared group](table-text-save.md#adjacent-merged-borders) has one address at the first cell above or to the left. Use the exact returned field and baseline.
 
-For `shared-border-width`, keep `expectedEmu` and add a positive `replacementEmu`. For `edge-border-color`, keep `expected` and add a six-digit RGB `replacement`. Either or both can be supplied. Run `pptkit save source.pptx out.pptx --mode edit --table-edits edits.json --dry-run --json` to see all affected logical owners, then omit `--dry-run` to write. Version 9 withholds individual writes on these boundaries. Reinspect the saved file before another edit.
+For `shared-border-width`, keep `expectedEmu` and add a positive `replacementEmu`. For `edge-border-color`, keep `expected` and add a six-digit RGB `replacement`. Either or both can be supplied. Run `pptkit save source.pptx out.pptx --mode edit --table-edits edits.json --dry-run --json` to see all affected logical owners, then omit `--dry-run` to write. Version 9 withholds individual writes on these boundaries. When PowerPoint suppresses trailing copies on one side, the same group targets cover the remaining visible lines and preserve the zero-width copies. Reinspect the saved file before another edit.
 
 ## Other preservation edits
 

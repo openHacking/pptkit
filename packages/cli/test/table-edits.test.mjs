@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runCliAsync } from "../dist/index.js";
 import { importPptx, compareOpcPackages } from "@pptkit/pptx-parser";
-import { table, cell, tableRow, tableBytes, uniformMerge, adjacentTable } from "../../pptx-parser/test/table-fixture.mjs";
+import { table, cell, tableRow, tableBytes, uniformMerge, adjacentTable, compactAdjacent } from "../../pptx-parser/test/table-fixture.mjs";
 import { group } from "../../pptx-parser/test/content-fixture.mjs";
 import { readGeneratedZip } from "../../../tests/support/read-generated-zip.mjs";
 
@@ -688,4 +688,24 @@ test("v9 coordinates adjacent merges through one address per property", async t 
     assert.deepEqual(shared(await inspect("out.pptx", 9)), shared(m).map(t =>
       t.expectedEmu ? { ...t, expectedEmu: 63500 } : { ...t, expected: "BB1155" }));
   }
+});
+
+test("v9 re-edits compacted native borders without painting disabled copies", async t => {
+  const { dir, run } = await setupSource(t, tableBytes(group(compactAdjacent(false))));
+  const flags = v5Inspection.map(arg => arg === "--table-values-v5" ? "--table-values-v9" : arg);
+  const inspect = async file => readResult(await run(["inspect", file, ...flags]), 0).tableEditCandidates;
+  const before = await inspect("source.pptx");
+  const borders = m => m.targets.filter(t => t.field.kind.includes("border"));
+  const edits = borders(before).map(t => t.expectedEmu ? { ...t, replacementEmu: 50800 } : { ...t, replacement: "2244CC" });
+  assert.equal(edits.length, 2);
+  const write = edits => writeFile(join(dir, "table.json"), JSON.stringify({ version: before.version, sourceSha256: before.sourceSha256, edits }));
+  const width = edits.find(t => t.expectedEmu === 63500);
+  await write([...edits, { ...width, field: { ...width.field, kind: "border-width" } }]);
+  assert.equal(readResult(await run(borderArgs), 3).error.code, "table-edits-target-unbound");
+  await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+  await write(edits);
+  assert.equal(readResult(await run(borderArgs), 0).report.changes.length, 8);
+  const output = readGeneratedZip(await readFile(join(dir, "out.pptx")));
+  assert.deepEqual(output.get("deck/z.xml"), readGeneratedZip(tableBytes(group(compactAdjacent(false, 50800, "2244CC")))).get("deck/z.xml"));
+  assert.deepEqual(borders(await inspect("out.pptx")).map(t => t.expected ?? t.expectedEmu), ["2244CC", 50800]);
 });

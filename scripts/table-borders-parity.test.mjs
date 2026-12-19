@@ -9,7 +9,7 @@ import { renderPresentationToSvg, renderLayoutToSvg } from "../packages/svg-rend
 import { importPptx } from "../packages/pptx-parser/dist/index.js";
 import { adjacentBorderDeck, segmentedBorderDeck, tableBorderDeck } from "../tests/fixtures/table-borders.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
-import { table as sourceTable, tableRow, cell, tableBody, tableBytes } from "../packages/pptx-parser/test/table-fixture.mjs";
+import { table as sourceTable, tableRow, cell, tableBody, tableBytes, compactAdjacent } from "../packages/pptx-parser/test/table-fixture.mjs";
 const profile = { projection: "content", editSaveProfile: "text-runs-v3" };
 const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 
@@ -739,4 +739,30 @@ test("staggered adjacent merges update all physical lines in Node and Chromium",
   assert.deepEqual(resolveLayout(reopened.document).slides.map(s => s.elements[0].borderGrid),
     resolveLayout(session.document).slides.map(s => s.elements[0].borderGrid));
   await verifyEdgeBrowserSave(t, bytes, options, tables, sources, saved.bytes);
+});
+
+test("compacted adjacent borders keep all three grid slots visible across native suppression in Node and Chromium", async t => {
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "adjacent-v5", tableCellBorderColorSaveProfile: "perimeter-rgb-v3" };
+  for (const vertical of [false, true]) {
+    const bytes = tableBytes(compactAdjacent(vertical), vertical);
+    const s = await importPptx(bytes, options);
+    t.after(() => s.dispose());
+    const slide = s.document.slides[0], table = structuredClone(slide.elements[0]);
+    const sources = s.report.tableCellEdgeColorSources;
+    assert.equal(sources.length, 5);
+    for (const { field } of sources) {
+      if (field.role === "perimeter") continue;
+      const line = table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side];
+      line.width = 4;
+      line.paint.color = "2244CC";
+    }
+    slide.replaceElement(table.id, table);
+    const saved = await s.save((await s.prepareSave({ mode: "edit" })).plan);
+    const reopened = await importPptx(saved.bytes, options);
+    t.after(() => reopened.dispose());
+    const grid = resolveLayout(reopened.document).slides[0].elements[0].borderGrid;
+    const slots = vertical ? [1, 4, 7].map(i => grid.vertical[i]) : grid.horizontal.slice(3, 6);
+    assert.deepEqual(slots.map(line => [line.width, line.paint.color]), Array(3).fill([4, "2244CC"]));
+    await verifyEdgeBrowserSave(t, bytes, options, [table], sources, saved.bytes);
+  }
 });
