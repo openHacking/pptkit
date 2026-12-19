@@ -231,3 +231,5 @@ The [OPC package profile](../api/opc-inspection.md) completes IMP-02.1 with enco
 [Direct table border widths](../api/table-text-save.md#existing-direct-cell-border-widths) advance IMP-09.2.5.1 for individual sides and uniform four-line strokes in unmerged cells. Three-round tests cover both dialects. Impress quantized widths on first resave, and Parser could edit all three resaved files.
 
 [Merged border width edits](../api/table-text-save.md#merged-cell-border-widths) advance IMP-09.2.5.1 for anchor-only and segmented source tables. Node and Chromium agree on physical perimeter and matching anchor changes. Impress resaves expose continuation formatting and whole-grid collapse limits.
+
+[CLI table edits v3](../api/cli-save.md#table-border-widths) advance ECO-02.2 with ordinary and merged border widths. One manifest edit selects a logical width. The installed CLI exercises both merge directions and a cell after a vertical continuation in a retained PowerPoint file.

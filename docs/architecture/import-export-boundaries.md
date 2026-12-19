@@ -105,7 +105,7 @@ The [direct cell border width profile](../api/table-text-save.md#existing-direct
 
 The [direct RGB cell fill profile](../api/table-text-save.md#existing-direct-rgb-cell-fills) binds the literal RGB and optional absolute alpha of a cell-owned fill. Parser owns native percentage encoding and validates direct raw ancestry and a complete simple color declaration. Theme/style evaluation stays in the reader, and shared definitions remain outside the write set.
 
-[CLI table edit manifests](../api/cli-save.md#table-text-layout-and-fills) stage semantic values against the imported document and a captured source digest. V2 discovery uses Parser's opt-in style bindings alongside its numeric bindings. The existing Parser transaction owns closure checks, exact percentage encoding, combined grid verification, and candidate read-back.
+[CLI table edit manifests](../api/cli-save.md#table-text-layout-and-fills) stage semantic values against the imported document and a captured source digest. V2 discovery uses Parser's opt-in style bindings alongside its numeric bindings. [V3](../api/cli-save.md#table-border-widths) groups Parser's border sources by compact cell and logical side, exposing one width per Core edit. Parser retains responsibility for perimeter completeness, anchor agreement and physical source verification. The existing Parser transaction owns closure checks, exact percentage encoding, combined grid verification, and candidate read-back.
 
 ## Source relationship closure
 

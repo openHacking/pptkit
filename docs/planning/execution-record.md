@@ -3448,3 +3448,9 @@ Review covered missing widths, merged cells, the distinction between individual 
 [The merged-v2 profile](../api/table-text-save.md#merged-cell-border-widths) extends the existing edit transaction. Strict and Transitional fixtures exercise three mixed text and border saves with exact XML checks. A generated three-slide deck verifies the specific physical slots and matching anchor hints in Node and Chromium. The file adapter exercises option capture and stale-plan refusal.
 
 Review covered unequal or implicit segments, conflicting anchor declarations, accidental changes to interior lines and adjacent cells, bounded capture of a 260-column span, and v1 exclusion. [Three Impress resaves](../api/table-text-save.md#impress-merged-border-observations) showed that a partially merged table acquired unsupported continuation formatting and a wholly merged table lost the original grid. Dedicated interactive PowerPoint checks remain open.
+
+## CLI table border inspection and preservation — ECO-02.2
+
+[Table manifest v3](../api/cli-save.md#table-border-widths) includes v2 targets plus one target per bound logical border width. Strict and Transitional grouped tables verify mixed edits, exact XML, unchanged unrelated payloads, create-only publication and reopen. The installed executable edits horizontal and vertical anchors and a compact cell after a continuation in a [PowerPoint sample](../../tests/fixtures/corpus-table-powerpoint-fresh-interactive.pptx). Independent physical slot checks verify the slide XML.
+
+Review covered stale values, duplicate targets with reordered keys, out-of-range and fractional EMUs, old manifest versions, attempts to address a physical segment and switching between uniform and separate sides. Existing v1 and v2 inspection stays scoped. These tests reuse a native input and do not establish interactive border editing in PowerPoint.

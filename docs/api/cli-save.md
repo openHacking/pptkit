@@ -69,6 +69,30 @@ For `kind: "text-layout"`, select `verticalAlign` or `textDirection` and use the
 
 A v2 manifest can mix style, margin and size edits and join a v3 `--text-edits` manifest. Dry run and create-only publication use the same Parser transaction and guards. The original `--table-values` flag continues to emit the v1 manifest and EMU fields.
 
+## Table border widths
+
+Choose `--table-values-v3` for the v2 targets plus [direct and merged cell widths](table-text-save.md#merged-cell-border-widths). Choose only one table discovery flag per invocation. Existing v1 and v2 manifests retain their original fields.
+
+```sh
+pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v3 --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits borders.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits borders.json --json
+```
+
+Copy the version, digest and selected targets from `tableEditCandidates`. Keep the reported `side`. A uniform stroke has one target with `side: "all"`. Separate borders have individual `left`, `right`, `top` or `bottom` targets. Widths use integers from 0 through 20,116,800 EMUs, with 12,700 EMUs per point. A width change preserves the existing line paint, including no-fill lines.
+
+```json
+{
+  "version": "pptkit-table-edits-v3",
+  "sourceSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "edits": [
+    { "slideId": "slide-id", "elementId": "table-id", "field": { "kind": "border-width", "rowIndex": 0, "cellIndex": 0, "side": "all" }, "expectedEmu": 12700, "replacementEmu": 25400 }
+  ]
+}
+```
+
+Row and compact cell indices address the logical anchor. A single edit may update several perimeter segments and matching anchor declarations. Inspect `report.tableCellBorderWidthSources` for those physical locations. Source-only details such as `segmentIndex`, `uniform` and `mergedAnchor` are rejected in manifests. Widths can share a transaction with dimensions, insets, fills, text layout and v3 text edits. Dry run checks the whole transaction, including changes that would collapse distinct edges into one stroke.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

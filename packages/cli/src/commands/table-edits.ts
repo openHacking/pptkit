@@ -1,17 +1,19 @@
 import type { PresentationElement, PresentationElementInput, PresentationSlide, TableCellStyleInput, TableElementInput } from "@pptkit/core";
-import type { ImportedPresentation, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "@pptkit/pptx-parser";
+import type { ImportedPresentation, TableCellBorderWidthField, TableCellFillField, TableCellTextLayoutField, TableScalarField } from "@pptkit/pptx-parser";
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2" } as const;
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3" } as const;
 type Version = keyof typeof versions;
 export const tableSaveOptions = (version: Version) => ({
   editSaveProfile: "text-runs-v3",
   tableCellMarginSaveProfile: "direct-v1",
   tableGridSizeSaveProfile: "exact-v1",
-  ...(version === "v2" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
+  ...(version !== "v1" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
+  ...(version === "v3" ? { tableCellBorderWidthSaveProfile: "merged-v2" } as const : {}),
 } as const);
-type Field = TableScalarField | TableCellTextLayoutField | TableCellFillField;
+type BorderField = Pick<TableCellBorderWidthField, "kind" | "rowIndex" | "cellIndex"> & { side: TableCellBorderWidthField["side"] | "all" };
+type Field = BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 type Target = { slideId: string; elementId: string; field: Field; expected: string | number };
 type Edit = Target & { replacement: string | number };
 const alignments = ["top", "middle", "bottom"] as const satisfies readonly NonNullable<TableCellStyleInput["verticalAlign"]>[];
@@ -19,25 +21,26 @@ const directions = ["horizontal", "rotate90", "rotate270", "eastAsianVertical", 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const index = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0);
 const ownerKey = (slideId: string, id: string) => JSON.stringify([slideId, id]);
-const numericField = (field: Field): field is TableScalarField => field.kind === "margin" || field.kind === "size";
+const numericField = (field: Field): field is TableScalarField | BorderField => field.kind === "border-width" || field.kind === "margin" || field.kind === "size";
 function targetKey({ slideId, elementId, field }: Target): string {
   if (field.kind === "size") return JSON.stringify([slideId, elementId, field.kind, field.axis, field.index]);
-  return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, field.kind === "margin" ? field.side : field.property]);
+  return JSON.stringify([slideId, elementId, field.kind, field.rowIndex, field.cellIndex, "side" in field ? field.side : field.property]);
 }
 const invalid = (message: string): never => { throw new CliError("table-edits-invalid", message, 3); };
 
 function parseField(value: unknown, version: Version): Field {
   if (record(value)) {
     const { kind, rowIndex, cellIndex, side, axis, index: track, property } = value;
-    if (kind === "margin" && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
-      index(rowIndex) && index(cellIndex) && (side === "left" || side === "right" || side === "top" || side === "bottom")) {
-      return { kind, rowIndex, cellIndex, side };
+    if ((kind === "margin" || version === "v3" && kind === "border-width") && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
+      index(rowIndex) && index(cellIndex)) {
+      if (kind === "border-width" && side === "all") return { kind, rowIndex, cellIndex, side };
+      if (side === "left" || side === "right" || side === "top" || side === "bottom") return { kind, rowIndex, cellIndex, side };
     }
     if (kind === "size" && Object.keys(value).every(key => ["kind", "axis", "index"].includes(key)) &&
       (axis === "width" || axis === "height") && (track === undefined || index(track))) {
       return { kind, axis, ...(track === undefined ? {} : { index: track }) };
     }
-    if (version === "v2" && index(rowIndex) && index(cellIndex) && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "property"].includes(key))) {
+    if (version !== "v1" && index(rowIndex) && index(cellIndex) && Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "property"].includes(key))) {
       if (kind === "text-layout" && (property === "verticalAlign" || property === "textDirection")) return { kind, rowIndex, cellIndex, property };
       if (kind === "fill" && (property === "color" || property === "opacity")) return { kind, rowIndex, cellIndex, property };
     }
@@ -47,7 +50,7 @@ function parseField(value: unknown, version: Version): Field {
 
 function readValue(field: Field, value: unknown): string | number {
   if (numericField(field)) {
-    const [min, max] = field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
+    const [min, max] = field.kind === "border-width" ? [0, 20116800] : field.kind === "margin" ? [0, 2147483647] : [1, 27273042316900];
     if (index(value) && value >= min && value <= max) return value;
     return invalid("Table values must be integer EMUs within the range for the selected field.");
   }
@@ -67,13 +70,13 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { return invalid("Table edits must be valid UTF-8 JSON."); }
-  if (!record(value) || (value.version !== versions.v1 && value.version !== versions.v2) || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
+  if (!record(value) || (value.version !== versions.v1 && value.version !== versions.v2 && value.version !== versions.v3) || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1 or pptkit-table-edits-v2 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1, v2 or v3 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
-  const version = value.version === versions.v2 ? "v2" : "v1";
+  const version = value.version === versions.v3 ? "v3" : value.version === versions.v2 ? "v2" : "v1";
   const edits = value.edits.map((edit: unknown) => {
     if (!record(edit) || typeof edit.slideId !== "string" || !edit.slideId || typeof edit.elementId !== "string" || !edit.elementId) {
       return invalid("Table edits need a slide and drawing identity.");
@@ -95,9 +98,20 @@ function boundTargets(session: ImportedPresentation, version: Version, signal?: 
     targets.set(key, target);
   };
   for (const { slideId, elementId, field, expectedEmu } of session.report.tableScalarSources ?? []) add({ slideId, elementId, field, expected: expectedEmu });
-  if (version === "v2") {
+  if (version !== "v1") {
     for (const { slideId, elementId, field, expected } of session.report.tableCellTextLayoutSources ?? []) add({ slideId, elementId, field, expected });
     for (const { slideId, elementId, field, expected } of session.report.tableCellFillSources ?? []) add({ slideId, elementId, field, expected });
+  }
+  if (version === "v3") {
+    // Parser verifies complete physical owners. Expose one edit per Core width.
+    for (const { slideId, elementId, field, expectedEmu } of session.report.tableCellBorderWidthSources ?? []) {
+      checkAbort(signal);
+      const { kind, rowIndex, cellIndex, uniform, side } = field;
+      const target: Target = { slideId, elementId, field: { kind, rowIndex, cellIndex, side: uniform ? "all" : side }, expected: expectedEmu };
+      const previous = targets.get(targetKey(target));
+      if (!previous) add(target);
+      else if (previous.expected !== expectedEmu) throw new CliError("table-candidates-inconsistent", "Table border sources disagree on their width.", 3);
+    }
   }
   return targets;
 }
@@ -134,7 +148,12 @@ function replaceStyle(table: TableElementInput, field: TableCellTextLayoutField 
 function replaceValue(table: TableElementInput, { field, expected, replacement }: Edit): void {
   if (!numericField(field)) return replaceStyle(table, field, expected, replacement);
   const before = Number(expected) / 12700, after = Number(replacement) / 12700;
-  if (field.kind === "margin") {
+  if (field.kind === "border-width") {
+    const style = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style;
+    const stroke = field.side === "all" ? style?.stroke : style?.borders?.[field.side];
+    if (!stroke) throw new CliError("table-edits-target-unbound", "Table border is unavailable.", 3);
+    checkBaseline(stroke.width, before); stroke.width = after;
+  } else if (field.kind === "margin") {
     const margin = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style?.margin;
     if (!margin || typeof margin !== "object") throw new CliError("table-edits-target-unbound", "Table margin object is unavailable.", 3);
     checkBaseline(margin[field.side], before); margin[field.side] = after;

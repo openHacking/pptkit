@@ -444,6 +444,39 @@ test("packed packages work in an isolated npm consumer through every declared en
     assert.deepEqual(JSON.parse(styleSaved.stdout).report.changes, JSON.parse(styleDry.stdout).report.changes);
     const checkStyle = `import {readFile} from 'node:fs/promises'; import {importPptx} from '@pptkit/pptx-parser'; const s=await importPptx(await readFile('cli-table-style-saved.pptx'),{projection:'content'});const table=s.document.slides[0].elements[0],style=table.rows[0].cells[0].style;console.log(JSON.stringify([table.box.height,style.margin.left,style.verticalAlign,style.textDirection,style.fill.color,style.fill.opacity]));s.dispose();`;
     assert.deepEqual(JSON.parse(command(process.execPath, ["--input-type=module", "-e", checkStyle], consumer)), [50, 3, "bottom", "rotate270", "1166DD", 0.35]);
+    const borderInput = await readFile(path.join(repoRoot, "tests/fixtures/corpus-table-powerpoint-fresh-interactive.pptx"));
+    await writeFile(path.join(consumer, "cli-borders.pptx"), borderInput);
+    const inspectBorders = file => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v3", "--json"]);
+      assert.equal(result.status, 0, result.stderr);
+      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
+      assert.equal(version, "pptkit-table-edits-v3");
+      return { version, sourceSha256, widths: targets.filter(item => item.field.kind === "border-width") };
+    };
+    const { version: borderVersion, sourceSha256: borderHash, widths } = inspectBorders("cli-borders.pptx");
+    assert.deepEqual(widths.map(item => item.expectedEmu), Array(6).fill(12700));
+    // Two merged anchors and one compact cell after a vertical continuation.
+    const borderEdits = [0, 1, 4].map((index, i) => ({ ...widths[index], replacementEmu: (i + 2) * 12700 }));
+    await writeFile(path.join(consumer, "cli-borders.json"), JSON.stringify({ version: borderVersion, sourceSha256: borderHash, edits: borderEdits }));
+    const borderArgs = ["save", "cli-borders.pptx", "cli-borders-saved.pptx", "--mode", "edit", "--table-edits", "cli-borders.json", "--json"];
+    const borderDry = invoke([...borderArgs, "--dry-run"]); assert.equal(borderDry.status, 0, borderDry.stderr);
+    await assert.rejects(readFile(path.join(consumer, "cli-borders-saved.pptx")), { code: "ENOENT" });
+    const borderSave = invoke(borderArgs); assert.equal(borderSave.status, 0, borderSave.stderr);
+    assert.deepEqual(JSON.parse(borderSave.stdout).report.changes, JSON.parse(borderDry.stdout).report.changes);
+    assert.deepEqual(inspectBorders("cli-borders-saved.pptx").widths.map(item => item.expectedEmu), [25400, 38100, 12700, 12700, 50800, 12700]);
+    const oldParts = readGeneratedZip(borderInput), newParts = readGeneratedZip(await readFile(path.join(consumer, "cli-borders-saved.pptx")));
+    assert.deepEqual([...newParts.keys()].sort(), [...oldParts.keys()].sort());
+    for (const [part, bytes] of oldParts) {
+      if (part !== "ppt/slides/slide1.xml") { assert.deepEqual(newParts.get(part), bytes, part); continue; }
+      const bySlot = new Map([[0, 25400], [3, 38100], [7, 50800]]);
+      let slot = -1;
+      const expected = bytes.toString().replace(/<a:tc(?: |>)[\s\S]*?<\/a:tc>/g, cell => {
+        const width = bySlot.get(++slot);
+        return width ? cell.replace(/(<a:ln[LRTB] w=")12700"/g, (_, start) => start + width + '"') : cell;
+      });
+      assert.equal(slot, 8);
+      assert.equal(newParts.get(part).toString(), expected);
+    }
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);

@@ -22,10 +22,10 @@ const fixture = (strict, styled) => tableBytes(group(table({
   ],
 })), strict);
 
-async function setup(t, strict, styled = false) {
+const setup = (t, strict, styled = false) => setupSource(t, fixture(strict, styled));
+async function setupSource(t, bytes) {
   const dir = await mkdtemp(join(tmpdir(), "pptkit-table-cli-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const bytes = fixture(strict, styled);
   await writeFile(join(dir, "source.pptx"), bytes);
   return { dir, bytes, run: (args, extra) => runCliAsync([...args, "--json"], { cwd: dir, ...extra }) };
 }
@@ -205,4 +205,108 @@ test("CLI table edits reject stale, duplicate, unbound and inconsistent changes 
   assert.equal((await run(args, { signal: AbortSignal.abort() })).exitCode, 130);
   await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
   assert.equal(readResult(await run(args), 0).report.status, "committed");
+});
+
+const v3Inspection = inspectionOptions.map(option => option === "--table-values" ? "--table-values-v3" : option);
+function borderDeck(strict, uniform, { right = "012700", bottom = "25400", anchor = "t", margin = 12700, text = "Merged" } = {}) {
+  const line = (name, width) => `<a:ln${name} w='${width}'><!--keep--><a:solidFill><a:srgbClr val="246BCD"/></a:solidFill></a:ln${name}>`;
+  const other = uniform ? right : "38100";
+  return tableBytes(group(table({ rows: [
+    tableRow([
+      cell({ text, attributes: 'gridSpan="2"', properties: `<a:tcPr marL="${margin}" anchor="${anchor}">${line("L", other)}${line("R", right)}${line("T", other)}${line("B", right)}</a:tcPr>` }),
+      cell({ body: "", attributes: 'hMerge="1"', properties: `<a:tcPr>${line("L", "7777")}${line("R", right)}${line("T", other)}${line("B", right)}</a:tcPr>` }),
+    ]),
+    tableRow([cell({ text: "Below", properties: `<a:tcPr>${line("B", bottom)}</a:tcPr>` }), cell({ text: "Control" })], 30),
+  ] })), strict);
+}
+const borderArgs = ["save", "source.pptx", "out.pptx", "--mode", "edit", "--table-edits", "table.json"];
+
+test("v3 groups border sources into logical widths and publishes mixed edits in both dialects", async t => {
+  for (const strict of [false, true]) for (const uniform of [true, false]) {
+    const { dir, bytes: input, run } = await setupSource(t, borderDeck(strict, uniform));
+    const legacy = readResult(await run(["inspect", "source.pptx", ...v2Inspection]), 0);
+    assert.equal(legacy.report.tableCellBorderWidthSources, undefined);
+    const observed = readResult(await run(["inspect", "source.pptx", ...v3Inspection]), 0);
+    const { version, sourceSha256, targets } = observed.tableEditCandidates;
+    assert.equal(version, "pptkit-table-edits-v3");
+    assert.deepEqual(targets.slice(0, legacy.tableEditCandidates.targets.length), legacy.tableEditCandidates.targets);
+    const widths = targets.filter(target => target.field.kind === "border-width");
+    assert.equal(observed.report.tableCellBorderWidthSources.length, 8);
+    assert.deepEqual(widths.map(({ field, expectedEmu }) => [field.rowIndex, field.side, expectedEmu]),
+      [...(uniform ? [[0, "all", 12700]] : [[0, "left", 38100], [0, "right", 12700], [0, "top", 38100], [0, "bottom", 12700]]), [1, "bottom", 25400]]);
+    const edits = [
+      ...widths.filter(({ field }) => ["all", "right", "bottom"].includes(field.side)).map(target =>
+        ({ ...target, replacementEmu: target.field.rowIndex ? 0 : 19051 })),
+      { ...targets.find(target => target.field.kind === "margin"), replacementEmu: 38100 },
+      { ...targets.find(target => target.field.property === "verticalAlign"), replacement: "bottom" },
+    ];
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits }));
+    const text = observed.textEditCandidates.targets.find(item => item.expected === "Merged");
+    await writeFile(join(dir, "text.json"), JSON.stringify({ version: observed.textEditCandidates.version, sourceSha256, edits: [{ ...text, replacement: "Edited" }] }));
+    const args = [...borderArgs, "--text-edits", "text.json"];
+    const dry = readResult(await run([...args, "--dry-run"]), 0);
+    assert.equal(dry.status, "ready");
+    await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+    const published = JSON.parse(execFileSync(process.execPath, [cli, ...args, "--json"], { cwd: dir, encoding: "utf8" }));
+    assert.deepEqual(published.report.changes, dry.report.changes);
+    assert.equal(published.report.changes.length, edits.length + 1);
+    const output = await readFile(join(dir, "out.pptx"));
+    const expected = borderDeck(strict, uniform, { right: "19051", bottom: "0", anchor: "b", margin: 38100, text: "Edited" });
+    assert.deepEqual(readGeneratedZip(output).get("deck/z.xml"), readGeneratedZip(expected).get("deck/z.xml"));
+    assert.deepEqual((await compareOpcPackages(input, output)).differences.map(change => change.part), ["/deck/z.xml"]);
+    const reopened = readResult(await run(["inspect", "out.pptx", ...v3Inspection]), 0);
+    assert.deepEqual(reopened.tableEditCandidates.targets.filter(item => item.field.kind === "border-width").map(item => item.expectedEmu),
+      uniform ? [19051, 0] : [38100, 19051, 38100, 19051, 0]);
+    assert.equal((await run(args)).exitCode, 3);
+    assert.deepEqual(await readFile(join(dir, "out.pptx")), output);
+  }
+});
+
+test("v3 rejects physical segment addressing, stale, duplicate and unavailable border targets atomically", async t => {
+  const { dir, bytes: input, run } = await setupSource(t, borderDeck(false, true));
+  const { tableEditCandidates: { version, sourceSha256, targets } } = readResult(await run(["inspect", "source.pptx", ...v3Inspection]), 0);
+  const [all, single] = targets.slice(-2);
+  const good = { ...all, replacementEmu: 20116800 }, other = { ...single, replacementEmu: 0 };
+  const invalid = "table-edits-invalid", unbound = "table-edits-target-unbound";
+  for (const [edits, code, manifest = version] of [
+    [[good], invalid, "pptkit-table-edits-v1"], [[good], invalid, "pptkit-table-edits-v2"],
+    [[other, { ...good, expectedEmu: 1 }], "table-edits-baseline-mismatch"],
+    [[other, { ...good, field: { ...good.field, segmentIndex: 0 } }], invalid],
+    [[other, { ...good, field: { ...good.field, mergedAnchor: true } }], invalid],
+    [[other, { ...good, field: { ...good.field, side: "left" } }], unbound],
+    [[good, { ...other, field: { ...other.field, side: "all" } }], unbound],
+    [[good, { ...good, field: { cellIndex: 0, side: "all", kind: "border-width", rowIndex: 0 } }], invalid],
+    ...[-1, 0.5, 20116801, "12700"].map(replacementEmu => [[other, { ...good, replacementEmu }], invalid]),
+  ]) {
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version: manifest, sourceSha256, edits }));
+    assert.equal(readResult(await run(borderArgs), 3).error.code, code);
+    await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+  }
+  for (const flag of ["--table-values", "--table-values-v2", "--capabilities"]) {
+    assert.equal((await run(["inspect", "source.pptx", ...v3Inspection, flag])).exitCode, 2);
+  }
+  assert.equal((await run(["inspect", "source.pptx", "--table-values-v3"])).exitCode, 2);
+  await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [good] }));
+  assert.equal(readResult(await run(borderArgs), 0).report.status, "committed");
+  assert.deepEqual(await readFile(join(dir, "source.pptx")), input);
+});
+
+test("v3 refuses a merged edge collapse before publishing other changes and permits a corrected retry", async t => {
+  const { dir, run } = await setupSource(t, borderDeck(false, false));
+  const { tableEditCandidates: { version, sourceSha256, targets } } = readResult(await run(["inspect", "source.pptx", ...v3Inspection]), 0);
+  const write = async width => {
+    const edits = targets.filter(({ field }) => field.kind === "border-width" && ["right", "bottom"].includes(field.side))
+      .map(target => ({ ...target, replacementEmu: target.field.rowIndex ? 0 : width }));
+    assert.equal(edits.length, 3);
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits }));
+  };
+  await write(38100);
+  const dry = readResult(await run([...borderArgs, "--dry-run"]), 1);
+  assert.equal(dry.status, "blocked");
+  assert.equal(dry.report.diagnostics[0].code, "save-edit-unsupported");
+  await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+  assert.equal(readResult(await run(borderArgs), 3).error.code, "save-edit-unsupported");
+  await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+  await write(25400);
+  assert.equal(readResult(await run(borderArgs), 0).report.status, "committed");
 });

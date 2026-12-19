@@ -31,6 +31,7 @@ Options:
   --edit-save-profile text-runs-v1|text-runs-v2|text-runs-v3
   --table-values            Inspect direct table margin and grid targets with text-runs-v3 and JSON
   --table-values-v2         Include direct table alignment, text direction and solid fill targets
+  --table-values-v3         Include ordinary and merged cell border widths alongside v2 targets
   --chart-edit-save-profile existing-values-v1|existing-values-v2|existing-values-v3|existing-values-and-labels-v4|existing-values-and-series-names-v5
   --picture-source-profile embedded-v1
   --capabilities            Inspect a seven-operation capability view
@@ -121,7 +122,7 @@ export interface Command {
   checkContrast: boolean;
   failOnContrast: boolean;
   textValues: boolean;
-  tableValues?: "v1" | "v2";
+  tableValues?: "v1" | "v2" | "v3";
   chartValues: boolean;
   descriptionValues: boolean;
   nameValues: boolean;
@@ -184,7 +185,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
     if (!positional && value === "--") { positional = true; continue; }
     if (!positional && value.startsWith("-")) {
       if (options.has(value)) return usage("Duplicate option.");
-      if (["--json", "--capabilities", "--package-summary", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", "--metadata-values", "--metadata-revision", "--metadata-keywords", "--metadata-company", "--metadata-insert", "--metadata-dates", "--metadata-date-insert", "--metadata-create", "--metadata-revision-insert", "--metadata-keywords-insert", "--metadata-company-insert", "--metadata-extended-create", "--metadata-remove", "--metadata-date-remove", "--metadata-keywords-remove", "--metadata-revision-remove", "--metadata-default-remove", "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
+      if (["--json", "--capabilities", "--package-summary", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--table-values-v3", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", "--metadata-values", "--metadata-revision", "--metadata-keywords", "--metadata-company", "--metadata-insert", "--metadata-dates", "--metadata-date-insert", "--metadata-create", "--metadata-revision-insert", "--metadata-keywords-insert", "--metadata-company-insert", "--metadata-extended-create", "--metadata-remove", "--metadata-date-remove", "--metadata-keywords-remove", "--metadata-revision-remove", "--metadata-default-remove", "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
       if (!flags.has(value)) return usage("Unknown option. Use --help.");
       const next = args[++i]; if (!next || next.startsWith("--")) return usage("Option requires a value.");
       options.set(value, next);
@@ -234,8 +235,10 @@ export function parseCommand(args: readonly string[]): Command | undefined {
   if (text !== undefined && text !== "direct-paragraphs") return usage("Unknown diagram text comparison profile.");
   if (edit !== undefined && (projection !== "content" || !["text-runs-v1", "text-runs-v2", "text-runs-v3"].includes(edit))) return usage("Text save inspection requires content projection and a supported profile.");
   if (options.has("--text-values") && (kind !== "inspect" || !options.has("--json") || !edit || options.has("--capabilities"))) return usage("--text-values requires inspect --json with a text edit profile and no capability view.");
-  if (options.has("--table-values") && options.has("--table-values-v2")) return usage("Choose one table values version.");
-  const tableValues = options.has("--table-values-v2") ? "v2" : options.has("--table-values") ? "v1" : undefined;
+  const tableVersions = (["v1", "v2", "v3"] as const).filter(version =>
+    options.has(version === "v1" ? "--table-values" : `--table-values-${version}`));
+  if (tableVersions.length > 1) return usage("Choose one table values version.");
+  const tableValues = tableVersions[0];
   if (tableValues && (kind !== "inspect" || !options.has("--json") || edit !== "text-runs-v3" || options.has("--capabilities"))) return usage("Table values require inspect --json with text-runs-v3 and no capability view.");
   if (options.has("--chart-values") && (kind !== "inspect" || !options.has("--json") || !chartProfile || options.has("--capabilities"))) return usage("--chart-values requires inspect --json with a chart edit profile and no capability view.");
   if (options.has("--description-values") && (kind !== "inspect" || !options.has("--json") || projection !== "content" || options.has("--capabilities") || edit !== undefined && edit !== "text-runs-v3" || pictureProfile !== undefined || preview !== undefined || text !== undefined)) return usage("--description-values requires JSON content inspection without incompatible profiles; text inspection must use text-runs-v3.");
