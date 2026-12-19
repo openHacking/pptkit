@@ -20,6 +20,8 @@ Parser projects supported direct unequal/incomplete edges sparsely; full uniform
 
 [Complete edge colors](../../api/table-text-save.md#complete-merged-edge-colors) reuse perimeter and ordinary-cell width bindings. Parser derives group membership from physical adjacency before projecting compact rows. Every interior segment requires confirmation from its ordinary neighbor. An outer edge has no neighbor requirement. Discovery checks the full count of direct RGB sources before exposing any member. The projected color controls the edit baseline while the original XML value guards each replacement. Width and color edits have separate consistency checks even on the same side.
 
+[Uniform perimeter colors](../../api/table-text-save.md#uniform-merged-perimeter-colors) bind four complete groups to one merged stroke. Parser defers publication until all ordinary neighbors and all four sides have been checked. The first left-hand slot represents the merged stroke once. The remaining perimeter slots retain their physical identities for validation. Shared width permissions stay independent. A uniform facing cell is ineligible because its unrelated sides would also change.
+
 ## Alternatives, consequences and evidence
 
 Independent per-cell CSS borders cause double/conflicting edges and disagree with fresh output. Collapsing unequal edges into one stroke loses authored data. Format rules in Core would violate package direction. The shared Layout graph avoids these alternatives without a new package or dependency. A complete theme/style cascade is future work.

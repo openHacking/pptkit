@@ -442,6 +442,7 @@ export async function prepareTextCandidate(
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
       verifyCollapsedBorders: !!analysis.tableSegmentSources,
+      uniformColors: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "edge-color" && field.uniformPerimeter),
       sharedBorders: edgeColors ? "colors" : analysis.tableSegmentSources ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
       mergedBorders: edgeColors || !!analysis.tableSegmentSources || analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
       borderColor: edgeColors || analysis.tableScalars.some(edit => edit.binding.field.kind === "border-color"),

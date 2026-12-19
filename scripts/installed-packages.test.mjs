@@ -497,11 +497,15 @@ test("packed packages work in an isolated npm consumer through every declared en
     const sharedSave = invoke(sharedArgs); assert.equal(sharedSave.status, 0, sharedSave.stderr);
     assert.deepEqual(JSON.parse(sharedSave.stdout).report.changes, JSON.parse(sharedDry.stdout).report.changes);
     assert.deepEqual(inspectShared("cli-shared-out.pptx").targets.map(t => t.expectedEmu), [57150, 25400]);
-    const inspectEdges = file => {
-      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v7", "--json", "--max-output-bytes", "4000000"]);
+    const inspectTableVersion = (file, versionNumber) => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", `--table-values-v${versionNumber}`, "--json", "--max-output-bytes", "4000000"]);
       assert.equal(result.status, 0, result.stderr);
-      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
-      assert.equal(version, "pptkit-table-edits-v7");
+      const candidates = JSON.parse(result.stdout).tableEditCandidates;
+      assert.equal(candidates.version, `pptkit-table-edits-v${versionNumber}`);
+      return candidates;
+    };
+    const inspectEdges = file => {
+      const { version, sourceSha256, targets } = inspectTableVersion(file, 7);
       return { version, sourceSha256, edges: targets.filter(t => t.field.kind === "edge-border-color") };
     };
     const edgeSource = inspectEdges("cli-shared.pptx");
@@ -520,12 +524,26 @@ test("packed packages work in an isolated npm consumer through every declared en
       import { generatePptx } from '@pptkit/pptx-exporter';
       import { segmentedBorderDeck } from './table-borders.mjs';
       await writeFile('segments.pptx', (await generatePptx(segmentedBorderDeck(createPresentation))).bytes);
+      await writeFile('uniform-source.pptx', (await generatePptx(segmentedBorderDeck(createPresentation, { color: '2266CC' }))).bytes);
     `], consumer);
+    const joinSource = inspectTableVersion("uniform-source.pptx", 5);
+    const joinEdits = joinSource.targets.filter(t => t.field.kind === "segment-border-width").map(t => ({ ...t, replacementEmu: 44450 }));
+    await writeFile(path.join(consumer, "join.json"), JSON.stringify({
+      version: joinSource.version, sourceSha256: joinSource.sourceSha256, edits: joinEdits,
+    }));
+    const joined = invoke(["save", "uniform-source.pptx", "uniform.pptx", "--mode", "edit", "--table-edits", "join.json", "--json"]);
+    assert.equal(joined.status, 0, joined.stderr);
+    const uniform = inspectTableVersion("uniform.pptx", 8);
+    const allSides = candidates => candidates.targets.filter(t => t.field.kind === "edge-border-color" && t.field.side === "all");
+    assert.deepEqual(allSides(uniform).map(t => t.expected), ["2266CC"]);
+    await writeFile(path.join(consumer, "uniform.json"), JSON.stringify({
+      version: uniform.version, sourceSha256: uniform.sourceSha256, edits: [{ ...allSides(uniform)[0], replacement: "DD1155" }],
+    }));
+    const recolored = invoke(["save", "uniform.pptx", "recolored.pptx", "--mode", "edit", "--table-edits", "uniform.json", "--json"]);
+    assert.equal(recolored.status, 0, recolored.stderr);
+    assert.deepEqual(allSides(inspectTableVersion("recolored.pptx", 8)).map(t => t.expected), ["DD1155"]);
     const inspectSegments = (file, versionNumber = 5) => {
-      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", `--table-values-v${versionNumber}`, "--json", "--max-output-bytes", "4000000"]);
-      assert.equal(result.status, 0, result.stderr);
-      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
-      assert.equal(version, `pptkit-table-edits-v${versionNumber}`);
+      const { version, sourceSha256, targets } = inspectTableVersion(file, versionNumber);
       const segments = targets.filter(t => t.field.kind === (versionNumber === 5 ? "segment-border-width" : "segment-border-color"));
       assert.equal(segments.length, 18);
       return { version, sourceSha256, right: segments.filter(t => t.field.side === "right") };

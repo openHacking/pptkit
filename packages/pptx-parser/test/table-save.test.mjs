@@ -8,7 +8,7 @@ import { normalizePresentation } from "../../core/dist/index.js";
 import { importPptx, compareOpcPackages, DEFAULT_SESSION_LIMITS } from "../dist/index.js";
 import { importPptxFile, writePptxFile } from "../dist/node.js";
 import { analyzeTextEdits } from "../dist/import/analyze-text-edits.js";
-import { table, cell, tableBody, tableRow, tableFixture, tableTransform } from "./table-fixture.mjs";
+import { table, cell, tableBody, tableRow, tableFixture, tableTransform, uniformMerge } from "./table-fixture.mjs";
 import { shape, body } from "./content-fixture.mjs";
 import { notesFixture, notesShape } from "./notes-fixture.mjs";
 import { encodeStructure } from "./structure-fixture.mjs";
@@ -1502,4 +1502,104 @@ test("edge RGB isolates missing owners, charges change limits and rechecks stale
   changeEdge(session, "right", "227755");
   await assert.rejects(session.save(plan.plan), code("save-snapshot-stale"));
   assert.equal((await save(session)).report.changes.length, 3);
+});
+
+const perimeterRgb = { ...segmentProfile, tableCellBorderColorSaveProfile: "perimeter-rgb-v3" };
+function recolorPerimeter(session, rgb) {
+  modify(session, 2, table => {
+    table.rows[0].cells[0].style.stroke.paint.color = rgb;
+    for (const { field } of session.report.tableCellEdgeColorSources) {
+      if (field.uniformPerimeter && field.role === "facing") {
+        table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side].paint.color = rgb;
+      }
+    }
+  });
+}
+
+test("uniform perimeter RGB coordinates 14 physical lines over three rounds without granting shared widths", async () => {
+  for (const strict of [false, true]) {
+    let text = "Anchor", prior = "AABBCC";
+    let bytes = encodeStructure(tableFixture(uniformMerge("aabbcc", "992200"), strict));
+    for (const color of ["551133", "1122BB", "AABBCC"]) {
+      const session = await importPptx(bytes, perimeterRgb);
+      const previous = await importPptx(bytes, edgeRgb);
+      try {
+        assert.deepEqual(previous.report.tableCellEdgeColorSources, []);
+        assert.deepEqual(session.report.tableCellBorderWidthSources, previous.report.tableCellBorderWidthSources);
+        const targets = session.report.tableCellEdgeColorSources;
+        assert.equal(targets.length, 14);
+        assert.ok(targets.every(t => t.field.uniformPerimeter && t.expected === prior));
+        assert.equal(targets.filter(t => t.sourceRgb !== prior).length, text === "Anchor" ? 4 : 0);
+        assert.equal(targets.filter(t => t.field.role === "merged").length, 1);
+        assert.equal(targets.filter(t => t.field.role === "facing").length, 4);
+        const noop = await session.prepareSave({ mode: "no-op" });
+        assert.equal(digest((await session.save(noop.plan)).bytes), digest(bytes));
+        recolorPerimeter(session, color);
+        text += "!";
+        edit(session, 0, 0, text);
+        const saved = await save(session);
+        assert.deepEqual(saved.report.changes.flatMap(c => c.tableCellPerimeterColor ?? []), [{ before: prior, after: color }]);
+        assert.equal(saved.report.changes.filter(c => c.tableCellBorderColor).length, 4);
+        unchanged(bytes, saved.bytes);
+        assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(uniformMerge(color, color, text), strict).parts["deck/z.xml"]);
+        bytes = saved.bytes;
+        prior = color;
+      } finally { session.dispose(); previous.dispose(); }
+    }
+  }
+});
+
+test("incomplete uniform perimeters cannot expose partial colors or publish partial edits", async t => {
+  const xml = uniformMerge();
+  for (const invalid of [
+    xml.replace('val="aabbcc"', 'val="aabbcc" extra="1"'),
+    xml.replace('<a:lnB w=\'025400\'>', '<a:lnB>'),
+    xml.replace(/(>A<[^]*?val=")aabbcc/, '$1FFFF00'),
+  ]) {
+    assert.notEqual(invalid, xml);
+    const s = await open(tableFixture(invalid), perimeterRgb);
+    t.after(() => s.dispose());
+    assert.deepEqual(s.report.tableCellEdgeColorSources, []);
+  }
+  const s = await open(tableFixture(xml), perimeterRgb);
+  t.after(() => s.dispose());
+  edit(s, 0, 0, "Must be atomic");
+  modify(s, 2, table => { table.rows[0].cells[0].style.stroke.paint.color = "EE9911"; });
+  assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+  recolorPerimeter(s, "EE9911");
+  modify(s, 2, table => { table.rows[2].cells[1].style.borders.top.paint.color = "EE9922"; });
+  assert.equal((await s.prepareSave({ mode: "edit" })).status, "blocked");
+  recolorPerimeter(s, "EE9911");
+  await assert.rejects(s.prepareSave({ mode: "edit", signal: AbortSignal.abort() }), code("operation-aborted"));
+  const { plan } = await save(s);
+  recolorPerimeter(s, "5511CC");
+  await assert.rejects(s.save(plan), code("save-snapshot-stale"));
+  assert.equal((await save(s)).report.changes.length, 6);
+});
+
+test("exterior perimeter color and existing uniform width share a plan without touching interior lines", async t => {
+  const markup = units => table({ rows: [tableRow([
+    cell({ attributes: 'gridSpan="2"', text: "Full", properties: `<a:tcPr>${uniformLines(units)}</a:tcPr>` }),
+    cell({ attributes: 'hMerge="1"', body: "", properties: `<a:tcPr>${line("L", "7777")}${line("R", units)}${line("T", units)}${line("B", units)}</a:tcPr>` }),
+  ], 50)] });
+  const fixture = tableFixture(markup("12700"));
+  const session = await open(fixture, perimeterRgb);
+  t.after(() => session.dispose());
+  assert.equal(session.report.tableCellEdgeColorSources.length, 7);
+  assert.ok(session.report.tableCellEdgeColorSources.every(s => s.field.uniformPerimeter && s.field.role !== "facing"));
+  recolorPerimeter(session, "4499DD");
+  modify(session, 2, table => { table.rows[0].cells[0].style.stroke.width = 3; });
+  const saved = await save(session);
+  assert.equal(saved.report.changes.length, 2);
+  const expected = markup("38100").replaceAll("456789", "4499DD").replace(line("L", "7777").replace("456789", "4499DD"), line("L", "7777"));
+  assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(expected).parts["deck/z.xml"]);
+});
+
+test("perimeter color opt-in enforces the profile and logical change limits", async t => {
+  const fixture = tableFixture(uniformMerge());
+  await assert.rejects(open(fixture, { ...perimeterRgb, tableCellBorderWidthSaveProfile: "shared-v3" }), TypeError);
+  const session = await open(fixture, { ...perimeterRgb, sessionLimits: { maxSaveChanges: 4 } });
+  t.after(() => session.dispose());
+  recolorPerimeter(session, "EE8822");
+  await assert.rejects(session.prepareSave({ mode: "edit" }), code("save-limit-exceeded"));
 });

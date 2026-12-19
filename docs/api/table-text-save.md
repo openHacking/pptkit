@@ -290,6 +290,18 @@ Use `tableCellBorderColorSaveProfile: "edges-rgb-v2"` with `tableCellBorderWidth
 
 All participating lines need a direct width and simple visible RGB paint. Interior edges require matching ordinary neighbors across the full span. Missing copies, hidden lines, themes, unsupported modifiers, adjacent merges and a cell represented by one four-sided `style.stroke` have no individual whole-edge target. Existing dash and opacity survive unchanged. A change that would collapse four independent sides into a single stroke is blocked.
 
+### Uniform merged perimeter colors
+
+A merged cell with four identical sides can import as one `style.stroke`. Use `tableCellBorderColorSaveProfile: "perimeter-rgb-v3"` with `segments-v4` and the same content and text options as above. This includes the earlier color targets. Inspect again after [equalizing segment widths](#equalizing-segment-widths).
+
+In `report.tableCellEdgeColorSources`, select entries marked `field.uniformPerimeter` for one slide, table and merged cell. Match `field.edge.rowIndex` and `field.edge.cellIndex` across **all four sides**. The physical side on each entry identifies its source. The [typed example](../examples/table-edge-color.ts) accepts `"all"` to edit the full group.
+
+- Change the single `merged` entry through `style.stroke.paint.color`. The change report records one `tableCellPerimeterColor` with the previous and new RGB values.
+- Set each `facing` cell's `style.borders[field.side].paint.color` to the same value. Each facing change reports `tableCellBorderColor`. Skip `perimeter` copies.
+- Save once. Parser verifies every original XML source. The [CLI v8 target](cli-save.md#uniform-merged-perimeter-colors) performs this coordination automatically.
+
+The entire group requires four [complete sides](#complete-merged-edge-colors), including direct visible RGB and matching ordinary neighbors wherever the edge is inside the table. A neighbor whose four sides share one stroke prevents the edit because its other three sides would change too. Missing sources withhold the entire group. Width eligibility stays unchanged. The profile does not split a uniform stroke into independently editable sides.
+
 ### Equalizing segment widths
 
 With `segments-v4`, setting the last differing width can turn a segmented side into a single border. For example, changing the lower segment of a 1 pt and 2 pt blue edge to 1 pt produces a 1 pt blue border. The file keeps its original cell structure and only the requested width attributes change.

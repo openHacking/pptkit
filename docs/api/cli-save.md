@@ -191,6 +191,26 @@ Run `pptkit inspect source.pptx --projection content --edit-save-profile text-ru
 
 Save the manifest as `table.json` and run `pptkit save source.pptx recolored.pptx --mode edit --table-edits table.json --dry-run --json`. Remove `--dry-run` to publish. One edit can update several cells. Inspect again after a segment merge. Old segment addresses can become unavailable.
 
+## Uniform merged perimeter colors
+
+Use `pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v8 --max-output-bytes 4000000 --json`. Version 8 retains v7 targets and adds `side: "all"` for a [uniform merged perimeter](table-text-save.md#uniform-merged-perimeter-colors). Copy the emitted target, version and source digest. An example from the [PowerPoint round trip](../planning/execution-record.md#recoloring-a-uniform-merged-perimeter) follows.
+
+```json
+{
+  "version": "pptkit-table-edits-v8",
+  "sourceSha256": "74177261c88be81cc84379a405daacbfa01f9c523e2338afa928ea858abcc203",
+  "edits": [{
+    "slideId": "source-slide-256",
+    "elementId": "source-slide-256-object-2",
+    "field": { "kind": "edge-border-color", "rowIndex": 1, "cellIndex": 1, "side": "all" },
+    "expected": "2266CC",
+    "replacement": "DD1155"
+  }]
+}
+```
+
+Use the same dry run and save commands as for complete edges. One edit updates the shared stroke and all matching neighboring sides. Individual sides of this perimeter have no separate color target. A stale baseline or unavailable target prevents publication of the batch.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

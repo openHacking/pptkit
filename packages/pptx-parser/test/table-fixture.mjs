@@ -19,3 +19,18 @@ export function table({
 }
 export const tableFixture = (markup = table(), strict = false) => contentFixture(markup, strict);
 export const tableBytes = (markup, strict) => encodeStructure(tableFixture(markup, strict));
+
+// A uniform 2×2 merge at the upper left. Top and left are exterior sides.
+// Right and bottom each have an extra anchor hint and two ordinary neighbors.
+export function uniformMerge(rgb = "aabbcc", old = rgb, text = "Anchor") {
+  const lines = (sides, color) => [...sides].map(side =>
+    `<a:ln${side} w='025400'><!--keep--><a:solidFill><a:srgbClr val="${color}"><a:alpha val="75000"/></a:srgbClr></a:solidFill><a:prstDash val="dash"/></a:ln${side}>`).join("");
+  const slot = (attributes, stroke, label) => cell({ attributes, properties: `<a:tcPr>${stroke}</a:tcPr>`, ...(label ? { text: label } : { body: "" }) });
+  return table({ columns: [30, 30, 40], rows: [
+    tableRow([slot('gridSpan="2" rowSpan="2"', lines("LRTB", rgb), text),
+      slot('hMerge="1"', lines("T", rgb) + lines("R", old)), slot("", lines("L", rgb), "A")]),
+    tableRow([slot('vMerge="1"', lines("L", rgb) + lines("B", old)),
+      slot('hMerge="1" vMerge="1"', lines("RB", old)), slot("", lines("L", rgb), "B")]),
+    tableRow([slot("", lines("T", rgb), "C"), slot("", lines("T", rgb), "D"), slot("", lines("R", "113355"), "Control")], 10),
+  ] });
+}

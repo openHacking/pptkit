@@ -3,9 +3,10 @@ import type { ImportedPresentation, TableCellBorderColorField, TableCellEdgeColo
 import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
-const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5", v6: "pptkit-table-edits-v6", v7: "pptkit-table-edits-v7" } as const;
+const versions = { v1: "pptkit-table-edits-v1", v2: "pptkit-table-edits-v2", v3: "pptkit-table-edits-v3", v4: "pptkit-table-edits-v4", v5: "pptkit-table-edits-v5", v6: "pptkit-table-edits-v6", v7: "pptkit-table-edits-v7", v8: "pptkit-table-edits-v8" } as const;
 type Version = keyof typeof versions;
-const hasColors = (version: Version) => version === "v6" || version === "v7";
+const hasEdgeColors = (version: Version) => version === "v7" || version === "v8";
+const hasColors = (version: Version) => version === "v6" || hasEdgeColors(version);
 const hasSegments = (version: Version) => version === "v5" || hasColors(version);
 const hasSharedWidths = (version: Version) => version === "v4" || hasSegments(version);
 const hasWidths = (version: Version) => version === "v3" || hasSharedWidths(version);
@@ -14,7 +15,8 @@ export const tableSaveOptions = (version: Version) => ({
   tableCellMarginSaveProfile: "direct-v1",
   tableGridSizeSaveProfile: "exact-v1",
   ...(version !== "v1" ? { tableCellTextLayoutSaveProfile: "direct-v1", tableCellFillSaveProfile: "solid-rgb-v1" } as const : {}),
-  ...(version === "v7" ? { tableCellBorderColorSaveProfile: "edges-rgb-v2" } as const : version === "v6" ? { tableCellBorderColorSaveProfile: "segments-rgb-v1" } as const : {}),
+  ...(hasColors(version) ? { tableCellBorderColorSaveProfile:
+    version === "v8" ? "perimeter-rgb-v3" : version === "v7" ? "edges-rgb-v2" : "segments-rgb-v1" } as const : {}),
   ...(hasSegments(version) ? { tableCellBorderWidthSaveProfile: "segments-v4" } as const :
     version === "v4" ? { tableCellBorderWidthSaveProfile: "shared-v3" } as const :
     version === "v3" ? { tableCellBorderWidthSaveProfile: "merged-v2" } as const : {}),
@@ -23,7 +25,7 @@ type BorderField = Pick<TableCellBorderWidthField, "kind" | "rowIndex" | "cellIn
 type SharedField = { kind: "shared-border-width" } & Omit<NonNullable<TableCellBorderWidthField["sharedEdge"]>, "span">;
 type SegmentField = { kind: "segment-border-width" } & Omit<NonNullable<TableCellBorderWidthField["segmentOf"]>, "role">;
 type ColorField = { kind: "segment-border-color" } & Omit<TableCellBorderColorField["segmentOf"], "role">;
-type EdgeField = { kind: "edge-border-color" } & Pick<TableCellEdgeColorField, "rowIndex" | "cellIndex" | "side">;
+type EdgeField = { kind: "edge-border-color" } & Omit<BorderField, "kind">;
 type Member = BorderField | TableCellBorderColorField | TableCellEdgeColorField;
 type Field = EdgeField | ColorField | SegmentField | SharedField | BorderField | TableScalarField | TableCellTextLayoutField | TableCellFillField;
 type Target = { slideId: string; elementId: string; field: Field; expected: string | number };
@@ -51,7 +53,7 @@ function parseField(value: unknown, version: Version): Field {
     }
     if (Object.keys(value).every(key => ["kind", "rowIndex", "cellIndex", "side"].includes(key)) &&
       index(rowIndex) && index(cellIndex)) {
-      if (version === "v7" && kind === "edge-border-color" && (side === "left" || side === "right" || side === "top" || side === "bottom")) return { kind, rowIndex, cellIndex, side };
+      if (hasEdgeColors(version) && kind === "edge-border-color" && (version === "v8" && side === "all" || side === "left" || side === "right" || side === "top" || side === "bottom")) return { kind, rowIndex, cellIndex, side };
       if (hasSharedWidths(version) && kind === "shared-border-width" && (side === "bottom" || side === "right")) return { kind, rowIndex, cellIndex, side };
       if (kind === "margin" || hasWidths(version) && kind === "border-width") {
         if (kind === "border-width" && side === "all") return { kind, rowIndex, cellIndex, side };
@@ -96,7 +98,7 @@ export function parseTableEdits(bytes: Uint8Array, sourceSha256: string): { vers
   if (!record(value) || !version || Object.keys(value).some(key => !["version", "sourceSha256", "edits"].includes(key)) ||
     typeof value.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) {
-    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4, v5, v6 or v7 manifest.");
+    return invalid("Expected a bounded pptkit-table-edits-v1, v2, v3, v4, v5, v6, v7 or v8 manifest.");
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("table-edits-source-mismatch", "Table edits do not match the captured source SHA-256.", 3);
   const edits = value.edits.map((edit: unknown) => {
@@ -130,12 +132,12 @@ function boundTargets(session: ImportedPresentation, version: Version, signal?: 
     if (!previous.members || previous.expected !== target.expected) throw new CliError("table-candidates-inconsistent", "Shared table owners disagree on their baseline.", 3);
     previous.members.push(member);
   };
-  if (version === "v7") {
+  if (hasEdgeColors(version)) {
     for (const { slideId, elementId, field, expected } of session.report.tableCellEdgeColorSources ?? []) {
       checkAbort(signal);
       if (field.role === "perimeter") continue;
       const { rowIndex, cellIndex, side } = field.edge;
-      addShared({ slideId, elementId, expected, field: { kind: "edge-border-color", rowIndex, cellIndex, side } }, field);
+      addShared({ slideId, elementId, expected, field: { kind: "edge-border-color", rowIndex, cellIndex, side: field.uniformPerimeter ? "all" : side } }, field);
     }
   }
   if (hasColors(version)) {
@@ -205,7 +207,9 @@ function replaceStyle(table: TableElementInput, field: TableCellTextLayoutField 
 
 function replaceValue(table: TableElementInput, field: Exclude<Field, SharedField | SegmentField | ColorField | EdgeField> | Member, expected: string | number, replacement: string | number): void {
   if (field.kind === "border-color" || field.kind === "edge-color") {
-    const paint = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style?.borders?.[field.side]?.paint;
+    const style = table.rows[field.rowIndex]?.cells[field.cellIndex]?.style;
+    const uniform = field.kind === "edge-color" && field.uniformPerimeter && field.role === "merged";
+    const paint = (uniform ? style?.stroke : style?.borders?.[field.side])?.paint;
     if (paint?.type !== "solid" || typeof replacement !== "string") throw new CliError("table-edits-target-unbound", "Border paint is unavailable.", 3);
     checkBaseline(paint.color, expected);
     paint.color = replacement;

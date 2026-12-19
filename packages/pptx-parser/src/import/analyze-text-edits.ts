@@ -125,8 +125,12 @@ export async function analyzeTextEdits(
           throw new PptxImportError("save-candidate-invalid", "Inconsistent table segment binding.", binding.source);
         }
       } else if (previous && field.kind === "edge-color" && previous.field.kind === "edge-color") {
-        if (field.edge !== previous.field.edge || binding.baseline !== previous.baseline ||
-          previous.field.segmentIndex === undefined || (field.segmentIndex ?? field.edge.span) !== previous.field.segmentIndex + 1) {
+        const prior = previous.field;
+        const valid = field.edge === prior.edge
+          ? prior.segmentIndex !== undefined && (field.segmentIndex ?? field.edge.span) === prior.segmentIndex + 1
+          : field.uniformPerimeter && prior.uniformPerimeter && field.segmentIndex === 0 &&
+            !group.some(item => item.field.kind === "edge-color" && item.field.side === field.side);
+        if (!valid || binding.baseline !== previous.baseline) {
           throw new PptxImportError("save-candidate-invalid", "Inconsistent whole border color binding.", binding.source);
         }
       } else if (previous && (field.kind !== "border-width" || previous.field.kind !== "border-width" ||
@@ -218,7 +222,9 @@ export async function analyzeTextEdits(
       ...(typeof left === "number" && typeof right === "number" && tableField?.kind === "size"
         ? { tableGridSize: { before: left, after: right, axis: tableField.axis, ...(tableField.index === undefined ? {} : { index: tableField.index }) } } : {}),
       ...((tableField?.kind === "border-color" || tableField?.kind === "edge-color") && strings
-        ? { tableCellBorderColor: { side: tableField.side, before: left, after: right } } : {}),
+        ? tableField.kind === "edge-color" && tableField.uniformPerimeter && tableField.role !== "facing"
+          ? { tableCellPerimeterColor: { before: left, after: right } }
+          : { tableCellBorderColor: { side: tableField.side, before: left, after: right } } : {}),
       ...(tableField?.kind === "border-width" && tableGroup && typeof left === "number" && typeof right === "number"
         ? { tableCellBorderWidth: { sides: [...new Set(tableGroup.flatMap(({ field }) => field.kind === "border-width" ? [field.side] : []))], before: left, after: right } } : {}),
       ...(tableField?.kind === "fill" && tableBinding && tableEdit

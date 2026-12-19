@@ -508,6 +508,51 @@ for (const rgb of [false, true]) test(`Segment ${rgb ? "colors" : "widths"} pres
   assert.deepEqual(result, { bytes: [...saved.bytes], targets });
 });
 
+async function checkUniformRecolor(t, page, bytes, widthOptions) {
+  const options = { ...widthOptions, tableCellBorderColorSaveProfile: "perimeter-rgb-v3" };
+  const session = await importPptx(bytes, options);
+  t.after(() => session.dispose());
+  const sources = session.report.tableCellEdgeColorSources.filter(t => t.field.uniformPerimeter);
+  const slide = session.document.slides[0], table = structuredClone(slide.elements[0]);
+  assert.equal(sources.length, 22);
+  assert.ok(sources.every(s => s.slideId === slide.id && s.expected === "2266CC"));
+  assert.equal(sources.filter(s => s.field.role === "merged").length, 1);
+  for (const { field } of sources) {
+    if (field.role === "perimeter") continue;
+    const style = table.rows[field.rowIndex].cells[field.cellIndex].style;
+    const line = field.role === "merged" ? style.stroke : style.borders[field.side];
+    line.paint.color = "DD1155";
+  }
+  slide.replaceElement(table.id, table);
+  const plan = await session.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  const saved = await session.save(plan.plan);
+  assert.equal(saved.report.changes.length, 11);
+  const before = readGeneratedZip(bytes), after = readGeneratedZip(saved.bytes);
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+  for (const [name, payload] of before) {
+    if (name !== "ppt/slides/slide1.xml") { assert.deepEqual(after.get(name), payload); continue; }
+    const xml = payload.toString();
+    assert.equal(xml.match(/<a:srgbClr val="2266CC"/g).length, 22);
+    assert.equal(after.get(name).toString(), xml.replaceAll('<a:srgbClr val="2266CC"', '<a:srgbClr val="DD1155"'));
+  }
+  const reopened = await importPptx(saved.bytes, options);
+  t.after(() => reopened.dispose());
+  const grid = resolveLayout(reopened.document).slides[0].elements[0].borderGrid;
+  const strokes = [...grid.horizontal.slice(6, 9), ...grid.horizontal.slice(16, 19), ...[7, 13, 10, 16].map(i => grid.vertical[i])];
+  assert.ok(strokes.every(s => s.paint.color === "DD1155" && s.width === 3.5));
+  const observed = await page.evaluate(async ({ input, options, table }) => {
+    const s = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      s.document.slides[0].replaceElement(table.id, table);
+      const plan = await s.prepareSave({ mode: "edit" });
+      const result = await s.save(plan.plan);
+      return { bytes: [...result.bytes], targets: s.report.tableCellEdgeColorSources };
+    } finally { s.dispose(); }
+  }, { input: [...bytes], options, table });
+  assert.deepEqual(observed, { bytes: [...saved.bytes], targets: session.report.tableCellEdgeColorSources });
+}
+
 test("equal widths consolidate a complete single-color perimeter without joining distinct paints or hidden gaps", async t => {
   const options = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4" };
   const browser = await chromium.launch();
@@ -556,6 +601,7 @@ test("equal widths consolidate a complete single-color perimeter without joining
       const uniform = await importPptx(saved.bytes, { ...options, tableCellBorderColorSaveProfile: "edges-rgb-v2" });
       t.after(() => uniform.dispose());
       assert.ok(!uniform.report.tableCellEdgeColorSources.some(s => s.slideId === uniform.document.slides[0].id));
+      await checkUniformRecolor(t, page, saved.bytes, options);
       assert.equal(first.stroke.width, 3.5);
       assert.equal(first.stroke.paint.color, color);
       assert.equal(first.borders, undefined);

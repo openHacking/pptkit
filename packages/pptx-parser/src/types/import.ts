@@ -308,6 +308,8 @@ export interface TableCellEdgeColorField {
     readonly span: number;
     readonly sourceCount: number;
   };
+  /** All four edges share one merged stroke. Change it and every facing side together. */
+  readonly uniformPerimeter?: true;
   /** Edit the merged cell once and each facing cell once. Perimeter copies follow automatically. */
   readonly role: "merged" | "perimeter" | "facing";
   readonly segmentIndex?: number;
@@ -410,6 +412,8 @@ export interface PptxSaveChange {
     readonly before: number;
     readonly after: number;
   };
+  /** One change for the merged cell's four-sided stroke. */
+  readonly tableCellPerimeterColor?: { readonly before: string; readonly after: string };
   readonly tableCellBorderColor?: {
     readonly side: TableCellBorderColorField["side"];
     readonly before: string;
@@ -568,8 +572,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   tableCellFillSaveProfile?: "solid-rgb-v1";
   /** Content with text-runs-v3 only. Modify direct cell line widths, optionally including complete merged edges. */
   tableCellBorderWidthSaveProfile?: "direct-v1" | "merged-v2" | "shared-v3" | "segments-v4";
-  /** With segments-v4, edit directly matched sRGB segment colors. */
-  tableCellBorderColorSaveProfile?: "segments-rgb-v1" | "edges-rgb-v2";
+  /** With segments-v4, edit matched direct RGB segments, complete edges or uniform merged perimeters. */
+  tableCellBorderColorSaveProfile?: "segments-rgb-v1" | "edges-rgb-v2" | "perimeter-rgb-v3";
   /** Content only. V1 replaces an existing firstSlideNum; v2 also inserts/clears it and can combine with text-run and existing chart-value profiles. */
   firstSlideNumberSaveProfile?: "existing-v1" | "attribute-v2";
   /** Requires a text-run profile. Preserve proven direct shape paragraph-index targets during scalar text edits. */
