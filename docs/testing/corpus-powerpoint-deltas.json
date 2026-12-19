@@ -1,0 +1,322 @@
+{
+  "manifestSha256": "c543997556a279b1163f670a48cac7b36c8b0d0fbf08fcf0b170485025862b6e",
+  "cursor": [
+    960,
+    352,
+    1024,
+    416
+  ],
+  "results": [
+    {
+      "id": "text",
+      "target": [
+        32,
+        32,
+        1088,
+        112
+      ],
+      "full": {
+        "changed": 9602,
+        "residual": 4521,
+        "peak": 255,
+        "worst": [
+          287,
+          77
+        ],
+        "residualBoundsInclusive": [
+          61,
+          48,
+          998,
+          393
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 9170,
+          "residual": 4516
+        },
+        "cursor": {
+          "changed": 432,
+          "residual": 5
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      }
+    },
+    {
+      "id": "theme-layout",
+      "target": [
+        32,
+        16,
+        1088,
+        192
+      ],
+      "full": {
+        "changed": 10811,
+        "residual": 3188,
+        "peak": 255,
+        "worst": [
+          263,
+          57
+        ],
+        "residualBoundsInclusive": [
+          63,
+          51,
+          999,
+          393
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 10307,
+          "residual": 3161
+        },
+        "cursor": {
+          "changed": 504,
+          "residual": 27
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      }
+    },
+    {
+      "id": "geometry",
+      "target": [
+        80,
+        240,
+        656,
+        608
+      ],
+      "full": {
+        "changed": 11818,
+        "residual": 5193,
+        "peak": 255,
+        "worst": [
+          189,
+          340
+        ],
+        "residualBoundsInclusive": [
+          186,
+          338,
+          1000,
+          486
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 11391,
+          "residual": 5175
+        },
+        "cursor": {
+          "changed": 427,
+          "residual": 18
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      },
+      "motion": [
+        {
+          "threshold": 60,
+          "delta": [
+            8.9586,
+            12.9736
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            9.0114,
+            13.0303
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            8.9818,
+            13.0098
+          ]
+        }
+      ],
+      "projected": [
+        9.0023,
+        12.9999
+      ]
+    },
+    {
+      "id": "images",
+      "target": [
+        32,
+        80,
+        304,
+        272
+      ],
+      "full": {
+        "changed": 13188,
+        "residual": 4241,
+        "peak": 130,
+        "worst": [
+          55,
+          201
+        ],
+        "residualBoundsInclusive": [
+          50,
+          137,
+          999,
+          393
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 12655,
+          "residual": 4217
+        },
+        "cursor": {
+          "changed": 533,
+          "residual": 24
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      },
+      "motion": [
+        {
+          "threshold": 60,
+          "delta": [
+            40
+          ]
+        },
+        {
+          "threshold": 100,
+          "delta": [
+            42
+          ]
+        },
+        {
+          "threshold": 140,
+          "delta": [
+            42
+          ]
+        }
+      ],
+      "projected": [
+        41.9002
+      ]
+    },
+    {
+      "id": "table",
+      "target": [
+        32,
+        144,
+        384,
+        368
+      ],
+      "full": {
+        "changed": 2390,
+        "residual": 905,
+        "peak": 255,
+        "worst": [
+          80,
+          165
+        ],
+        "residualBoundsInclusive": [
+          60,
+          164,
+          997,
+          393
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 1912,
+          "residual": 896
+        },
+        "cursor": {
+          "changed": 478,
+          "residual": 9
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      }
+    },
+    {
+      "id": "charts",
+      "target": [
+        16,
+        80,
+        432,
+        160
+      ],
+      "full": {
+        "changed": 1781,
+        "residual": 511,
+        "peak": 173,
+        "worst": [
+          199,
+          124
+        ],
+        "residualBoundsInclusive": [
+          191,
+          116,
+          1000,
+          395
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 817,
+          "residual": 430
+        },
+        "cursor": {
+          "changed": 964,
+          "residual": 81
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      }
+    },
+    {
+      "id": "missing-asset",
+      "target": null,
+      "full": {
+        "changed": 588,
+        "residual": 31,
+        "peak": 31,
+        "worst": [
+          989,
+          382
+        ],
+        "residualBoundsInclusive": [
+          987,
+          380,
+          999,
+          395
+        ]
+      },
+      "areas": {
+        "target": {
+          "changed": 0,
+          "residual": 0
+        },
+        "cursor": {
+          "changed": 588,
+          "residual": 31
+        },
+        "outside": {
+          "changed": 0,
+          "residual": 0
+        }
+      }
+    }
+  ]
+}

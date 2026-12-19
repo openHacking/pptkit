@@ -8,7 +8,8 @@ import { inspectZipArchive, inspectXmlPart, inspectOpcPackage, inspectPptx, impo
 import { generatePptx } from "../packages/pptx-exporter/dist/index.js";
 import { renderLayoutToSvg } from "../packages/svg-renderer/dist/index.js";
 import { createFixture, fixtureCatalog } from "../tests/fixtures/presentations.mjs";
-import { comparePages } from "./research/corpus-raster-delta.mjs";
+import { powerpointAudit } from "./research/corpus-powerpoint-audit.mjs";
+import { compareEdit, comparePages } from "./research/corpus-raster-delta.mjs";
 import { stableAudit } from "./research/corpus-stable-audit.mjs";
 import { readGeneratedZip } from "../tests/support/read-generated-zip.mjs";
 import { inspectXmlPackage } from "../tests/support/inspect-xml-package.mjs";
@@ -182,4 +183,39 @@ test("a single missing pixel cannot wrap across rows or match a mixture of diffe
   const delta = comparePages(before, after);
   assert.equal(delta.residual, 1);
   assert.deepEqual(delta.worst, [0, 1]);
+});
+
+test("PowerPoint edit and reopen captures localize changes and match native movement", async () => {
+  const expected = JSON.parse(await readFile(new URL("../docs/testing/corpus-powerpoint-deltas.json", import.meta.url)));
+  const audit = await powerpointAudit();
+  assert.deepEqual(audit, expected);
+  for (const { id, areas, full, motion, projected } of audit.results) {
+    assert.equal(areas.target.changed > 0, id !== "missing-asset", id);
+    assert.equal(areas.outside.changed, 0, id);
+    for (const key of ["changed", "residual"]) {
+      assert.equal(full[key], areas.target[key] + areas.cursor[key] + areas.outside[key]);
+    }
+    if (id === "geometry" || id === "images") {
+      assert.deepEqual(motion.map(m => m.threshold), [60, 100, 140]);
+      assert.equal(projected.length, id === "geometry" ? 2 : 1);
+      // Allow two pixels for JPEG bleed on the green transition.
+      for (const { delta } of motion) projected.forEach((v, i) =>
+        assert.ok(Math.abs(delta[i] - v) <= (id === "geometry" ? 0.5 : 2), id));
+    }
+  }
+});
+
+test("PowerPoint regions partition edge pixels, reject overlap and expose out-of-target edits", () => {
+  const source = { width: 8, height: 4, data: new Uint8Array(96) };
+  const saved = structuredClone(source);
+  const settings = { cursor: [0, 0, 2, 2], target: [2, 0, 4, 2] };
+  for (const x of [1, 2, 4]) saved.data[x * 3] = 255;
+  const { areas } = compareEdit(source, saved, settings);
+  assert.deepEqual(Object.values(areas), Array(3).fill({ changed: 1, residual: 1 }));
+  assert.throws(() => compareEdit(source, saved, { ...settings, target: [1, 1, 4, 3] }), /Overlapping/);
+  for (const target of [[1, 2, 9, 3], [3, 1, 3, 2], [1, 2, 3]]) {
+    assert.throws(() => compareEdit(source, saved, { ...settings, target }), /Invalid/);
+  }
+  assert.throws(() => compareEdit(source, saved, { ...settings, fixture: "geometry" }), /Missing blue/);
+  assert.throws(() => compareEdit(source, saved, { ...settings, fixture: "images" }), /Missing green/);
 });

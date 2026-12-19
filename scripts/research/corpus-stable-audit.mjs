@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { chromium } from "@playwright/test";
+import { withPageReader } from "./corpus-page-reader.mjs";
 import { fixtureCatalog } from "../../tests/fixtures/presentations.mjs";
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -10,31 +10,6 @@ const root = new URL("../../", import.meta.url);
 const load = path => readFile(new URL(path, root));
 const folder = "tests/fixtures/stable-pages/";
 const ids = fixtureCatalog.map(f => f.id);
-
-async function decodeAndCompare({ images, moduleUrl }) {
-  const { comparePages } = await import(moduleUrl);
-  const decoded = [];
-  for (const png of images) {
-    const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob(), { colorSpaceConversion: "none" });
-    const { width, height } = image;
-    const ctx = new OffscreenCanvas(width, height).getContext("2d");
-    ctx.drawImage(image, 0, 0);
-    image.close();
-    const rgba = ctx.getImageData(0, 0, width, height).data;
-    const data = new Uint8Array(width * height * 3);
-    for (let i = 0, j = 0; i < rgba.length; i += 4) {
-      if (rgba[i+3] !== 255) throw new Error("Unexpected transparency");
-      data[j++] = rgba[i]; data[j++] = rgba[i+1]; data[j++] = rgba[i+2];
-    }
-    decoded.push({ data, width, height });
-  }
-  const hashes = [];
-  for (const { data } of decoded) {
-    const digest = await crypto.subtle.digest("SHA-256", data);
-    hashes.push(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""));
-  }
-  return { hashes, difference: comparePages(...decoded) };
-}
 
 export async function stableAudit() {
   const bytes = await load(folder + "manifest.json");
@@ -44,14 +19,8 @@ export async function stableAudit() {
   assert.deepEqual(pairs.map(p => [p.platform, p.fixture]), platforms.flatMap(platform => ids.map(id => [platform, id])));
   const corpus = await load("docs/testing/libreoffice-evidence.json");
   const pinned = JSON.parse(corpus).fixtures;
-  const moduleUrl = "data:text/javascript;base64," + (await load("scripts/research/corpus-raster-delta.mjs")).toString("base64");
-  const browser = await chromium.launch();
   const results = [];
-  try {
-    const page = await browser.newPage();
-    // Local synthetic HTTPS origin for Web Crypto. No network access.
-    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-    await page.goto("https://corpus.invalid/");
+  await withPageReader(async compare => {
     for (const platform of platforms) {
       const raw = await load("docs/testing/libreoffice-stable-" + platform + "-evidence.json");
       const run = JSON.parse(raw);
@@ -75,12 +44,12 @@ export async function stableAudit() {
           assert.equal(png.readUInt32BE(20), Math.ceil(info.rectPt[3] * dpi / 72));
           images.push(png.toString("base64"));
         }
-        const { hashes, difference } = await page.evaluate(decodeAndCompare, { images, moduleUrl });
+        const { hashes, difference } = await compare(images);
         assert.deepEqual(hashes, [source.rgbSha256, saved.rgbSha256]);
         results.push({ platform, fixture, ...difference });
       }
     }
-  } finally { await browser.close(); }
+  });
   return { manifestSha256: sha(bytes), dpi, results };
 }
 

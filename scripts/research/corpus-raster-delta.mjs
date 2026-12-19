@@ -1,6 +1,7 @@
-// 144 dpi gives two pixels per point. Compare whole RGB triples in both
-// directions so a thin line disappearing into a flat background still counts.
-export function comparePages(a, b) {
+// Compare whole RGB triples in both directions so a thin line disappearing
+// into a flat background still counts.
+const tolerance = 8;
+export function comparePages(a, b, observe) {
   const { width, height } = a;
   if (width !== b.width || height !== b.height || width <= 0 || height <= 0 ||
       a.data.length !== width * height * 3 || b.data.length !== a.data.length) {
@@ -26,8 +27,9 @@ export function comparePages(a, b) {
     changed++;
     const x = (i / 3) % width, y = Math.floor(i / 3 / width);
     const diff = Math.max(nearest(a.data, b.data, i, x, y, delta), nearest(b.data, a.data, i, x, y, delta));
+    observe?.(x, y, diff);
     if (diff > peak) { peak = diff; worst = [x, y]; }
-    if (diff <= 8) continue;
+    if (diff <= tolerance) continue;
     residual++;
     bounds[0] = Math.min(bounds[0], x);
     bounds[1] = Math.min(bounds[1], y);
@@ -35,4 +37,63 @@ export function comparePages(a, b) {
     bounds[3] = Math.max(bounds[3], y);
   }
   return { changed, residual, peak, worst, residualBoundsInclusive: residual ? bounds : null };
+}
+
+function contains(rect, x, y) {
+  return rect && x >= rect[0] && y >= rect[1] && x < rect[2] && y < rect[3];
+}
+
+// The native geometry fixture has a single saturated blue triangle below
+// the connector. Use its centroid independently of the OOXML offsets.
+function centroid({ width, data }, [left, top, right, bottom], threshold) {
+  let count = 0, sx = 0, sy = 0;
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    const i = (y * width + x) * 3;
+    if (data[i + 2] - data[i] <= threshold) continue;
+    count++;
+    sx += x;
+    sy += y;
+  }
+  if (!count) throw new Error("Missing blue calibration target");
+  return [sx / count, sy / count];
+}
+
+// The lower left of image-stretch is green over a blue background.
+// Sample five rows between the horizontal color transition and the bottom.
+function greenEdge({ width, data }, [left, , right], threshold) {
+  const samples = [192, 200, 210, 220, 230].map(y => {
+    for (let x = left; x < right; x++) {
+      const i = (y * width + x) * 3;
+      if (data[i + 1] - data[i] > threshold) return x;
+    }
+    throw new Error("Missing green calibration target");
+  });
+  return [samples.sort((a, b) => a - b)[2]];
+}
+
+export function compareEdit(a, b, { target, cursor, fixture }) {
+  for (const rect of [cursor, target]) {
+    if (rect === null) continue;
+    const [x, y, endX, endY] = rect;
+    if (rect.length !== 4 || !rect.every(Number.isInteger) || x < 0 || y < 0 || x >= endX || y >= endY || endX > a.width || endY > a.height) {
+      throw new Error("Invalid comparison region");
+    }
+  }
+  if (target && cursor[0] < target[2] && target[0] < cursor[2] && cursor[1] < target[3] && target[1] < cursor[3]) {
+    throw new Error("Overlapping comparison regions");
+  }
+  const region = () => ({ changed: 0, residual: 0 });
+  const areas = { target: region(), cursor: region(), outside: region() };
+  const full = comparePages(a, b, (x, y, diff) => {
+    const area = contains(target, x, y) ? areas.target : contains(cursor, x, y) ? areas.cursor : areas.outside;
+    area.changed++;
+    if (diff > tolerance) area.residual++;
+  });
+  const measure = fixture === "geometry" ? centroid : fixture === "images" ? greenEdge : null;
+  if (!measure) return { full, areas };
+  const motion = [60, 100, 140].map(threshold => {
+    const before = measure(a, target, threshold), after = measure(b, target, threshold);
+    return { threshold, delta: after.map((v, i) => Number((v - before[i]).toFixed(4))) };
+  });
+  return { full, areas, motion };
 }
