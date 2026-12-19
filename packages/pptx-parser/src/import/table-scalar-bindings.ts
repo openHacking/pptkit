@@ -49,6 +49,8 @@ export interface TableScalarCapture {
   borderWidth: boolean;
   mergedBorders: boolean;
   sharedBorders: boolean | "segments";
+  /** During candidate validation only, retain direct sources even when the four sides now share a stroke. */
+  verifyCollapsedBorders?: boolean;
   bindings: TableScalarBinding[];
 }
 
@@ -95,7 +97,7 @@ export function tableScalarTarget(field: TableField) {
 export async function tableScalarSource(
   context: Awaited<ReturnType<typeof structureContext>>,
   source: PptxSourceLocation, slideId: string, elementId: string, frame: XmlElement,
-  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders" | "sharedBorders">,
+  capture: Pick<TableScalarCapture, "margins" | "textLayout" | "fill" | "borderWidth" | "mergedBorders" | "sharedBorders" | "verifyCollapsedBorders">,
   maxSegments: number, checkpoint: () => Promise<void>,
   record: (binding: TableScalarBinding) => void,
 ) {
@@ -279,7 +281,7 @@ export async function tableScalarSource(
           continue;
         }
         const sharedEdge = capture.sharedBorders ? merge.sharedEdges?.[side] : undefined;
-        if (width === undefined || (sharedEdge ? uniform : merge.blockedSides?.has(side))) continue;
+        if (width === undefined || (sharedEdge ? uniform && !capture.verifyCollapsedBorders : merge.blockedSides?.has(side))) continue;
         const field = { kind: "border-width", rowIndex, cellIndex, side, uniform, ...(sharedEdge ? { sharedEdge } : {}) } as const;
         if (!physicalAnchor) {
           const binding = owner && await borderBinding(owner, merged ? { ...field, mergedAnchor: true } : field, width);

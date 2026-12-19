@@ -1197,7 +1197,7 @@ test("segments-v4 withholds disputed facing lines, rejects zero and keeps whole-
   set(0);
   assert.equal((await session.prepareSave({ mode: "edit" })).status, "blocked");
   set(2);
-  await assert.rejects(session.prepareSave({ mode: "edit" }), code("save-candidate-invalid")); // uniform side changes the Core projection
+  await save(session);
   set(4);
   await save(session);
 });
@@ -1221,5 +1221,77 @@ test("segments-v4 writes single-row and single-column starts once without aliasi
     });
     const saved = await save(s);
     assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), tableFixture(make("38100")).parts["deck/z.xml"]);
+    modify(s, 2, table => {
+      const facing = horizontal ? table.rows[1].cells[0] : table.rows[0].cells[1];
+      facing.style.borders[horizontal ? "top" : "left"].width = 2;
+    });
+    const uniform = await save(s);
+    assert.equal(readGeneratedZip(uniform.bytes).get("deck/z.xml").toString(), tableFixture(make("25400")).parts["deck/z.xml"]);
   }
+});
+
+test("equalized bottom and right segments rebind as shared edges, retain text and accept a subsequent shared save", async t => {
+  for (const strict of [false, true]) {
+    const before = encodeStructure(tableFixture(segmentedWidths(), strict));
+    const s = await importPptx(before, segmentProfile);
+    t.after(() => s.dispose());
+    modify(s, 2, table => {
+      table.rows[1].cells[0].style.borders.left.width = 1;
+      table.rows[2].cells[1].style.borders.top.width = 1;
+    });
+    edit(s, 0, 0, "Joined");
+    const requested = normalizePresentation(s.document);
+    const saved = await save(s);
+    assert.deepEqual(normalizePresentation(s.document), requested);
+    assert.equal(saved.report.changes.length, 3);
+    unchanged(before, saved.bytes);
+    const expected = width => tableFixture(segmentedWidths(width, width).replace("Anchor", "Joined"), strict).parts["deck/z.xml"];
+    assert.equal(readGeneratedZip(saved.bytes).get("deck/z.xml").toString(), expected("12700"));
+    const next = await importPptx(saved.bytes, segmentProfile);
+    t.after(() => next.dispose());
+    const widths = next.report.tableCellBorderWidthSources;
+    assert.ok(!widths.some(s => s.field.segmentOf));
+    assert.equal(widths.filter(s => s.field.sharedEdge).length, 10);
+    changeSharedWidths(next, [3, 3, 3], true);
+    const updated = await save(next);
+    assert.equal(readGeneratedZip(updated.bytes).get("deck/z.xml").toString(), expected("38100"));
+  }
+});
+
+test("uniform conversion requires unchanged neighbors too and keeps plan freshness tied to the requested state", async t => {
+  const markup = segmentedWidths();
+  const set = (s, width) => modify(s, 2, table => { table.rows[0].cells[1].style.borders.left.width = width; });
+  for (const mismatch of ["", line("L", "25400").replace("456789", "FF8800")]) {
+    const s = await open(tableFixture(markup.replace(line("L", "25400"), mismatch)), segmentProfile);
+    t.after(() => s.dispose());
+    set(s, 2);
+    edit(s, 0, 0, "Do not publish");
+    await assert.rejects(s.prepareSave({ mode: "edit" }), code("save-candidate-invalid"));
+    set(s, 3);
+    await save(s);
+  }
+  const s = await open(tableFixture(markup), segmentProfile);
+  t.after(() => s.dispose());
+  set(s, 2);
+  const plan = await s.prepareSave({ mode: "edit" });
+  assert.equal(plan.status, "ready");
+  set(s, 4);
+  await assert.rejects(s.save(plan.plan), code("save-snapshot-stale"));
+});
+
+test("a facing cell may become uniform without authorizing an independent uniform width on a shared edge", async t => {
+  const markup = segmentedWidths().replace(line("L", "12700"),
+    line("L", "12700") + ["R", "T", "B"].map(side => line(side, "25400")).join(""));
+  const s = await open(tableFixture(markup), segmentProfile);
+  t.after(() => s.dispose());
+  modify(s, 2, table => { table.rows[0].cells[1].style.borders.left.width = 2; });
+  const saved = await save(s);
+  const reopened = await importPptx(saved.bytes, segmentProfile);
+  t.after(() => reopened.dispose());
+  const facing = reopened.document.slides[0].elements[0].rows[0].cells[1];
+  assert.equal(facing.style.borders, undefined);
+  assert.equal(facing.style.stroke.width, 2);
+  assert.ok(!reopened.report.tableCellBorderWidthSources.some(({ field }) => field.rowIndex === 0 && field.cellIndex === 1));
+  modify(reopened, 2, table => { table.rows[0].cells[1].style.stroke.width = 3; });
+  assert.equal((await reopened.prepareSave({ mode: "edit" })).status, "blocked");
 });

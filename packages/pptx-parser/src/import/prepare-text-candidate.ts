@@ -1,3 +1,4 @@
+import { verifyUniformSegments } from "./table-segment-rebound.js";
 import { tableScalarTarget, type TableScalarCapture, type TableScalarBinding } from "./table-scalar-bindings.js";
 import { SECTION_NS } from "../presentation/sections.js";
 import { bindSectionNames } from "./section-name-bindings.js";
@@ -439,8 +440,8 @@ export async function prepareTextCandidate(
       margins: analysis.tableScalars.some(edit => edit.binding.field.kind === "margin"),
       gridSize: analysis.tableScalars.some(edit => edit.binding.field.kind === "size"),
       textLayout: analysis.tableScalars.some(edit => edit.binding.field.kind === "text-layout"),
-      sharedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.segmentOf)
-        ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
+      verifyCollapsedBorders: !!analysis.tableSegmentSources,
+      sharedBorders: analysis.tableSegmentSources ? "segments" : analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && field.sharedEdge),
       mergedBorders: analysis.tableScalars.some(({ binding: { field } }) => field.kind === "border-width" && (field.segmentOf || field.segmentIndex !== undefined || field.mergedAnchor === true)),
       borderWidth: analysis.tableScalars.some(edit => edit.binding.field.kind === "border-width"),
       fill: analysis.tableScalars.some(edit => edit.binding.field.kind === "fill"),
@@ -448,6 +449,7 @@ export async function prepareTextCandidate(
     } : undefined;
     await projectContent(projection.document, projection.report, context, limits, checkpoint, { ...validationOptions, fieldTextProfile, tableScalars: reboundTableScalars }, undefined, undefined, diagramPreview, rebound, textFontProfile, notesTextProfile, undefined, false, false, false, false, false, false, false, false, false, false, false, undefined, undefined, false, false, false, false, false, analysis.chartValues.some(proposal => proposal.binding.sparseProfile), analysis.chartValues.some(proposal => proposal.binding.v3Profile), reboundLabels, analysis.chartLabels?.some(proposal => proposal.binding.seriesIndex !== undefined), reboundOrders, analysis.chartOrders?.some(proposal => proposal.binding.researchColumnLegend) ?? false);
     const orderByOwner = new Map<string, { oldIds: readonly number[]; positions: ReadonlyMap<number, number> }>();
+    let expectedSnapshot = candidate;
     if (reboundTableScalars) {
       const key = (binding: TableScalarBinding) => JSON.stringify([binding.source.part, binding.source.elementIndex, tableScalarTarget(binding.field).attribute]);
       const bySource = new Map<string, TableScalarBinding>();
@@ -457,9 +459,15 @@ export async function prepareTextCandidate(
         if (bySource.has(id)) throw new PptxImportError("save-candidate-invalid", "Candidate table scalar target is ambiguous.", binding.source);
         bySource.set(id, binding);
       }
+      const uniform = new Map<TableScalarBinding, string>();
       for (const { binding, replacement, value } of analysis.tableScalars!) {
         await checkpoint();
         const actual = bySource.get(key(binding));
+        if (binding.field.kind === "border-width" && binding.field.segmentOf &&
+          actual?.field.kind === "border-width" && !actual.field.segmentOf) {
+          uniform.set(binding, replacement);
+          continue;
+        }
         if (!actual || actual.slideId !== binding.slideId || actual.elementId !== binding.elementId ||
           tableScalarTarget(actual.field).path !== tableScalarTarget(binding.field).path || actual.namespace !== binding.namespace ||
           (binding.field.kind === "border-width" && (actual.field.kind !== "border-width" || actual.field.side !== binding.field.side || actual.field.segmentIndex !== binding.field.segmentIndex || actual.field.mergedAnchor !== binding.field.mergedAnchor ||
@@ -468,6 +476,13 @@ export async function prepareTextCandidate(
           throw new PptxImportError("save-candidate-invalid", "Candidate table scalar value or source identity differs from its binding.", binding.source);
         }
       }
+      if (uniform.size) expectedSnapshot = await verifyUniformSegments(candidate, analysis.tableSegmentSources ?? [],
+        uniform, binding => bySource.get(key(binding)), limits.maxSnapshotValues, async () => {
+          if (++descriptionValidationWork + chart.validationWork + compared.workUnits > limits.maxSaveValidationWork) {
+            throw new PptxImportError("save-limit-exceeded", "Table segment verification exceeds the validation budget.");
+          }
+          await checkpoint();
+        });
     }
     if (reboundOrders) {
       const key = (b: ChartSeriesOrderBinding) => JSON.stringify([b.slideId, b.elementId]);
@@ -525,7 +540,7 @@ export async function prepareTextCandidate(
             actual.closure.uses.some(use => use.projected !== proposal.value || chartString(use.cache.lexical) !== proposal.value || chartString(use.cell.lexical) !== proposal.value)) throw new PptxImportError("save-candidate-invalid", "Candidate chart label cache/workbook bindings do not agree with the approved value and source identities.");
       }
     }
-    if (!equalState(snapshot(projection.document, limits.maxSnapshotValues), candidate, limits.maxSnapshotValues)) {
+    if (!equalState(snapshot(projection.document, limits.maxSnapshotValues), expectedSnapshot, limits.maxSnapshotValues)) {
       throw new PptxImportError("save-candidate-invalid", "Reimported candidate differs from the prepared Core snapshot.");
     }
     await checkpoint(); return { bytes: output, validationBytes: chart.validationBytes + descriptionValidationBytes + compared.before.expandedBytes + compared.after.expandedBytes, validationWork: chart.validationWork + descriptionValidationWork + compared.workUnits };

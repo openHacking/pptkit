@@ -41,6 +41,7 @@ export interface TextEditAnalysis {
   readonly metadataInsertions?: readonly { readonly binding: CoreMetadataBinding; readonly value: string }[];
   readonly metadataRemovals?: readonly CoreMetadataBinding[];
   readonly slideVisibility?: readonly { readonly binding: SlideVisibilityBinding; readonly hidden: boolean }[];
+  readonly tableSegmentSources?: readonly TableScalarBinding[];
   readonly tableScalars?: readonly { readonly binding: TableScalarBinding; readonly replacement: string; readonly value: TableScalarBinding["baseline"] }[];
 }
 export interface CoreMetadataBinding { readonly field: "title" | "author" | "subject" | "description" | "language" | "revision" | "keywords" | "company" | "createdAt" | "modifiedAt"; readonly part: string; readonly elementIndex: number; readonly rootElementIndex: number; readonly namespace: string; readonly local: string; readonly baseline: string | undefined; readonly lexical?: string; readonly insert?: true; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string }; readonly extendedRootNamespace?: string; readonly removable?: true }
@@ -76,8 +77,10 @@ export async function analyzeTextEdits(
   const tableOwners = new Set(bindings.filter(binding => binding.owner === "table-cell").map(binding => JSON.stringify([binding.slideId, binding.elementId])));
   const runPaths = new Map<string, TextRunBinding>(), owners = new Map<string, { slideId: string; elementId?: string }>(), textOwners = new Set<string>();
   const tableScalarOwners = new Map<string, TableScalarBinding[]>(), tableScalarPaths = new Map<string, TableScalarBinding[]>();
+  const tableSegmentSources: TableScalarBinding[] = [];
   for (const binding of tableScalarBindings) {
     await charge(1);
+    if (binding.field.kind === "border-width" && binding.field.segmentOf) tableSegmentSources.push(binding);
     const key = JSON.stringify([binding.slideId, binding.elementId]), group = tableScalarOwners.get(key) ?? [];
     group.push(binding); tableScalarOwners.set(key, group);
   }
@@ -268,7 +271,13 @@ export async function analyzeTextEdits(
     if (path.endsWith("/style/borders") && ["left", "right", "top", "bottom"].some(side => tableScalarPaths.has(`${path}/${side}/width`))) {
       const sides = ["left", "right", "top", "bottom"];
       if (sides.every(side => r[side] && JSON.stringify(r[side]) === JSON.stringify(r.left)) &&
-        sides.some(side => JSON.stringify(l[side]) !== JSON.stringify(r[side]))) {
+        sides.some(side => {
+          if (JSON.stringify(l[side]) === JSON.stringify(r[side])) return false;
+          // Only a linked segment can prove every source after a uniform
+          // conversion. Candidate verification checks the entire merged side.
+          const field = tableScalarPaths.get(`${path}/${side}/width`)?.[0]?.field;
+          return field?.kind !== "border-width" || field.segmentOf?.role !== "facing";
+        })) {
         addDiagnostic({ code: "save-edit-unsupported", severity: "error", documentPath: path, ...owner,
           message: "Making all four borders identical would collapse the individual source bindings into a uniform stroke." });
       }
@@ -397,5 +406,6 @@ export async function analyzeTextEdits(
     else visibilityByPart.set(binding.part, current.hidden);
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
-  return { changes, diagnostics, parts, chartValues, ...(tableScalars.length ? { tableScalars } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-width" && binding.field.segmentOf);
+  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

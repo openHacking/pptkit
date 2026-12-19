@@ -496,3 +496,71 @@ test("segments-v4 preserves hidden gaps and edits ten physical lines identically
   }, { input: [...bytes], options, table });
   assert.deepEqual(result, { bytes: [...saved.bytes], targets });
 });
+
+test("equal widths consolidate a complete single-color perimeter without joining distinct paints or hidden gaps", async t => {
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "segments-v4" };
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  for (const color of ["2266CC", undefined]) {
+    const { bytes } = await generatePptx(segmentedBorderDeck(createPresentation, { color }));
+    const s = await importPptx(bytes, options);
+    t.after(() => s.dispose());
+    const tables = s.document.slides.map(slide => {
+      const table = structuredClone(slide.elements[0]);
+      for (const { slideId, field } of s.report.tableCellBorderWidthSources) {
+        if (slideId === slide.id && field.segmentOf?.role === "facing") {
+          table.rows[field.rowIndex].cells[field.cellIndex].style.borders[field.side].width = 3.5;
+        }
+      }
+      slide.replaceElement(table.id, table);
+      return table;
+    });
+    const requested = normalizePresentation(s.document);
+    const plan = await s.prepareSave({ mode: "edit" });
+    assert.equal(plan.status, "ready");
+    const saved = await s.save(plan.plan);
+    assert.equal(saved.report.changes.length, 18);
+    assert.deepEqual(normalizePresentation(s.document), requested);
+    const original = readGeneratedZip(bytes), parts = readGeneratedZip(saved.bytes);
+    assert.deepEqual([...parts.keys()].sort(), [...original.keys()].sort());
+    let count = 0;
+    for (const [name, body] of original) {
+      if (!/^ppt\/slides\/slide[12]\.xml$/.test(name)) { assert.deepEqual(parts.get(name), body); continue; }
+      const expected = body.toString().replace(/<a:ln([LRTB]) w="(\d+)"/g, (tag, side, width) => {
+        if (Number(width) <= 12700) return tag;
+        count++;
+        return `<a:ln${side} w="44450"`;
+      });
+      assert.equal(parts.get(name).toString(), expected);
+    }
+    assert.equal(count, 38);
+    const reopened = await importPptx(saved.bytes, options);
+    t.after(() => reopened.dispose());
+    const [first, second] = reopened.document.slides.map(slide => slide.elements[0].rows[1].cells[1].style);
+    const remaining = reopened.report.tableCellBorderWidthSources.filter(t => t.field.segmentOf?.role === "facing");
+    assert.equal(remaining.length, color ? 3 : 18);
+    if (color) {
+      assert.equal(first.stroke.width, 3.5);
+      assert.equal(first.stroke.paint.color, color);
+      assert.equal(first.borders, undefined);
+      assert.equal(second.borders.top.width, 3.5);
+      assert.equal(second.borders.left.width, 3.5);
+      assert.equal(second.borders.right, undefined);
+      assert.equal(second.borders.bottom, undefined);
+    }
+    assert.deepEqual(resolveLayout(reopened.document).slides.map(s => s.elements[0].borderGrid),
+      resolveLayout(s.document).slides.map(s => s.elements[0].borderGrid));
+    const result = await page.evaluate(async ({ input, tables, options }) => {
+      const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+      try {
+        tables.forEach((table, i) => session.document.slides[i].replaceElement(table.id, table));
+        const plan = await session.prepareSave({ mode: "edit" });
+        if (plan.status !== "ready") throw Error(JSON.stringify(plan.report));
+        return Array.from((await session.save(plan.plan)).bytes);
+      } finally { session.dispose(); }
+    }, { input: Array.from(bytes), tables, options });
+    assert.deepEqual(result, Array.from(saved.bytes));
+  }
+});

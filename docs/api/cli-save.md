@@ -149,7 +149,7 @@ Copy the version, source digest and selected targets from `tableEditCandidates`.
 }
 ```
 
-The row and compact cell identify the merged anchor. Count segments from zero in physical grid order, including gaps. Each segment appears once. Its facing cell cannot be edited separately in v5. Duplicate targets, stale values and unsupported coordinates prevent publication of the entire batch. Widths must be positive integers up to 20,116,800 EMUs. Changes that collapse the side into a single identical stroke fail candidate validation.
+The row and compact cell identify the merged anchor. Count segments from zero in physical grid order, including gaps. Each segment appears once. Its facing cell cannot be edited separately in v5. Duplicate targets, stale values and unsupported coordinates prevent publication of the entire batch. Widths must be positive integers up to 20,116,800 EMUs. If all strokes on a side become identical, Parser can [validate a uniform border](table-text-save.md#equalizing-segment-widths). Inspect the output again before the next edit. A two-row merge with a complete right edge, for example, can now expose one `shared-border-width` target in place of two `segment-border-width` targets. Reusing an old segment with the new digest fails with `table-edits-target-unbound` when that segment is no longer present.
 
 ## Other preservation edits
 

@@ -24,17 +24,18 @@ export function tableBorderDeck(createPresentation, { theme = true } = {}) {
   return document;
 }
 
-export function segmentedBorderDeck(createPresentation) {
+export function segmentedBorderDeck(createPresentation, { color } = {}) {
+  const edge = (rgb, width) => stroke(color ?? rgb, width);
   const document = createPresentation({ size: { width: 420, height: 300 } });
   const none = { paint: { type: "none" }, width: 0 };
   for (const hidden of [false, true]) {
     const id = hidden ? "hidden-first" : "visible-first";
     const band = (side, strokes) => [cell("", {}), ...strokes.map(s => cell("", { [side]: s })), cell("", {})];
     const rows = [
-      band("bottom", [stroke("CC1199", 2), stroke("DD8800", 3), stroke("2288AA", 4)]),
-      [cell("A", { right: stroke("990099", 6) }), cell("Merged", { left: none, right: none, top: none, bottom: none }, { rowSpan: 2, colSpan: 3 }), cell("B", { left: hidden ? none : stroke("00AA00", 4) })],
-      [cell("C", { right: stroke("FF0000", 2) }), cell("D", { left: stroke("0000FF", 5) })],
-      band("top", [hidden ? none : stroke("FF8800", 3), stroke("118844", 4), stroke("CC2222", 2)]),
+      band("bottom", [edge("CC1199", 2), edge("DD8800", 3), edge("2288AA", 4)]),
+      [cell("A", { right: edge("990099", 6) }), cell("Merged", { left: none, right: none, top: none, bottom: none }, { rowSpan: 2, colSpan: 3 }), cell("B", { left: hidden ? none : edge("00AA00", 4) })],
+      [cell("C", { right: edge("FF0000", 2) }), cell("D", { left: edge("0000FF", 5) })],
+      band("top", [hidden ? none : edge("FF8800", 3), edge("118844", 4), edge("CC2222", 2)]),
     ];
     document.addSlide({ id }).addElement({ id: `${id}-table`, type: "table", box: { x: 40, y: 60, width: 340, height: 180 }, columns: Array(5).fill(68), rows: rows.map(cells => ({ height: 45, cells })) });
   }

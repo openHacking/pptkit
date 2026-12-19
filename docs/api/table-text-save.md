@@ -213,7 +213,7 @@ Set `tableCellBorderWidthSaveProfile: "direct-v1"` with content projection and `
 
 Read `report.tableCellBorderWidthSources` for the slide and table identities, zero-based row and compact cell indices, physical side, source path and `expectedEmu`. Each entry binds an existing unqualified `w` attribute on a direct DrawingML `lnL`, `lnR`, `lnT` or `lnB` under the cell's `tcPr`. Widths in Core are points. Multiply by 12,700 for EMUs. Values must round-trip exactly through an integer from 0 to 20,116,800.
 
-- With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Preflight blocks this change.
+- With `field.uniform === false`, edit `style.borders[side].width` on the cloned cell. Turning four individual lines into identical lines would change the Core representation on reopen. Direct-v1 blocks this change. Linked segment edits have a separate [uniform conversion check](#equalizing-segment-widths).
 - With `field.uniform === true`, edit `style.stroke.width` once. All four lines must have direct, matching widths. The report lists four sources, and one logical `tableCellBorderWidth` change records the sides and before/after point values.
 - In `direct-v1`, merged cells, implicit widths and inherited lines have no targets. All profiles exclude unsupported lines even when their fallback width happens to equal an explicit zero. This profile preserves paint, dash, neighboring lines and shared styles. Changing the width of a line with no paint leaves it invisible.
 
@@ -263,9 +263,17 @@ On a nonuniform side, an ordinary cell facing the merge can supply one visible s
 
 1. In `report.tableCellBorderWidthSources`, select `field.segmentOf.role === "facing"`. The nested row and compact cell indices identify the merge. Its `side` and zero-based `index` locate the segment from left to right or top to bottom.
 2. Use the outer field's row, compact cell and side to change the facing cell's `style.borders[side].width` once, in points. The [typed example](../examples/table-segment-width.ts) shows both coordinate systems. Parser updates the facing and perimeter widths together, including the extra anchor when present. Each source counts against the binding limit.
-3. Use a positive width exactly representable in 1–20,116,800 EMUs. Reimport before the next change. Candidate validation rejects an edit that changes the Core representation, including turning a nonuniform side into one identical stroke (`save-candidate-invalid`). Paint and dash changes remain unsupported.
+3. Use a positive width exactly representable in 1–20,116,800 EMUs. Reimport before the next change. When the widths become equal, follow the [uniform border rules](#equalizing-segment-widths). Paint and dash changes remain unsupported.
 
 The [CLI v5 manifest](cli-save.md#individual-table-border-segments) addresses the merge directly. [Node and Chromium tests](../../scripts/table-borders-parity.test.mjs) compare complete output bytes and verify all ten changed XML attributes for four segment edits.
+
+### Equalizing segment widths
+
+With `segments-v4`, setting the last differing width can turn a segmented side into a single border. For example, changing the lower segment of a 1 pt and 2 pt blue edge to 1 pt produces a 1 pt blue border. The file keeps its original cell structure and only the requested width attributes change.
+
+Parser checks every segment, including unchanged ones. Each visible physical stroke needs its own matching ordinary neighbor and any separate first-segment anchor line. All final strokes must agree in paint, width, dash and endpoints for the side to become uniform. Differently colored segments stay distinct at equal widths. Hidden gaps remain gaps. An incomplete or disputed set cannot justify a new uniform edge and fails validation with `save-candidate-invalid`.
+
+The prepared document keeps the requested edits. Reimport the saved bytes to see the new anchor border and discover the next targets. Identical strokes on all four sides can become a single cell stroke. A shared width that would also change unrelated sides of such a cell stays unavailable. Where the requirements for [shared widths](#shared-merged-border-widths) hold, use the new group for a subsequent edit. The old segment indices no longer identify independent targets on that side.
 
 ### Impress merged border observations
 

@@ -507,5 +507,25 @@ test("v5 edits separate segments on a grouped merge and rejects one-sided or sta
     assert.deepEqual(readResult(await run(borderArgs), 0).report.changes, dry.report.changes);
     const saved = readGeneratedZip(await readFile(join(dir, "out.pptx")));
     assert.deepEqual(saved.get("deck/z.xml"), readGeneratedZip(deck(strict, 19050, 38100)).get("deck/z.xml"));
+    await write([{ ...last, replacementEmu: 12700 }]);
+    const joinArgs = ["save", "source.pptx", "joined.pptx", ...borderArgs.slice(3)];
+    const joinedDry = readResult(await run([...joinArgs, "--dry-run"]), 0);
+    assert.equal(joinedDry.report.changes.length, 1);
+    await assert.rejects(readFile(join(dir, "joined.pptx")), { code: "ENOENT" });
+    assert.deepEqual(readResult(await run(joinArgs), 0).report.changes, joinedDry.report.changes);
+    const joined = readGeneratedZip(await readFile(join(dir, "joined.pptx")));
+    assert.deepEqual(joined.get("deck/z.xml"), readGeneratedZip(deck(strict, 12700, 12700)).get("deck/z.xml"));
+    const rebound = readResult(await run(["inspect", "joined.pptx", ...v5Inspection]), 0).tableEditCandidates;
+    assert.ok(!rebound.targets.some(t => t.field.kind === "segment-border-width"));
+    const [shared] = sharedTargets(rebound);
+    assert.deepEqual(shared.field, { kind: "shared-border-width", rowIndex: 0, cellIndex: 1, side: "right" });
+    const next = ["save", "joined.pptx", "next.pptx", ...borderArgs.slice(3)];
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256: rebound.sourceSha256, edits: [{ ...first, replacementEmu: 25400 }] }));
+    assert.equal(readResult(await run(next), 3).error.code, "table-edits-target-unbound");
+    await assert.rejects(readFile(join(dir, "next.pptx")), { code: "ENOENT" });
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256: rebound.sourceSha256, edits: [{ ...shared, replacementEmu: 25400 }] }));
+    readResult(await run(next), 0);
+    const updated = readGeneratedZip(await readFile(join(dir, "next.pptx")));
+    assert.deepEqual(updated.get("deck/z.xml"), readGeneratedZip(deck(strict, 25400, 25400)).get("deck/z.xml"));
   }
 });
