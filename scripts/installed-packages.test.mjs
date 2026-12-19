@@ -477,6 +477,26 @@ test("packed packages work in an isolated npm consumer through every declared en
       assert.equal(slot, 8);
       assert.equal(newParts.get(part).toString(), expected);
     }
+    const sharedInput = await readFile(path.join(repoRoot, "tests/fixtures/table-border-powerpoint-right.pptx"));
+    await writeFile(path.join(consumer, "cli-shared.pptx"), sharedInput);
+    const inspectShared = file => {
+      const result = invoke(["inspect", file, "--projection", "content", "--edit-save-profile", "text-runs-v3", "--table-values-v4", "--json"]);
+      assert.equal(result.status, 0, result.stderr);
+      const { version, sourceSha256, targets } = JSON.parse(result.stdout).tableEditCandidates;
+      assert.equal(version, "pptkit-table-edits-v4");
+      return { version, sourceSha256, targets: targets.filter(t => t.field.kind === "shared-border-width") };
+    };
+    const shared = inspectShared("cli-shared.pptx");
+    assert.deepEqual(shared.targets.map(t => [t.field.side, t.expectedEmu]), [["right", 28575], ["bottom", 25400]]);
+    await writeFile(path.join(consumer, "cli-shared.json"), JSON.stringify({
+      version: shared.version, sourceSha256: shared.sourceSha256, edits: [{ ...shared.targets[0], replacementEmu: 57150 }],
+    }));
+    const sharedArgs = ["save", "cli-shared.pptx", "cli-shared-out.pptx", "--mode", "edit", "--table-edits", "cli-shared.json", "--json"];
+    const sharedDry = invoke([...sharedArgs, "--dry-run"]); assert.equal(sharedDry.status, 0, sharedDry.stderr);
+    await assert.rejects(readFile(path.join(consumer, "cli-shared-out.pptx")), { code: "ENOENT" });
+    const sharedSave = invoke(sharedArgs); assert.equal(sharedSave.status, 0, sharedSave.stderr);
+    assert.deepEqual(JSON.parse(sharedSave.stdout).report.changes, JSON.parse(sharedDry.stdout).report.changes);
+    assert.deepEqual(inspectShared("cli-shared-out.pptx").targets.map(t => t.expectedEmu), [57150, 25400]);
     await writeFile(path.join(consumer, "cli-chart.json"), JSON.stringify({ version: "pptkit-authoring-v1", slides: [{ elements: [{ type: "chart", chartType: "bar", box: { x: 10, y: 20, width: 100, height: 80 }, categories: ["A", "B"], series: [{ name: "Series", values: [1, 2] }] }] }] }));
     const chartGenerated = invoke(["generate", "cli-chart.json", "cli-chart.pptx", "--json"]); assert.equal(chartGenerated.status, 0, chartGenerated.stderr);
     const descriptions = invoke(["validate", "cli-chart.json", "--check-descriptions", "--fail-on-missing-description", "--json"]); assert.equal(descriptions.status, 1, descriptions.stderr);

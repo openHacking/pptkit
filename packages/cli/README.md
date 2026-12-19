@@ -26,6 +26,7 @@ pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 -
 pptkit save deck.pptx edited.pptx --mode edit --table-edits table.json --json
 pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v2 --json
 pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v3 --json
+pptkit inspect deck.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v4 --json
 pptkit save deck.pptx chart-edited.pptx --mode edit --chart-edits charts.json --json
 pptkit save deck.pptx picture-edited.pptx --mode edit --picture-edit picture.json --picture-bytes image.gif --json
 pptkit save deck.pptx edited.pptx --mode edit --text-edits edits.json --dry-run --json

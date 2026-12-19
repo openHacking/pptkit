@@ -388,3 +388,35 @@ test("shared-v3 changes exactly five widths on the retained PowerPoint merge in 
   }, { input: Array.from(input), options, table });
   assert.deepEqual(actual, { bytes: Array.from(saved.bytes), targets, changes: saved.report.changes });
 });
+
+test("PowerPoint right border preview matches the black anchor despite two wider red continuations", async t => {
+  const input = await readFile(new URL("../tests/fixtures/table-border-powerpoint-right.pptx", import.meta.url));
+  const options = { ...profile, tableCellBorderWidthSaveProfile: "shared-v3" };
+  const session = await importPptx(input, options);
+  t.after(() => session.dispose());
+  const right = session.document.slides[1].elements[0].rows[0].cells[0].style.borders.right;
+  assert.equal(right.width, 2.25);
+  assert.equal(right.paint.color, "000000");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent((await renderPresentationToSvg(session.document)).slides[1].svg);
+  for (const row of [0, 1]) {
+    const edge = page.locator(`[data-pptkit-table-border="v:${row}:2"]`);
+    assert.equal(await edge.getAttribute("stroke-width"), "2.25");
+    assert.equal(await edge.getAttribute("stroke"), "#000000");
+  }
+  await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
+  const result = await page.evaluate(async ({ input, options, xml }) => {
+    const session = await PPTKit.importPptx(Uint8Array.from(input), options);
+    try {
+      const cells = new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS("*", "tc");
+      const sources = [0, 1, 4, 2, 5].map(i => {
+        const line = cells[i].getElementsByTagNameNS("*", i === 2 || i === 5 ? "lnL" : "lnR")[0];
+        return [line.getAttribute("w"), line.getElementsByTagNameNS("*", "solidFill")[0].firstElementChild.getAttribute("val")];
+      });
+      return { right: session.document.slides[1].elements[0].rows[0].cells[0].style.borders.right, sources };
+    } finally { session.dispose(); }
+  }, { input: Array.from(input), options, xml: readGeneratedZip(input).get("ppt/slides/slide2.xml").toString() });
+  assert.deepEqual(result, { right, sources: [["28575", "tx1"], ["76200", "FF0000"], ["76200", "FF0000"], ["28575", "tx1"], ["28575", "tx1"]] });
+});

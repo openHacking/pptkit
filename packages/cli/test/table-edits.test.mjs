@@ -353,3 +353,115 @@ test("PowerPoint round-join edits rebind across three CLI saves while a conflict
   }
   assert.deepEqual((await compareOpcPackages(native, bytes)).differences, []);
 });
+
+const v4Inspection = inspectionOptions.map(option => option === "--table-values" ? "--table-values-v4" : option);
+const sharedTargets = candidates => candidates.targets.filter(t => t.field.kind === "shared-border-width");
+
+test("v4 edits one shared PowerPoint edge across three rounds without exposing or changing other owners", async t => {
+  for (const [fixture, side, initial, stale, segments, facing] of [
+    ["right", "right", 28575, 76200, [1, 4], [2, 5]],
+    ["edit", "bottom", 57150, 63500, [3, 4], [6, 7]],
+  ]) {
+    const source = await readFile(new URL(`../../../tests/fixtures/table-border-powerpoint-${fixture}.pptx`, import.meta.url));
+    const { dir, run } = await setupSource(t, source);
+    let name = "source.pptx", bytes = source, width = initial, perimeter = stale;
+    for (const replacementEmu of [side === "right" ? 57150 : 38100, 25401, initial]) {
+      const observed = readResult(await run(["inspect", name, ...v4Inspection]), 0);
+      const { version, sourceSha256, targets } = observed.tableEditCandidates;
+      assert.equal(version, "pptkit-table-edits-v4");
+      if (fixture === "right" && name === "source.pptx") assert.equal(sourceSha256, "4704708a5790a3479d8f89d66acd24324238637675b6d26dbaada41e8629e531");
+      const matches = sharedTargets(observed.tableEditCandidates).filter(item => item.field.side === side);
+      assert.deepEqual(matches, [{ slideId: "source-slide-257", elementId: "source-slide-257-object-2",
+        field: { kind: "shared-border-width", rowIndex: 0, cellIndex: 0, side }, expectedEmu: width }]);
+      const owners = observed.report.tableCellBorderWidthSources.filter(t => t.field.sharedEdge?.side === side);
+      assert.deepEqual(owners.map(t => t.expectedEmu), [perimeter, perimeter, width, width, width]);
+      for (const { field, elementId } of owners) assert.ok(!targets.some(t => t.elementId === elementId && t.field.kind === "border-width" &&
+        t.field.rowIndex === field.rowIndex && t.field.cellIndex === field.cellIndex && t.field.side === field.side));
+      const output = `round-${replacementEmu}.pptx`, args = ["save", name, output, ...borderArgs.slice(3)];
+      await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [{ ...matches[0], replacementEmu }] }));
+      const dry = readResult(await run([...args, "--dry-run"]), 0);
+      assert.equal(dry.report.changes.length, 3);
+      await assert.rejects(readFile(join(dir, output)), { code: "ENOENT" });
+      assert.deepEqual(readResult(await run(args), 0).report.changes, dry.report.changes);
+      const saved = await readFile(join(dir, output)), before = readGeneratedZip(bytes), after = readGeneratedZip(saved);
+      assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+      for (const [part, payload] of before) {
+        if (part !== "ppt/slides/slide2.xml") { assert.deepEqual(after.get(part), payload, part); continue; }
+        let slot = -1, count = 0;
+        const expected = payload.toString().replace(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g, xml => {
+          slot++;
+          if (slot !== 0 && !segments.includes(slot) && !facing.includes(slot)) return xml;
+          const edge = side === "right" ? (facing.includes(slot) ? "L" : "R") : (facing.includes(slot) ? "T" : "B");
+          const token = `<a:ln${edge} w="${segments.includes(slot) ? perimeter : width}"`;
+          assert.ok(xml.includes(token));
+          count++;
+          return xml.replace(token, `<a:ln${edge} w="${replacementEmu}"`);
+        });
+        assert.equal(count, 5);
+        assert.equal(after.get(part).toString(), expected);
+      }
+      name = output; bytes = saved; width = perimeter = replacementEmu;
+    }
+    assert.deepEqual(await readFile(join(dir, "source.pptx")), source);
+  }
+});
+
+test("v4 rejects partial owner aliases, stale segment baselines and group injection before publishing mixed changes", async t => {
+  const { dir, run } = await setupSource(t, await readFile(new URL("../../../tests/fixtures/table-border-powerpoint-right.pptx", import.meta.url)));
+  const observed = readResult(await run(["inspect", "source.pptx", ...v4Inspection]), 0);
+  const { version, sourceSha256, targets } = observed.tableEditCandidates;
+  const right = sharedTargets(observed.tableEditCandidates).find(t => t.field.side === "right");
+  const good = { ...right, replacementEmu: 38100 };
+  const ordinary = { ...targets.find(t => t.field.kind === "border-width" && t.slideId === "source-slide-256"), replacementEmu: 25401 };
+  const invalid = "table-edits-invalid", unbound = "table-edits-target-unbound";
+  for (const [edit, code, manifest = version] of [
+    [good, invalid, "pptkit-table-edits-v3"],
+    [{ ...good, expectedEmu: 76200 }, "table-edits-baseline-mismatch"],
+    ...[0, -1, 1.5, 20116801, "38100"].map(replacementEmu => [{ ...good, replacementEmu }, invalid]),
+    ...[{ side: "all" }, { side: "left" }, { span: 2 }, { segmentIndex: 0 }, { members: [] }].map(extra =>
+      [{ ...good, field: { ...good.field, ...extra } }, invalid]),
+    [{ ...good, field: { ...good.field, kind: "border-width" } }, unbound],
+    [{ ...good, field: { kind: "border-width", rowIndex: 1, cellIndex: 0, side: "left" } }, unbound],
+    [{ ...good, field: { ...good.field, rowIndex: 1 } }, unbound],
+  ]) {
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version: manifest, sourceSha256, edits: [ordinary, edit] }));
+    assert.equal(readResult(await run(borderArgs), 3).error.code, code);
+    await assert.rejects(readFile(join(dir, "out.pptx")), { code: "ENOENT" });
+  }
+  for (const flag of ["--table-values", "--table-values-v2", "--table-values-v3", "--capabilities"]) {
+    assert.equal((await run(["inspect", "source.pptx", ...v4Inspection, flag])).exitCode, 2);
+  }
+  await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [good, good] }));
+  assert.equal(readResult(await run(borderArgs), 3).error.code, invalid);
+  const bottom = sharedTargets(observed.tableEditCandidates).find(t => t.field.side === "bottom");
+  await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [good, { ...bottom, replacementEmu: 12700 }, ordinary] }));
+  const text = observed.textEditCandidates.targets.find(t => t.expected === "Merged anchor");
+  await writeFile(join(dir, "text.json"), JSON.stringify({ version: observed.textEditCandidates.version, sourceSha256, edits: [{ ...text, replacement: "Edited" }] }));
+  const result = readResult(await run([...borderArgs, "--text-edits", "text.json"]), 0);
+  assert.equal(result.report.changes.length, 8);
+  const reopened = readResult(await run(["inspect", "out.pptx", ...v4Inspection]), 0);
+  assert.deepEqual(sharedTargets(reopened.tableEditCandidates).map(t => t.expectedEmu), [38100, 12700]);
+  assert.ok(reopened.textEditCandidates.targets.some(t => t.expected === "Edited"));
+});
+
+test("v4 follows compact indices in grouped rectangular merges for Strict and Transitional tables", async t => {
+  const slot = (attributes, side, width, text) => cell({ attributes, ...(text ? { text } : { body: "" }),
+    properties: `<a:tcPr><a:ln${side} w="${width}"><a:solidFill><a:srgbClr val="AA2233"/></a:solidFill></a:ln${side}></a:tcPr>` });
+  const deck = (strict, width, old = width) => tableBytes(group(table({ columns: [20, 20, 20, 40], rows: [
+    tableRow([cell({ text: "A" }), slot('gridSpan="2" rowSpan="3"', "R", width, "Merged"), slot('hMerge="1"', "R", old), slot("", "L", width, "One")]),
+    tableRow([cell({ text: "B" }), cell({ attributes: 'vMerge="1"', body: "" }), slot('hMerge="1" vMerge="1"', "R", old), slot("", "L", width, "Two")]),
+    tableRow([cell({ text: "C" }), cell({ attributes: 'vMerge="1"', body: "" }), slot('hMerge="1" vMerge="1"', "R", old), slot("", "L", width, "Three")], 10),
+  ] })), strict);
+  for (const strict of [false, true]) {
+    const { dir, run } = await setupSource(t, deck(strict, 12700, 50800));
+    const { tableEditCandidates: candidates } = readResult(await run(["inspect", "source.pptx", ...v4Inspection]), 0);
+    const { version, sourceSha256, targets } = candidates;
+    assert.equal(targets.filter(t => t.field.kind === "border-width").length, 0);
+    const shared = sharedTargets(candidates);
+    assert.deepEqual(shared.map(t => t.field), [{ kind: "shared-border-width", rowIndex: 0, cellIndex: 1, side: "right" }]);
+    await writeFile(join(dir, "table.json"), JSON.stringify({ version, sourceSha256, edits: [{ ...shared[0], replacementEmu: 19050 }] }));
+    assert.equal(readResult(await run(borderArgs), 0).report.changes.length, 4);
+    const saved = readGeneratedZip(await readFile(join(dir, "out.pptx")));
+    assert.deepEqual(saved.get("deck/z.xml"), readGeneratedZip(deck(strict, 19050)).get("deck/z.xml"));
+  }
+});

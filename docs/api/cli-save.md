@@ -93,6 +93,36 @@ Copy the version, digest and selected targets from `tableEditCandidates`. Keep t
 
 Row and compact cell indices address the logical anchor. A single edit may update several perimeter segments and matching anchor declarations. Inspect `report.tableCellBorderWidthSources` for those physical locations. Source-only details such as `segmentIndex`, `uniform` and `mergedAnchor` are rejected in manifests. Widths can share a transaction with dimensions, insets, fills, text layout and v3 text edits. Dry run checks the whole transaction, including changes that would collapse distinct edges into one stroke.
 
+## Shared table border widths
+
+Choose `--table-values-v4` to edit a complete shared edge with one manifest entry. This version uses [Parser shared-v3](table-text-save.md#shared-merged-border-widths). Existing flags and manifests keep their scopes. In v4, ordinary widths still use `border-width`. A grouped edge appears once as `shared-border-width` and its individual owners are unavailable as separate targets.
+
+```sh
+pptkit inspect source.pptx --projection content --edit-save-profile text-runs-v3 --table-values-v4 --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --table-edits table.json --json
+```
+
+Copy the digest, version and target from `tableEditCandidates` and add a positive integer `replacementEmu` up to 20,116,800. This example edits the [PowerPoint right-edge sample](../../tests/fixtures/table-border-powerpoint-right.pptx) from 2.25 to 4.5 pt.
+
+```json
+{
+  "version": "pptkit-table-edits-v4",
+  "sourceSha256": "4704708a5790a3479d8f89d66acd24324238637675b6d26dbaada41e8629e531",
+  "edits": [{
+    "slideId": "source-slide-257",
+    "elementId": "source-slide-257-object-2",
+    "field": { "kind": "shared-border-width", "rowIndex": 0, "cellIndex": 0, "side": "right" },
+    "expectedEmu": 28575,
+    "replacementEmu": 57150
+  }]
+}
+```
+
+The row and compact cell index identify the merged anchor. Only `bottom` and `right` can be grouped. The expected value comes from the anchor and facing cells. Continuation XML can still contain an older width. The captured file digest covers those declarations. Do not include a span, member list or physical source coordinates. Parser supplies all group members on each import.
+
+For an edge spanning N cells, a changed width produces N + 1 logical changes and updates 2N + 1 physical attributes together. This example produces three changes and updates five widths. Inspect the new file before editing again. A stale baseline, duplicate target or attempt to address a single grouped owner blocks the entire batch, including unrelated edits. Shared widths can be combined with other v4 fields and a v3 text manifest.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

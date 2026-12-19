@@ -46,7 +46,7 @@ A [PowerPoint edit](table-text-save.md#powerpoint-interactive-border-edits) left
 - The complete perimeter has one uniform visible stroke. The anchor has a different visible stroke with an explicit width.
 - Every facing cell is unmerged and has a direct stroke with explicit width matching the anchor in width, resolved color, opacity, dash and line ends.
 
-Parser reports the conflict at the anchor line and marks the preview as a fallback. The merged side and facing widths are unavailable for independent edits. The opt-in [shared-v3 profile](table-text-save.md#shared-merged-border-widths) can update them together. Other sides follow the usual binding rules. Missing or disagreeing neighbors leave the existing perimeter projection unchanged. The PowerPoint file demonstrates the bottom case. The symmetric right case has synthetic coverage. Layout's shared edge rules are unchanged.
+Parser reports the conflict at the anchor line and marks the preview as a fallback. The merged side and facing widths are unavailable for independent edits. The opt-in [shared-v3 profile](table-text-save.md#shared-merged-border-widths) can update them together. Other sides follow the usual binding rules. Missing or disagreeing neighbors leave the existing perimeter projection unchanged. The PowerPoint files demonstrate the [bottom](table-text-save.md#powerpoint-interactive-border-edits) and [right](cli-save.md#shared-table-border-widths) cases. In the latter, the anchor and neighbors store 2.25 pt black lines while both continuation slots retain 6 pt red lines. Layout's shared edge rules are unchanged.
 
 ## Evidence and limits
 

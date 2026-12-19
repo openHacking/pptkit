@@ -236,7 +236,7 @@ Each `tableCellBorderWidthSources` entry identifies a physical attribute. The ro
 
 ### Shared merged border widths
 
-Use `tableCellBorderWidthSaveProfile: "shared-v3"` with content projection and `editSaveProfile: "text-runs-v3"`. The [typed example](../examples/table-shared-width.ts) edits a shared edge of a top-level table. Older profiles and CLI table manifests keep their previous behavior.
+Use `tableCellBorderWidthSaveProfile: "shared-v3"` with content projection and `editSaveProfile: "text-runs-v3"`. The [typed example](../examples/table-shared-width.ts) edits a shared edge of a top-level table. The [CLI v4 manifest](cli-save.md#shared-table-border-widths) exposes each group as one target. Older profiles and manifests keep their previous behavior.
 
 This profile groups bottom and right edges of merges spanning at least two rows and two columns. The anchor and every facing ordinary cell must agree on a visible direct stroke. The complete, uniform perimeter can agree or carry a different visible stroke, as in the [PowerPoint sample](#powerpoint-interactive-border-edits). Every width needs its own direct source. A missing binding or a uniform four-sided Core stroke on any participant withholds the entire group. Other edges follow the merged-v2 rules.
 
