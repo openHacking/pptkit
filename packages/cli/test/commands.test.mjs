@@ -2373,3 +2373,111 @@ test('CLI v8 creates decimal and ordinary real values without inventing currency
 test('CLI v8 mixes both exact types with text, title and visibility atomically',async t=>{
  const data=metadataFixture();data.add('core','<d:title>Original</d:title>');data.add('custom',custom(2,'cy','1.2500','name="Currency"')+custom(3,'decimal','0.1','name="Decimal"'));data.parts['deck/z.xml']=data.p('sld',`<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name="Root"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shape({id:'2',txBox:true,text:body()})}</p:spTree></p:cSld>`,`xmlns:a="${data.A}" show="0"`);const f=await fixture(t,encodeMetadata(data)),inspected=await runCliAsync(['inspect','source.pptx','--projection','content','--edit-save-profile','text-runs-v3','--text-values','--metadata-values','--visibility-values','--custom-property-values','--custom-property-currency','--custom-property-decimal','--json'],f.options);assert.equal(inspected.exitCode,0,inspected.output);const r=decode(inspected),manifest=(c,edits)=>({version:c.version,sourceSha256:c.sourceSha256,edits}),c=r.customPropertyEditCandidates,m=r.metadataEditCandidates,v=r.visibilityEditCandidates,tx=r.textEditCandidates;const edits=[{...c.targets.find(p=>p.expected.name==='Currency'),replacement:'0.5'},{...c.targets.find(p=>p.expected.name==='Decimal'),replacement:'9007199254740993.0001'}];const files=[['both.json',{...manifest(c,edits),additions:[{name:'New',type:'decimal',value:'0.2'}]}],['metadata.json',manifest(m,[{...m.targets.find(p=>p.field==='title'),replacement:'New title'}])],['visibility.json',manifest(v,[{...v.targets[0],replacement:false}])],['text.json',manifest(tx,[{...tx.targets[0],replacement:'New text'}])]];for(const [name,value] of files)await writeFile(path.join(f.directory,name),JSON.stringify(value));const args=['save','source.pptx','out.pptx','--mode','edit','--custom-property-edits','both.json','--metadata-edits','metadata.json','--visibility-edits','visibility.json','--text-edits','text.json','--json'];await writeFile(path.join(f.directory,'metadata.json'),JSON.stringify({...files[1][1],sourceSha256:'0'.repeat(64)}));const bad=await runCliAsync(args,f.options);assert.equal(bad.exitCode,3);await assert.rejects(readFile(path.join(f.directory,'out.pptx')),{code:'ENOENT'});await writeFile(path.join(f.directory,'metadata.json'),JSON.stringify(files[1][1]));const saved=await runCliAsync(args,f.options);assert.equal(saved.exitCode,0,saved.output);const session=await importPptx(await readFile(path.join(f.directory,'out.pptx')),{projection:'content',customCurrencyProjection:'exact-save-v3',customDecimalProjection:'exact-save-v3',customPropertySaveProfile:'create-and-append-v5'});try{assert.deepEqual(session.document.metadata.customProperties.map(p=>p.value),[.5,'9007199254740993.0001','0.2']);assert.equal(session.document.metadata.title,'New title');assert.equal(session.document.slides[0].hidden,false);assert.equal(session.document.slides[0].elements[0].content[0].runs[0].text,'New text');}finally{session.dispose();}
 });
+
+const additionalOptions = ["--projection", "content", "--metadata-values", "--metadata-additional", "--json"];
+const additionalValues = {
+  identifier: "0007", version: "01.00", category: "Review & QA", contentStatus: "",
+  lastModifiedBy: "张三", lastPrintedAt: "2024-02-29T12:34:56.123Z",
+};
+
+for (const strict of [false, true]) test(`metadata v18 edits all 16 fields and composes with custom properties across three reopens (strict=${strict})`, async t => {
+  const data = await fixture(t, encodeMetadata(metadataFixture(strict)));
+  const initial = {
+    ...additionalValues, title: "Title", author: "Owner", company: "Company", subject: "Subject", description: "Desc",
+    language: "de-DE", keywords: "one", revision: 9, createdAt: "2023-11-30T00:00:00.000Z", modifiedAt: "2024-01-31T12:30:00.000Z",
+  };
+  let input = "source.pptx", bytes = data.bytes;
+  const expected = {};
+  for (const changes of [initial, Object.fromEntries(Object.keys(additionalValues).map(key => [key, null])), { ...additionalValues, category: "", contentStatus: "Approved", version: "02.00" }]) {
+    const inspection = await runCliAsync(["inspect", input, ...additionalOptions, "--metadata-default-remove",
+      "--custom-property-values", "--custom-property-additions", "--custom-property-create"], data.options);
+    assert.equal(inspection.exitCode, 0, inspection.output);
+    const { metadataEditCandidates: meta, customPropertyEditCandidates: custom } = decode(inspection);
+    assert.equal(meta.version, "pptkit-metadata-edits-v18");
+    assert.equal(meta.sourceSha256, sha(bytes));
+    assert.equal(meta.targets.length, 16);
+    assert.equal(meta.unboundCount, 0);
+    const edits = Object.entries(changes).map(([field, replacement]) => {
+      const target = meta.targets.find(row => row.field === field);
+      assert.equal(target.expected, expected[field] ?? null, field);
+      if (replacement === null) assert.ok(meta.removableFields.includes(field));
+      return { ...target, replacement };
+    });
+    await writeFile(path.join(data.directory, "edit.json"), JSON.stringify({ version: meta.version, sourceSha256: meta.sourceSha256, edits }));
+    const extra = [];
+    if (changes === initial) {
+      await writeFile(path.join(data.directory, "custom.json"), JSON.stringify({
+        version: custom.version, sourceSha256: custom.sourceSha256, edits: [], additions: [{ name: "Count", type: "integer", value: "3" }],
+      }));
+      extra.push("--custom-property-edits", "custom.json");
+    }
+    const output = "next-" + input;
+    const args = ["save", input, output, "--mode", "edit", "--metadata-edits", "edit.json", ...extra, "--json"];
+    const dry = await runCliAsync([...args, "--dry-run"], data.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    await assert.rejects(readFile(path.join(data.directory, output)), { code: "ENOENT" });
+    const saved = await runCliAsync(args, data.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+    const next = await readFile(path.join(data.directory, output));
+    const after = readGeneratedZip(next);
+    for (const [name, payload] of readGeneratedZip(bytes)) {
+      if (name === "pptkit-core-properties-1.xml" || changes === initial && ["_rels/.rels", "[Content_Types].xml"].includes(name)) continue;
+      assert.deepEqual(after.get(name), payload, name);
+    }
+    Object.assign(expected, changes);
+    const reopened = await importPptx(next, { projection: "structure", corePropertyProjection: "additional-v1" });
+    try {
+      for (const [field, value] of Object.entries(expected)) assert.deepEqual(reopened.document.metadata[field], field === "keywords" ? [value] : value ?? undefined, field);
+      assert.equal(reopened.document.metadata.customProperties[0].value, 3);
+    } finally { reopened.dispose(); }
+    bytes = next;
+    input = output;
+  }
+});
+
+test("metadata v18 binds canonical timestamps, preserves unbound source text and rejects invalid transactions", async t => {
+  const f = metadataFixture();
+  const raw = "<c:category>A<!--retain-->B</c:category><c:lastPrinted>2024-02-29T15:34:56.1230+03:00</c:lastPrinted>";
+  f.add("core", raw + "<c:version>01.00</c:version><d:identifier>0007</d:identifier>");
+  const data = await fixture(t, encodeMetadata(f));
+  const inspect = ["inspect", "source.pptx", ...additionalOptions];
+  for (const flag of ["--json", "--metadata-values", "content"]) {
+    const result = await runCliAsync(inspect.filter(arg => arg !== flag && (flag !== "content" || arg !== "--projection")), data.options);
+    assert.equal(result.exitCode, 2, result.output);
+  }
+  const standard = decode(await runCliAsync(inspect.filter(arg => arg !== "--metadata-additional"), data.options)).metadataEditCandidates;
+  assert.equal(standard.version, "pptkit-metadata-edits-v1");
+  assert.ok(standard.targets.every(row => !(row.field in additionalValues)));
+  const meta = decode(await runCliAsync(inspect, data.options)).metadataEditCandidates;
+  assert.equal(meta.unboundCount, 1);
+  assert.ok(!meta.targets.some(row => row.field === "category"));
+  const version = { field: "version", expected: "01.00", replacement: "02.00" };
+  const print = { ...meta.targets.find(row => row.field === "lastPrintedAt"), replacement: "2024-03-01T00:00:00.000Z" };
+  assert.equal(print.expected, additionalValues.lastPrintedAt);
+  const base = { version: meta.version, sourceSha256: meta.sourceSha256, edits: [version] };
+  const save = async manifest => {
+    await writeFile(path.join(data.directory, "edit.json"), JSON.stringify(manifest));
+    return runCliAsync(["save", "source.pptx", "output.pptx", "--mode", "edit", "--metadata-edits", "edit.json", "--json"], data.options);
+  };
+  for (const [manifest, error] of [
+    [{ ...base, version: "pptkit-metadata-edits-v17" }, "metadata-edits-invalid"],
+    [{ ...base, version: "pptkit-metadata-edits-v018" }, "metadata-edits-invalid"],
+    [{ ...base, sourceSha256: "0".repeat(64) }, "metadata-edits-source-mismatch"],
+    [{ ...base, edits: [version, { ...print, expected: "2001-01-01T00:00:00.000Z" }] }, "metadata-edits-baseline-mismatch"],
+    [{ ...base, edits: [version, { field: "category", expected: "AB", replacement: null }] }, "metadata-edits-target-unbound"],
+    ...[version, { ...version, field: "__proto__" }, { ...version, field: "identifier", replacement: 7 },
+      { ...print, replacement: "2024-02-30T00:00:00.000Z" }, { ...print, replacement: "2024-01-01T00:00:00Z" },
+      { ...print, expected: "2024-02-29T15:34:56.123+03:00" }].map(edit => [{ ...base, edits: [version, edit] }, "metadata-edits-invalid"]),
+  ]) {
+    const result = await save(manifest);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, error);
+    await assert.rejects(readFile(path.join(data.directory, "output.pptx")), { code: "ENOENT" });
+  }
+  const saved = await save(base);
+  assert.equal(saved.exitCode, 0, saved.output);
+  const after = readGeneratedZip(await readFile(path.join(data.directory, "output.pptx")));
+  assert.equal(after.get("inventory/core.data").toString(), f.core(raw + "<c:version>02.00</c:version><d:identifier>0007</d:identifier>"));
+  assert.deepEqual(await readFile(path.join(data.directory, "source.pptx")), data.bytes);
+});

@@ -18,7 +18,7 @@ export async function rebuildSave(
   const session = await importPptx(bytes, {
     ...(signal ? { signal } : {}), zipLimits: { maxInputBytes: command.maxInputBytes },
     projection: "content", sectionProjection: "collection-v2", audioProjection: "wave-pcm-v1", videoProjection: "iso-bmff-v1",
-    customDecimalProjection: "exact-v1", fieldTextProfile: "date-time-and-number-v1",
+    corePropertyProjection: "additional-v1", customDecimalProjection: "exact-v1", fieldTextProfile: "date-time-and-number-v1",
   });
   try {
     const prepared = await session.prepareSave({ mode: "rebuild", ...(signal ? { signal } : {}) });

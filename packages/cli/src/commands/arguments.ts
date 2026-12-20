@@ -1,3 +1,4 @@
+import { metadataProfiles, type MetadataProfile } from "./metadata-profiles.js";
 import { DEFAULT_ZIP_LIMITS, DEFAULT_NOTES_INSPECTION_LIMITS } from "@pptkit/pptx-parser";
 import type { OpcComparisonProfile, PptxImportOptions, PptxNotesInspectionLimits } from "@pptkit/pptx-parser";
 export const HELP = `PPTKit CLI
@@ -77,6 +78,7 @@ Options:
   --metadata-keywords-remove Request v15 keyword removal (requires metadata-values)
   --metadata-revision-remove Request v16 revision removal (requires metadata-values)
   --metadata-default-remove  Request v17 defaulted metadata removal (requires metadata-values)
+  --metadata-additional      Request v18 additional core properties (requires metadata-values)
   --custom-property-values  Include bound custom scalar values (inspect JSON only)
   --custom-property-currency Request exact currency values (v6; v8 with decimal) (requires custom-property-values)
   --custom-property-decimal Request exact decimal edits (v7; v8 with currency) (requires custom-property-values)
@@ -134,23 +136,7 @@ export interface Command {
   nameValues: boolean;
   decorativeValues: boolean;
   visibilityValues: boolean;
-  metadataValues: boolean;
-  metadataRevision: boolean;
-  metadataKeywords: boolean;
-  metadataCompany: boolean;
-  metadataInsert: boolean;
-  metadataDates: boolean;
-  metadataDateInsert: boolean;
-  metadataCreate: boolean;
-  metadataRevisionInsert: boolean;
-  metadataKeywordsInsert: boolean;
-  metadataCompanyInsert: boolean;
-  metadataExtendedCreate: boolean;
-  metadataRemove: boolean;
-  metadataDateRemove: boolean;
-  metadataKeywordsRemove: boolean;
-  metadataRevisionRemove: boolean;
-  metadataDefaultRemove: boolean;
+  metadataProfile: MetadataProfile | undefined;
   customPropertyValues: boolean;
   customPropertyCurrency: boolean;
   customPropertyDecimal: boolean;
@@ -191,7 +177,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
     if (!positional && value === "--") { positional = true; continue; }
     if (!positional && value.startsWith("-")) {
       if (options.has(value)) return usage("Duplicate option.");
-      if (["--json", "--capabilities", "--package-summary", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--table-values-v3", "--table-values-v4", "--table-values-v5", "--table-values-v6", "--table-values-v7", "--table-values-v8", "--table-values-v9", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", "--metadata-values", "--metadata-revision", "--metadata-keywords", "--metadata-company", "--metadata-insert", "--metadata-dates", "--metadata-date-insert", "--metadata-create", "--metadata-revision-insert", "--metadata-keywords-insert", "--metadata-company-insert", "--metadata-extended-create", "--metadata-remove", "--metadata-date-remove", "--metadata-keywords-remove", "--metadata-revision-remove", "--metadata-default-remove", "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
+      if (["--json", "--capabilities", "--package-summary", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--table-values-v3", "--table-values-v4", "--table-values-v5", "--table-values-v6", "--table-values-v7", "--table-values-v8", "--table-values-v9", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", ...metadataProfiles.map(profile => profile.flag), "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
       if (!flags.has(value)) return usage("Unknown option. Use --help.");
       const next = args[++i]; if (!next || next.startsWith("--")) return usage("Option requires a value.");
       options.set(value, next);
@@ -252,28 +238,14 @@ export function parseCommand(args: readonly string[]): Command | undefined {
   if (options.has("--decorative-values") && (kind !== "inspect" || !options.has("--json") || projection !== "content" || options.has("--capabilities") || edit !== undefined && edit !== "text-runs-v3" || pictureProfile !== undefined || preview !== undefined || text !== undefined)) return usage("--decorative-values requires JSON content inspection without incompatible profiles; text inspection must use text-runs-v3.");
   if (options.has("--visibility-values") && (kind !== "inspect" || !options.has("--json") || projection !== "content" || options.has("--capabilities") || pictureProfile !== undefined || preview !== undefined || text !== undefined)) return usage("--visibility-values requires JSON content inspection without incompatible profiles.");
   if (options.has("--metadata-values") && (kind !== "inspect" || !options.has("--json") || projection !== "content" || options.has("--capabilities") || pictureProfile !== undefined || preview !== undefined || text !== undefined)) return usage("--metadata-values requires JSON content inspection without incompatible profiles.");
-  if (options.has("--metadata-default-remove") && !options.has("--metadata-values")) return usage("--metadata-default-remove requires --metadata-values.");
-  if (options.has("--metadata-revision-remove") && !options.has("--metadata-values")) return usage("--metadata-revision-remove requires --metadata-values.");
-  if (options.has("--metadata-keywords-remove") && !options.has("--metadata-values")) return usage("--metadata-keywords-remove requires --metadata-values.");
-  if (options.has("--metadata-date-remove") && !options.has("--metadata-values")) return usage("--metadata-date-remove requires --metadata-values.");
-  if (options.has("--metadata-remove") && !options.has("--metadata-values")) return usage("--metadata-remove requires --metadata-values.");
-  if (options.has("--metadata-extended-create") && !options.has("--metadata-values")) return usage("--metadata-extended-create requires --metadata-values.");
-  if (options.has("--metadata-company-insert") && !options.has("--metadata-values")) return usage("--metadata-company-insert requires --metadata-values.");
-  if (options.has("--metadata-keywords-insert") && !options.has("--metadata-values")) return usage("--metadata-keywords-insert requires --metadata-values.");
-  if (options.has("--metadata-revision-insert") && !options.has("--metadata-values")) return usage("--metadata-revision-insert requires --metadata-values.");
-  if (options.has("--metadata-create") && !options.has("--metadata-values")) return usage("--metadata-create requires --metadata-values.");
-  if (options.has("--metadata-date-insert") && !options.has("--metadata-values")) return usage("--metadata-date-insert requires --metadata-values.");
-  if (options.has("--metadata-dates") && !options.has("--metadata-values")) return usage("--metadata-dates requires --metadata-values.");
-  if (options.has("--metadata-insert") && !options.has("--metadata-values")) return usage("--metadata-insert requires --metadata-values.");
-  if (options.has("--metadata-company") && !options.has("--metadata-values")) return usage("--metadata-company requires --metadata-values.");
-  if (options.has("--metadata-keywords") && !options.has("--metadata-values")) return usage("--metadata-keywords requires --metadata-values.");
-  if (options.has("--metadata-revision") && !options.has("--metadata-values")) return usage("--metadata-revision requires --metadata-values.");
+  const metadataProfile = metadataProfiles.filter(profile => options.has(profile.flag)).at(-1);
+  if (metadataProfile && !options.has("--metadata-values")) return usage(`${metadataProfile.flag} requires --metadata-values.`);
   if (options.has("--custom-property-values") && (kind !== "inspect" || !options.has("--json") || projection !== "content" || options.has("--capabilities") || pictureProfile !== undefined || preview !== undefined || text !== undefined)) return usage("--custom-property-values requires JSON content inspection without incompatible profiles.");
   if ((options.has("--custom-property-names") || options.has("--custom-property-deletions") || options.has("--custom-property-additions")) && !options.has("--custom-property-values")) return usage("Custom property names/deletions require --custom-property-values.");
   if (options.has("--custom-property-currency") && (!options.has("--custom-property-values") || chartProfile !== undefined || ["--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--chart-values", "--description-values", "--name-values", "--decorative-values"].some(option => options.has(option)))) return usage("--custom-property-currency requires --custom-property-values and compatible text, metadata or visibility profiles.");
   if (options.has("--custom-property-decimal") && (!options.has("--custom-property-values") || chartProfile !== undefined || ["--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--chart-values", "--description-values", "--name-values", "--decorative-values"].some(option => options.has(option)))) return usage("--custom-property-decimal requires --custom-property-values and compatible text, metadata or visibility profiles.");
   if (options.has("--custom-property-create") && !options.has("--custom-property-additions")) return usage("--custom-property-create requires --custom-property-additions.");
-  return { kind, files, json: options.has("--json"), validateExport: options.has("--export"), failOnExportWarning: options.has("--fail-on-export-warning"), imageDiagnostics: options.has("--image-diagnostics"), validateImageData: options.has("--validate-image-data"), checkDescriptions: options.has("--check-descriptions"), descriptionOccurrences: options.has("--description-occurrences"), failOnMissingDescription: options.has("--fail-on-missing-description"), checkContrast: options.has("--check-contrast"), failOnContrast: options.has("--fail-on-contrast"), textValues: options.has("--text-values"), ...(tableValues ? { tableValues } : {}), chartValues: options.has("--chart-values"), descriptionValues: options.has("--description-values"), nameValues: options.has("--name-values"), decorativeValues: options.has("--decorative-values"), visibilityValues: options.has("--visibility-values"), metadataValues: options.has("--metadata-values"), metadataRevision: options.has("--metadata-revision"), metadataKeywords: options.has("--metadata-keywords"), metadataCompany: options.has("--metadata-company"), metadataInsert: options.has("--metadata-insert"), metadataDates: options.has("--metadata-dates"), metadataDateInsert: options.has("--metadata-date-insert"), metadataCreate: options.has("--metadata-create"), metadataRevisionInsert: options.has("--metadata-revision-insert"), metadataKeywordsInsert: options.has("--metadata-keywords-insert"), metadataCompanyInsert: options.has("--metadata-company-insert"), metadataExtendedCreate: options.has("--metadata-extended-create"), metadataRemove: options.has("--metadata-remove"), metadataDateRemove: options.has("--metadata-date-remove"), metadataKeywordsRemove: options.has("--metadata-keywords-remove"), metadataRevisionRemove: options.has("--metadata-revision-remove"), metadataDefaultRemove: options.has("--metadata-default-remove"), customPropertyValues: options.has("--custom-property-values"), customPropertyCurrency: options.has("--custom-property-currency"), customPropertyDecimal: options.has("--custom-property-decimal"), customPropertyNames: options.has("--custom-property-names"), customPropertyDeletions: options.has("--custom-property-deletions"), customPropertyAdditions: options.has("--custom-property-additions"), customPropertyCreate: options.has("--custom-property-create"), dryRun: options.has("--dry-run"), projection, profile,
+  return { kind, files, json: options.has("--json"), validateExport: options.has("--export"), failOnExportWarning: options.has("--fail-on-export-warning"), imageDiagnostics: options.has("--image-diagnostics"), validateImageData: options.has("--validate-image-data"), checkDescriptions: options.has("--check-descriptions"), descriptionOccurrences: options.has("--description-occurrences"), failOnMissingDescription: options.has("--fail-on-missing-description"), checkContrast: options.has("--check-contrast"), failOnContrast: options.has("--fail-on-contrast"), textValues: options.has("--text-values"), ...(tableValues ? { tableValues } : {}), chartValues: options.has("--chart-values"), descriptionValues: options.has("--description-values"), nameValues: options.has("--name-values"), decorativeValues: options.has("--decorative-values"), visibilityValues: options.has("--visibility-values"), metadataProfile, customPropertyValues: options.has("--custom-property-values"), customPropertyCurrency: options.has("--custom-property-currency"), customPropertyDecimal: options.has("--custom-property-decimal"), customPropertyNames: options.has("--custom-property-names"), customPropertyDeletions: options.has("--custom-property-deletions"), customPropertyAdditions: options.has("--custom-property-additions"), customPropertyCreate: options.has("--custom-property-create"), dryRun: options.has("--dry-run"), projection, profile,
     ...(options.has("--output") ? { previewOutput: options.get("--output")! } : {}),
     ...(options.has("--asset-base") ? { assetBase: options.get("--asset-base")! } : {}),
     ...(kind === "preview" ? { slideNumber: options.get("--slide") === "all" ? "all" as const : integer("--slide", 1, 1, 1000000), previewInput } : {}),

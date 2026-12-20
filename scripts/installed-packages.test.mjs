@@ -382,6 +382,7 @@ test("packed packages work in an isolated npm consumer through every declared en
     await writeFile(path.join(consumer, "cli-metadata.json"), JSON.stringify({ version: metadata.version, sourceSha256: metadata.sourceSha256, edits: [{ ...title, replacement: "Installed metadata" }] }));
     const metadataSave = invoke(["save", "cli-generated.pptx", "cli-metadata.pptx", "--mode", "edit", "--metadata-edits", "cli-metadata.json", "--json"]); assert.equal(metadataSave.status, 0, metadataSave.stderr);
     const metadataReopen = invoke(["inspect", "cli-metadata.pptx", "--projection", "content", "--metadata-values", "--json"]); assert.equal(metadataReopen.status, 0, metadataReopen.stderr); assert.equal(JSON.parse(metadataReopen.stdout).metadataEditCandidates.targets.find(item => item.field === "title").expected, "Installed metadata");
+    await checkInstalledMetadataEdits(consumer, invoke);
     const descriptionInspection = invoke(["inspect", "cli-generated.pptx", "--projection", "content", "--description-values", "--name-values", "--json"]);
     assert.equal(descriptionInspection.status, 0, descriptionInspection.stderr); const description = JSON.parse(descriptionInspection.stdout).descriptionEditCandidates;
     assert.equal(description.targets.length, 1); await writeFile(path.join(consumer, "cli-description.json"), JSON.stringify({ version: description.version, sourceSha256: description.sourceSha256, edits: [{ ...description.targets[0], replacement: "Installed alt" }] }));
@@ -821,3 +822,35 @@ test("packed packages work in an isolated npm consumer through every declared en
     }, Buffer.from(graphFixture).toString("base64")), 1);
   });
 });
+
+async function checkInstalledMetadataEdits(consumer, invoke) {
+  const initialProperties = { identifier: "0007", version: "01.00", lastPrintedAt: "2024-02-29T12:34:56.123Z" };
+  await writeFile(path.join(consumer, "properties.json"), JSON.stringify({
+    version: "pptkit-authoring-v1", presentation: { metadata: initialProperties }, slides: [{}],
+  }));
+  const created = invoke(["generate", "properties.json", "properties.pptx", "--json"]);
+  assert.equal(created.status, 0, created.stderr);
+  const inspectProperties = file => {
+    const result = invoke(["inspect", file, "--projection", "content", "--metadata-values", "--metadata-additional", "--json"]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).metadataEditCandidates;
+  };
+  const candidates = inspectProperties("properties.pptx");
+  assert.equal(candidates.version, "pptkit-metadata-edits-v18");
+  const values = report => Object.fromEntries(report.targets.map(({ field, expected }) => [field, expected]));
+  for (const [field, value] of Object.entries(initialProperties)) assert.equal(values(candidates)[field], value);
+  const replacements = { category: "QA", version: "02.00", lastPrintedAt: null };
+  await writeFile(path.join(consumer, "properties-edits.json"), JSON.stringify({
+    version: candidates.version, sourceSha256: candidates.sourceSha256,
+    edits: Object.entries(replacements).map(([field, replacement]) => ({ field, expected: values(candidates)[field], replacement })),
+  }));
+  const saveProperties = ["save", "properties.pptx", "approved.pptx", "--mode", "edit", "--metadata-edits", "properties-edits.json", "--json"];
+  const dryProperties = invoke([...saveProperties, "--dry-run"]);
+  assert.equal(dryProperties.status, 0, dryProperties.stderr);
+  await assert.rejects(stat(path.join(consumer, "approved.pptx")), { code: "ENOENT" });
+  const approved = invoke(saveProperties);
+  assert.equal(approved.status, 0, approved.stderr);
+  const afterProperties = values(inspectProperties("approved.pptx"));
+  assert.equal(afterProperties.identifier, "0007");
+  for (const [field, value] of Object.entries(replacements)) assert.equal(afterProperties[field], value);
+}

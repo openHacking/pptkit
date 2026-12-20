@@ -9,7 +9,7 @@ pptkit save source.pptx rebuilt.pptx --mode rebuild --dry-run --json
 pptkit save source.pptx rebuilt.pptx --mode rebuild --accept-rebuild "$reviewed_sha256" --json
 ```
 
-Rebuild regenerates the captured source using the [Parser rebuild profile](import-session.md#save-workflow). CLI enables the native section collection, exact decimal custom properties, native page-number and date/time fields, and the bounded embedded PCM WAVE and MP4 projections. To review eligible omissions and diagnostics, run the first command and inspect `report.losses` and `report.diagnostics`. A ready plan with losses includes a lowercase `approvalSha256` in the JSON envelope and shows the corresponding option in human-readable output. Set `reviewed_sha256` to that value after reviewing the complete loss list. A ready plan with an empty loss list can be published by running the second command without `--accept-rebuild`.
+Rebuild regenerates the captured source using the [Parser rebuild profile](import-session.md#save-workflow). CLI enables the native section collection, [additional core properties](core-metadata-save.md#additional-core-properties), exact decimal custom properties, native page-number and date/time fields, and the bounded embedded PCM WAVE and MP4 projections. To review eligible omissions and diagnostics, run the first command and inspect `report.losses` and `report.diagnostics`. A ready plan with losses includes a lowercase `approvalSha256` in the JSON envelope and shows the corresponding option in human-readable output. Set `reviewed_sha256` to that value after reviewing the complete loss list. A ready plan with an empty loss list can be published by running the second command without `--accept-rebuild`.
 
 Publishing prepares the current source again. The approval digest covers the captured source bytes, exact output bytes and complete ordered loss records, excluding the Parser's process-local loss IDs. The destination path is independent of the digest, so a failed create can be retried at a new path. After digest verification, CLI passes the current plan and its current loss IDs through the same create-only file adapter. Parser owns projection, candidate verification and publication guards. The rebuild command accepts no edit manifests and uses the captured local source and embedded resources.
 
@@ -300,6 +300,32 @@ Use `--metadata-values --metadata-remove` to request `pptkit-metadata-edits-v13`
 
 `--metadata-values --metadata-default-remove` requests v17 and additionally permits removal of eligible `title`, `author` and `language` using their exact string `expected` and `replacement: null`. The operation is explicit even when the source equals its normalized default. A [LibreOfficeDev comparison](../testing/metadata-default-remove-libreoffice.md) covers one sample; PowerPoint and interactive behavior remain unverified.
 
+### Additional core properties
+
+Use `--metadata-values --metadata-additional` to request `pptkit-metadata-edits-v18`. It includes v17 and adds `category`, `contentStatus`, `identifier`, `lastModifiedBy`, `version` and `lastPrintedAt`. The first five are strings. Keep identifiers and versions quoted to preserve leading zeros. Print times use canonical UTC milliseconds, for example `2024-02-29T12:34:56.123Z`. Unrepresentable print times remain source-only. The original date spelling survives an unrelated edit.
+
+The manifest accepts 1–16 distinct fields. Copy each target's `expected` exactly. A null baseline indicates an eligible insertion. Set `replacement` to null only for fields in `removableFields`. An empty string keeps an empty string property. A changed source digest or stale baseline rejects the entire batch, including any companion manifests. Older versions retain their field sets. When combining metadata inspection switches, the highest requested version wins.
+
+The following example prepares an approval status and a version label. Run the final command after checking the dry-run report. The top-level `version` identifies the manifest format. The edit with `field: "version"` changes the document label.
+
+```sh
+pptkit inspect source.pptx --projection content --metadata-values --metadata-additional --json > inspected.json
+node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const { metadataEditCandidates: plan } = JSON.parse(readFileSync("inspected.json", "utf8"));
+const edits = Object.entries({ contentStatus: "Approved", version: "02.00" }).map(([field, replacement]) => {
+  const target = plan.targets.find(item => item.field === field);
+  if (!target) throw Error("Unavailable field " + field);
+  return { ...target, replacement };
+});
+writeFileSync("edits.json", JSON.stringify({ version: plan.version, sourceSha256: plan.sourceSha256, edits }), { flag: "wx" });
+JS
+pptkit save source.pptx approved.pptx --mode edit --metadata-edits edits.json --dry-run --json
+pptkit save source.pptx approved.pptx --mode edit --metadata-edits edits.json --json
+```
+
+### Picture replacement
+
 For a single [source-bound picture replacement](picture-edit-save.md), use `--picture-edit picture.json --picture-bytes replacement.gif`. The manifest is an object with `version: "pptkit-picture-edit-v1"`, `sourceSha256`, `replacementSha256`, `slideId`, `elementId`, `expectedAssetId`, `mimeType`, `width` and `height`. Both hashes are exact lowercase SHA-256 of the captured files. MIME must be `image/png`, `image/jpeg` or `image/gif`, and dimensions must be positive safe integers matching the actual image. Use `inspect --projection content --picture-source-profile embedded-v1 --json` for the picture identity and asset ID. The replacement is a separately named local file, read as a bounded regular-file snapshot; all three captured inputs and hashes appear in the success report. Slide-root and mapped grouped pictures are supported. The Parser verifies the actual replacement, source closure and candidate before publication; its JPEG validation does not fully decode pixels, and native appearance is not guaranteed.
 
 ```json
@@ -316,6 +342,8 @@ The hashes and identities in this example are placeholders; calculate the replac
 
 Picture replacement may be combined with `--first-slide-number`, but the Parser picture profile excludes text and chart edit profiles, so the CLI rejects those combinations as well as description, name, decorative, visibility or metadata edits. Only one picture can be replaced per plan. Existing media and relationships are retained, including when another picture shares the original media; no source-asset garbage collection or automatic recropping occurs. Source or replacement hash mismatch, unsupported picture effects, incompatible options or invalid bytes reject without publication. `--dry-run` reports Parser-blocked picture plans without publishing; malformed manifests or mismatched hashes remain command errors.
 
+### Publication and reporting
+
 Add `--dry-run` to either save mode to prepare the same Parser plan without publishing a destination. A ready plan returns exit 0 and `status: "ready"`; a Parser-blocked plan returns exit 1 and `status: "blocked"`. The JSON report contains the full preservation report, including changes, losses and diagnostics when present, and `dryRun: true`. Manifest, import, resource and cancellation failures retain their normal error exits. The complete report must fit `--max-output-bytes`; no partial result is returned. The destination argument is recorded but is not opened or checked for existence, permissions or filesystem support. The plan is disposed at command exit and cannot be reused: a later save recaptures inputs and prepares a new plan, and may fail if inputs or the destination have changed. Dry-run success is not a native application or publication guarantee.
 
 The JSON success envelope uses `pptkit-cli-report-v1`, `command: "save"`, captured source path/size/SHA-256, `nativeVerification: "not-performed"`, relative `destination`, and `report` with `status: "committed"`, assurance, `directorySynced`, `warnings` and any preservation changes. Edited saves also carry `edit.firstSlideNumber`, with `null` denoting clear. A successful command means the destination has been published, even if directory sync or postcommit cleanup has a warning. If details exceed the output limit, the successful report instead has `detailsTruncated: true` and conservative `directorySynced: false`; inspect the destination and its directory. Human output likewise indicates omitted details. Output capacity for that fallback is checked before publication, so an output-limit error cannot follow a successful commit. After commit, cancellation cannot undo publication.
@@ -323,6 +351,8 @@ The JSON success envelope uses `pptkit-cli-report-v1`, `command: "save"`, captur
 Parser's [file adapter contract](file-save.md) specifies temp files, file sync, create-only atomic publication, cleanup warnings, cancellation boundaries and filesystem/platform limits. A precommit cleanup failure reports `file-cleanup-failed`, with `error.source.temporaryPath` when available so callers can locate the leftover; no destination was committed. Other file errors carry their Parser code and exit 3, resource limits exit 4, and cancellation before commit exits 130. `--max-input-bytes` and `--max-output-bytes` have the same bounds as inspection. The JSON stdout result is not a native PowerPoint/LibreOffice validation.
 
 Focused tests cover byte identity, malformed input, existing files and symlink destinations, same-path refusal, output preflight, cancellation and competing create requests. Both dialects exercise number edits and three text replacement/reimport rounds for root, nested-group, shape, notes and merged-table text, with independent part comparison and stale, duplicate, missing, mixed-invalid and invalid-XML controls. The installed executable exercises V1–V3 text manifests against freshly generated decks. CLI-specific native reopen, broader text edits, replacement and lossy rebuild remain outstanding.
+
+### Custom properties
 
 `inspect source.pptx --projection content --custom-property-values --json` returns `customPropertyEditCandidates`: source SHA-256, bound source `part` and `sourceObjectId`, and each target's expected `name`, `type` and `value`. Values are strings even for booleans and numbers, preserving `-0`. To edit, create a `pptkit-custom-property-edits-v1` JSON manifest with `sourceSha256` and an `edits` array; copy each target's `part`, `sourceObjectId` and `expected`, then add a string `replacement`. Boolean replacements are `true` or `false`; integers and finite reals use canonical JavaScript decimal notation; dates require canonical millisecond UTC form. String values are literal. Duplicate identities, stale hashes/baselines, noncanonical values and unbound sources reject before publishing. Names, types and membership cannot be changed through this profile. Custom edits may join compatible core metadata, text, visibility, chart and drawing-property transactions; picture replacement remains separate. `--dry-run` prepares the candidate without publishing it.
 

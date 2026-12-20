@@ -163,3 +163,27 @@ test("a failed destination lookup leaves an approved rebuild available for retry
   assert.equal(readReport(await runCliAsync(args, { cwd: f.cwd }), 0).report.status, "committed");
   assert.deepEqual(await readFile(path.join(f.cwd, args[2])), Buffer.from(candidate));
 });
+
+test("CLI rebuild retains additional core properties and blocks inexact print times", async t => {
+  const { createPresentation } = await import("@pptkit/core");
+  const { generatePptx } = await import("@pptkit/pptx-exporter");
+  const doc = createPresentation({ metadata: {
+    version: "01.00", identifier: "0007", category: "QA & Test", contentStatus: "Draft",
+    lastModifiedBy: "Reviewer", lastPrintedAt: "2024-02-29T12:34:56.123Z",
+  } });
+  doc.addSlide();
+  const { bytes } = await generatePptx(doc);
+  const f = await setup(t, bytes);
+  const reviewed = readReport(await f.run("--dry-run"), 0);
+  assert.deepEqual(reviewed.report.losses, []);
+  assert.equal(readReport(await f.run(), 0).report.status, "committed");
+  assert.deepEqual(await readFile(f.destination), Buffer.from(bytes));
+  const { readGeneratedZip } = await import("../../../tests/support/read-generated-zip.mjs");
+  const { pack } = await import("../../pptx-parser/test/opc-fixture.mjs");
+  const parts = readGeneratedZip(bytes), types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  parts.set("docProps/core.xml", Buffer.from(parts.get("docProps/core.xml").toString().replace(".123Z", ".1234Z")));
+  const unsafe = await setup(t, pack(Object.fromEntries(parts), types));
+  assert.equal(readReport(await unsafe.run("--dry-run"), 1).status, "blocked");
+  await assert.rejects(readFile(unsafe.destination), { code: "ENOENT" });
+});

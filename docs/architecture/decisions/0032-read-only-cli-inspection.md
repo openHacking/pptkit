@@ -24,3 +24,7 @@ Command tests compare exact public import/comparison results for Strict/Transiti
 A complete operation/capability catalog with task/evidence references, streaming report transport, configurable deeper Parser budget profiles and broader authoring/save/tool commands remain separate work. ECO-09.1.1/.1.2 and parent tasks are not closed by this initial transport slice.
 
 The subsequent [verified rebuild save command](../../api/cli-save.md#verified-rebuild) uses the same bounded report transport. CLI binds cross-process approval to the captured input digest, the authenticated candidate digest and the full loss records. The public Parser session owns the live plan and exact consent IDs. The Node file adapter owns create-only publication and validates the candidate before committing it.
+
+## Metadata inspection and save profiles
+
+The CLI pairs each metadata inspection flag with one public Parser save profile and one manifest version in [a cumulative list](../../../packages/cli/src/commands/metadata-profiles.ts). Append new versions in order so existing manifests keep their meaning. The highest requested version selects the inspection profile. A save selects that same profile from the manifest's exact version string. Field rules restrict the operations a version may request. The Parser decides whether each operation is eligible on the captured source. The CLI stages the complete metadata update and passes only the required explicit insertion and removal requests to the session.

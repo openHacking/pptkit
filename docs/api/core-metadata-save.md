@@ -75,7 +75,7 @@ Core accepts optional `category`, `contentStatus`, `identifier`, `lastModifiedBy
 
 Use `corePropertyProjection: "additional-v1"` with either projection to read these fields. The default continues to list them as source-only. This option alone grants no edit-save bindings. An unzoned, invalid or inexact last-print date stays in the inspection report and cannot be overwritten through this profile.
 
-In content mode, `metadataSaveProfile: "core-properties-v18"` includes v17, selects this projection automatically and supports replacing direct scalar text, inserting missing properties, creating a missing core part and removing eligible fields by omitting them from `setMetadata`. Inspect `coreMetadataSources` for binding and removal eligibility. Mixed text with comments is unbound. Any unsupported change blocks the transaction. The CLI metadata manifest has a separate field list.
+In content mode, `metadataSaveProfile: "core-properties-v18"` includes v17, selects this projection automatically and supports replacing direct scalar text, inserting missing properties, creating a missing core part and removing eligible fields by omitting them from `setMetadata`. Inspect `coreMetadataSources` for binding and removal eligibility. Mixed text with comments is unbound. Any unsupported change blocks the transaction. The [CLI v18 manifest](cli-save.md#additional-core-properties) exposes the same six fields through `--metadata-additional`.
 
 <!-- doc-test: docs/examples/additional-core-properties.ts -->
 ```ts

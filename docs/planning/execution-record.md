@@ -2,6 +2,14 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## CLI additional core properties
+
+IMP-03.4.1.3 advances ECO-02 with [v18 inspection and editing](../api/cli-save.md#additional-core-properties). Both commands select Parser profiles from the same version list. Earlier versions keep their previous target sets. A v18 manifest can request up to 16 distinct metadata fields, including five additional strings and the canonical UTC last-print time.
+
+The [command tests](../../packages/cli/test/commands.test.mjs) cover three rounds in Strict and Transitional, creation of all three property parts, removal and reinsertion, exact non-target payloads, dry-run isolation and stale source rejection. The failure cases include an invalid date, ambiguous mixed text, unrecognized versions, duplicate fields and non-string identifiers. The [installed CLI](../../scripts/installed-packages.test.mjs) generates, inspects, previews, publishes and reopens a sample. [CLI rebuild](../../packages/cli/test/rebuild-save.test.mjs) retains a reproducible source byte-for-byte and blocks a sub-millisecond timestamp.
+
+The six fields inherit [the Parser profile's application limits](../testing/additional-core-properties-libreoffice.md). No new native application claim is made. Broader CLI preservation and complex metadata remain open.
+
 ## Additional core properties and print time
 
 IMP-03.4.1.2 adds [optional Core metadata and v18 edit bindings](../api/core-metadata-save.md#additional-core-properties). The six fields have no layout role. [Core validation](../../packages/core/test/metadata-edit.test.mjs), [fresh XML checks](../../packages/pptx-exporter/test/presentation-format.test.mjs), [Parser workflows](../../packages/pptx-parser/test/additional-core-properties.test.mjs), [browser parity](../../scripts/custom-properties-browser-parity.test.mjs) and [installed consumers](../../scripts/installed-packages.test.mjs) exercise the public path.
