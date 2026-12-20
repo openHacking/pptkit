@@ -561,7 +561,7 @@
 | [x] | IMP-03.5.7.2 CLI 分节名称保留保存 | [清单与预演](../api/cli-save.md#native-section-names)按源摘要、GUID 和原名批量插入、替换或移除名称，可同批修改文本。双方言各三轮及 PowerPoint 样本的安装包重开见[执行记录](execution-record.md#cli-native-section-names)。原生应用结果见下一项。 | IMP-03.5.7.1 |
 | [x] | IMP-03.5.7.3 分节名称的原生兼容性 | [四组三轮 PowerPoint 重开](../testing/authored-native-sections.md#empty-absent-and-repeated-names)保留缺名修复反例。新建导出补空属性，重建按项确认损失，源编辑警告修复或本地化风险。[执行记录](execution-record.md#native-section-name-compatibility) | IMP-03.5.7.2 |
 | [x] | IMP-03.5.7.4 旧版缺名分节重建 | [旧版实际输出](../testing/authored-native-sections.md#rebuilding-an-older-pptkit-file)可经 collection-v2 或 CLI 逐项确认后重建。保留原 GUID 和成员，通过 PowerPoint 三轮重开。额外 XML、未知扩展或不可复现的包差异仍阻止重建。[执行记录](execution-record.md#legacy-section-rebuild) | IMP-03.5.7.3 |
-| [x] | IMP-03.5.7.5 分节名称与常用属性混合保存 | [mixed-v2](../api/section-name-save.md#mixed-edits) 在同一主部件内合并分节名称与起始页码，允许同批修改文本、页可见性和文档属性。[验证记录](execution-record.md#mixed-section-edits)涵盖两种方言、浏览器和 CLI。 |
+| [x] | IMP-03.5.7.5 分节名称与常用属性混合保存 | [mixed-v2](../api/section-name-save.md#mixed-edits) 在同一主部件内合并分节名称与起始页码，允许同批修改文本、页可见性和文档属性。[验证记录](execution-record.md#mixed-section-edits)涵盖两种方言、浏览器和 CLI。[三轮 PowerPoint 另存重开](../testing/authored-native-sections.md#mixed-section-edits-in-powerpoint)保留五类修改，页码覆盖新增、替换和清除。 | IMP-03.5.7.2 |
 
 ### 文档属性与自定义值 — IMP-03.4
 

@@ -228,3 +228,75 @@ test('legacy section repair matches CLI output, browser rebuilds and three nativ
     assert.deepEqual(Buffer.from(result.bytes), bytes[1]);
   }
 });
+
+async function replayMixed(open, { bytes, index, name, number, title, text, hidden }) {
+  const session = await open(new Uint8Array(bytes), {
+    projection: 'content', sectionProjection: 'collection-v2', sectionNameSaveProfile: 'mixed-v2',
+    firstSlideNumberSaveProfile: 'attribute-v2', metadataSaveProfile: 'core-strings-v1',
+    slideVisibilitySaveProfile: 'attribute-v1', editSaveProfile: 'text-runs-v3',
+  });
+  try {
+    const doc = session.document, slide = doc.slides[0], element = structuredClone(slide.elements[0]);
+    doc.setSections(doc.sections.map((entry, i) => i === index ? { ...entry, name } : entry));
+    doc.setFirstSlideNumber(number);
+    doc.setMetadata({ ...doc.metadata, title });
+    doc.slides[1].setHidden(hidden);
+    element.content[0].runs[0].text = text;
+    slide.replaceElement(element.id, element);
+    const prepared = await session.prepareSave({ mode: 'edit' });
+    if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared.report));
+    return Array.from((await session.save(prepared.plan)).bytes);
+  } finally { session.dispose(); }
+}
+
+test('mixed section edits survive three PowerPoint rewrites with CLI, Node and browser parity', async t => {
+  const paths = ['tests/fixtures/authored-native-sections-powerpoint.pptx'];
+  for (const n of [1, 2, 3]) for (const stage of ['edit', 'office']) paths.push(`tests/fixtures/section-mixed-save/${stage}-${n}.pptx`);
+  const bytes = await Promise.all(paths.map(path => readFile(path)));
+  assert.deepEqual(bytes.map(input => createHash('sha256').update(input).digest('hex')), [
+    'c9917f74ae175e53bb383442b56536b36d46400d58dd557bba305881cc819189',
+    'dd06e205b663bb4dc72f3f4e672cd1712a083a6517179d15503577f334ea2ea4',
+    '457a541d0c9efe59533a31885c13d53f0266c7016c3501177eb3a63f120d3e24',
+    '64e9c3466ddb2b079a254b2eafc78ad8246db0dee45cc5b85524e0575ad3ad19',
+    '096ef1ca517b5238f97b42e9c321eb5f29b5d8f510a3f57174073c756d567de4',
+    'bd0e18888d7b7c8d7fd8cd528be06dd77bf6a6dbb67f12359c6d43efa545c2cd',
+    '14078193accd44bafa2abcdbb9c3658abdfa7e68812bc61eb9a4d6b769529e61',
+  ]);
+  const script = fileURLToPath(new URL('./research/inspect-authored-sections.py', import.meta.url));
+  const inspected = JSON.parse(execFileSync('python3', [script, '--mixed', ...paths], { encoding: 'utf8' }));
+  const page = await sectionPage(t);
+  const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${replayMixed})`);
+  const sections = structuredClone(inspected[0].sections);
+  assert.deepEqual(sections.map(s => s.slides), [[256], [], [257]]);
+  for (const index of [0, 1, 2]) {
+    const base = 2 * index, edit = base + 1, office = base + 2;
+    const args = { bytes: Array.from(bytes[base]), index, name: ['Start & α', '空节', 'Final β'][index],
+      number: [0, 17, undefined][index], title: `Mixed ${index + 1}`, text: `Round ${index + 1} & `, hidden: index === 1 };
+    sections[index].name = args.name;
+    const expected = { sections, title: args.title, number: args.number === undefined ? null : String(args.number), text: args.text };
+    assert.deepEqual(inspected[edit], { ...expected, show: args.hidden ? '0' : '1' });
+    assert.deepEqual(inspected[office], { ...expected, show: args.hidden ? '0' : null });
+    const reopened = await importPptx(bytes[office], { projection: 'content', sectionProjection: 'collection-v2' });
+    try {
+      const doc = reopened.document;
+      assert.deepEqual(doc.sections.map(s => s.name), sections.map(s => s.name));
+      assert.equal(doc.firstSlideNumber, args.number);
+      assert.equal(doc.metadata.title, args.title);
+      assert.equal(doc.slides[0].elements[0].content[0].runs[0].text, args.text);
+      assert.equal(doc.slides[1].hidden, args.hidden);
+      const noop = await reopened.prepareSave({ mode: 'no-op' });
+      assert.equal(noop.status, 'ready');
+      assert.deepEqual(Buffer.from((await reopened.save(noop.plan)).bytes), bytes[office]);
+    } finally { reopened.dispose(); }
+    const before = readGeneratedZip(bytes[base]), after = readGeneratedZip(bytes[edit]);
+    assert.deepEqual([...before.keys()], [...after.keys()]);
+    assert.deepEqual([...before.keys()].filter(key => !before.get(key).equals(after.get(key))).sort(),
+      ['docProps/core.xml', 'ppt/presentation.xml', 'ppt/slides/slide1.xml', 'ppt/slides/slide2.xml']);
+    assert.deepEqual(Buffer.from(await replayMixed(importPptx, args)), bytes[edit]);
+    for (const global of [false, true]) {
+      const result = await page.evaluate(async ({ runner, args, global }) =>
+        runner(global ? PPTKit.importPptx : (await import('/pptx-parser/index.js')).importPptx, args), { runner, args, global });
+      assert.deepEqual(Buffer.from(result), bytes[edit]);
+    }
+  }
+});

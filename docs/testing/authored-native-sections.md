@@ -50,3 +50,17 @@ PowerPoint 16.104 on macOS 26.5 with a Chinese interface prompted for repair on 
 The rebuilt copy went through three successive PowerPoint Save As, close and reopen cycles. The thumbnail pane showed 无标题节, 无标题节 and Repeated with slide counts 1, 0 and 2 on initial open and all three reopens. The [first save](../../tests/fixtures/legacy-section-rebuild/office-1.pptx) wrote both localized names into the XML. The [second](../../tests/fixtures/legacy-section-rebuild/office-2.pptx) and [third](../../tests/fixtures/legacy-section-rebuild/office-3.pptx) saves retained them. No repair prompt appeared for these four opens.
 
 The [registered regression](../../scripts/section-name-save-parity.test.mjs) pins all five hashes, checks exact no-op bytes and compares browser ESM and global rebuilds against the retained CLI output. The [independent ZIP/XML reader](../../scripts/research/inspect-authored-sections.py) verifies the three GUIDs, names and ordered memberships across all five files. The prompts and pane labels were observed manually. This sample does not qualify other producer packages, dialects or locales for rebuild.
+
+## Mixed section edits in PowerPoint
+
+PowerPoint 16.104 on macOS 26.5 (25F71) opened three successive [mixed edits](../api/section-name-save.md#mixed-edits). Each round started from the previous PowerPoint output, beginning with the [original PowerPoint copy](../../tests/fixtures/authored-native-sections-powerpoint.pptx). After Save As to a new PPTX, close and reopen, the three sections still contained 1, 0 and 1 slides. No repair prompt appeared. The first Save As required access to the temporary output folder.
+
+| Round | Section renamed | Starting number | Second slide | Files |
+| --- | --- | --- | --- | --- |
+| 1 | Introduction → Start & α | Insert 0 | Visible | [CLI](../../tests/fixtures/section-mixed-save/edit-1.pptx) · [PowerPoint](../../tests/fixtures/section-mixed-save/office-1.pptx) |
+| 2 | Empty → 空节 | Replace with 17 | Hidden | [CLI](../../tests/fixtures/section-mixed-save/edit-2.pptx) · [PowerPoint](../../tests/fixtures/section-mixed-save/office-2.pptx) |
+| 3 | Conclusion → Final β | Clear declaration | Visible | [CLI](../../tests/fixtures/section-mixed-save/edit-3.pptx) · [PowerPoint](../../tests/fixtures/section-mixed-save/office-3.pptx) |
+
+Each round also set the document title to `Mixed N` and the first text run to `Round N & ` with a trailing space. The [CLI regression](../../packages/cli/test/commands.test.mjs) derives fresh manifests from each actual input. The [cross-runtime regression](../../scripts/section-name-save-parity.test.mjs) checks seven hashes, reproduces each CLI output byte-for-byte with Node and both browser builds, and checks exact no-op saves after each native rewrite. Only the main presentation, two slides and core properties changed in each CLI save.
+
+The [independent ZIP/XML reader](../../scripts/research/inspect-authored-sections.py) checks the saved values, GUIDs and ordered membership. PowerPoint omitted the explicit `show="1"` on visible slides while retaining `show="0"` on the hidden slide. It moved the starting-number attribute in round one and removed excess whitespace after clearing in round three. The declaration remained absent on the final reopen, distinct from an explicit 1. This observation covers one Transitional sample and one Mac PowerPoint version. It does not establish native Strict support or visual fidelity.

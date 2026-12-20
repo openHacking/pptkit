@@ -2718,3 +2718,40 @@ test("mixed section manifests validate every digest before publishing all five e
   assert.equal(reopened.metadataEditCandidates.targets.find(t => t.field === "title").expected, "Title");
   assert.equal((await inspectPptx(await readFile(path.join(f.directory, "mixed.pptx")))).firstSlideNumber, 0);
 });
+
+async function makeMixedEdit(directory, round) {
+  const run = async args => {
+    const result = await runCliAsync([...args, '--json'], { cwd: directory });
+    assert.equal(result.exitCode, 0, result.output);
+    return JSON.parse(result.output);
+  };
+  const report = await run(['inspect', 'source.pptx', '--projection', 'content', '--section-name-values', '--visibility-values',
+    '--metadata-values', '--text-values', '--edit-save-profile', 'text-runs-v3']);
+  const output = `edit-${round}.pptx`;
+  const args = ['save', 'source.pptx', output, '--mode', 'edit', '--first-slide-number', ['0', '17', 'clear'][round - 1]];
+  for (const [flag, candidates, index, replacement] of [
+    ['section-name', report.sectionNameEditCandidates, round - 1, ['Start & α', '空节', 'Final β'][round - 1]],
+    ['visibility', report.visibilityEditCandidates, 1, round === 2],
+    ['metadata', report.metadataEditCandidates, report.metadataEditCandidates.targets.findIndex(t => t.field === 'title'), `Mixed ${round}`],
+    ['text', report.textEditCandidates, 0, `Round ${round} & `],
+  ]) {
+    const { version, sourceSha256, targets } = candidates;
+    const file = `${flag}-${round}.json`;
+    await writeFile(path.join(directory, file), JSON.stringify({ version, sourceSha256, edits: [{ ...targets[index], replacement }] }));
+    args.push(`--${flag}-edits`, file);
+  }
+  const saved = await run(args);
+  assert.equal(saved.report.changes.length, 5);
+}
+
+test('CLI recreates each five-change input after PowerPoint rewrites the previous deck', async t => {
+  const sample = name => readFile(new URL(`../../../tests/fixtures/${name}.pptx`, import.meta.url));
+  let source = await sample('authored-native-sections-powerpoint');
+  for (const round of [1, 2, 3]) {
+    const { directory } = await fixture(t, source);
+    await makeMixedEdit(directory, round);
+    const output = await readFile(path.join(directory, `edit-${round}.pptx`));
+    assert.deepEqual(output, await sample(`section-mixed-save/edit-${round}`));
+    if (round < 3) source = await sample(`section-mixed-save/office-${round}`);
+  }
+});

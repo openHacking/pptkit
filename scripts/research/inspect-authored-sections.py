@@ -36,5 +36,23 @@ def inspect(filename):
     return result
 
 
+def inspect_mixed(filename):
+    """Read the known two-slide PowerPoint sample without projecting defaults."""
+    with zipfile.ZipFile(filename) as archive:
+        def xml(part):
+            return ElementTree.fromstring(archive.read(part))
+
+        return {
+            "sections": inspect(filename),
+            "number": xml("ppt/presentation.xml").get("firstSlideNum"),
+            "title": xml("docProps/core.xml").findtext("{http://purl.org/dc/elements/1.1/}title"),
+            "text": xml("ppt/slides/slide1.xml").findtext(".//{http://schemas.openxmlformats.org/drawingml/2006/main}t"),
+            "show": xml("ppt/slides/slide2.xml").get("show"),
+        }
+
+
 if __name__ == "__main__":
-    print(json.dumps([inspect(filename) for filename in sys.argv[1:]]))
+    mixed = sys.argv[1:2] == ["--mixed"]
+    read = inspect_mixed if mixed else inspect
+    paths = sys.argv[2:] if mixed else sys.argv[1:]
+    print(json.dumps([read(filename) for filename in paths]))
