@@ -107,6 +107,10 @@ No-op uses the complete invocation-time source snapshot, including unknown/unrea
 
 `plan.dispose()` releases its prepared output and snapshot; `session.dispose()` releases private source/baseline state and all live/in-flight plan reservations. Both are idempotent. Outstanding preparations fail after disposal; cancellation or stale/invalid candidates release their reservations. Previously returned bytes remain caller-owned. The already returned Core document and frozen report remain usable after session disposal, but cannot manufacture preservation state. JSON serialization of sessions/plans throws `session-not-serializable`; worker/process transfer requires re-importing source bytes.
 
+Cancellation applies to the preparation that received the signal. Calling `abort()` cancels every pending preparation sharing that signal. A previously issued plan remains usable if its snapshot is current. Retry with a fresh signal or omit it. If another listener calls `stopImmediatePropagation()`, child work may continue until the next session checkpoint, where the session checks `signal.aborted` directly before it can publish a plan. Dispatching an event alone does not cancel a preparation.
+
+If a [file write](file-save.md) fails before publication, retry with the still-current plan and supply its loss IDs again. After preparing a replacement plan, review its own report and use its new IDs. See the [checked review helper](../examples/import-save-contract.ts) for a workflow that disposes each plan after use.
+
 Import options extend `OpcInspectionOptions` with `projection`, explicit edit profiles and `sessionLimits`. `DEFAULT_SESSION_LIMITS` is frozen:
 
 | Limit | Default | Meaning |

@@ -436,6 +436,7 @@ test("multi-chunk prepared outputs retain every binary byte and failed copying r
   f.parts["large.bin"] = binary; f.metadataTypes["large.bin"] = "application/octet-stream";
   const bytes = encodeMetadata(f), session = await open(bytes, { sessionLimits: { maxLivePlans: 1, maxRetainedOutputBytes: bytes.length } });
   const controller = new AbortController(), pending = session.prepareSave({ mode: "no-op", signal: controller.signal });
+  controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true });
   setTimeout(() => controller.abort(), 0); await assert.rejects(pending, code("operation-aborted"));
   const prepared = await plan(session); assert.ok(prepared.byteLength > 2 * 1024 * 1024);
   equalBytes((await session.save(prepared)).bytes, bytes); session.dispose();

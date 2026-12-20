@@ -333,16 +333,38 @@ test("many concurrent preparations share one caller abort relay and release ever
   const pending = Array.from({ length: 24 }, () => session.prepareSave({ mode: "no-op", signal: controller.signal }));
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.ok(getEventListeners(controller.signal, "abort").length <= 1);
+  controller.signal.dispatchEvent(new Event("abort"));
+  assert.equal(controller.signal.aborted, false);
   const prepared = await Promise.all(pending); assert.ok(prepared.every(p => p.status === "ready"));
   assert.equal(getEventListeners(controller.signal, "abort").length, 0);
   for (const plan of prepared) plan.plan.dispose();
   session.dispose();
 });
 
+test("a shared signal cancels every pending copy without invalidating an independent plan", async () => {
+  const input = encodeStructure(fixture()), controller = new AbortController();
+  const session = await importPptx(input, { projection: "content", sessionLimits: { maxLivePlans: 3, maxRetainedOutputBytes: input.length * 3 } });
+  try {
+    const original = await session.prepareSave({ mode: "no-op" });
+    assert.equal(original.status, "ready");
+    const pending = Array.from({ length: 2 }, () => assert.rejects(
+      session.prepareSave({ mode: "no-op", signal: controller.signal }), code("operation-aborted")));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(getEventListeners(controller.signal, "abort").length, 1);
+    controller.abort();
+    await Promise.all(pending);
+    assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+    assert.equal(digest((await session.save(original.plan)).bytes), digest(input));
+    const retries = await Promise.all([session.prepareSave({ mode: "no-op" }), session.prepareSave({ mode: "no-op" })]);
+    assert.ok(retries.every(result => result.status === "ready"));
+  } finally { session.dispose(); }
+});
+
 test("cancellation and disposal after child subscription release the relay and reserved output", async () => {
   const input = encodeStructure(fixture());
-  for (const action of ["abort", "dispose"]) {
+  for (const action of ["abort", "intercept", "dispose"]) {
     const controller = new AbortController();
+    if (action === "intercept") controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true });
     let observeSubscription;
     const subscribed = new Promise(resolve => { observeSubscription = resolve; });
     const add = controller.signal.addEventListener.bind(controller.signal);
@@ -361,14 +383,14 @@ test("cancellation and disposal after child subscription release the relay and r
       // The relay is installed only after the initial snapshot yield and output
       // reservation. This observes child work rather than cancelling at entry.
       await subscribed;
-      assert.equal(getEventListeners(controller.signal, "abort").length, 1);
+      assert.equal(getEventListeners(controller.signal, "abort").length, action === "intercept" ? 2 : 1);
       if (action === "dispose") {
         session.dispose();
         assert.equal(getEventListeners(controller.signal, "abort").length, 0);
       } else controller.abort();
       await rejected;
       assert.equal(getEventListeners(controller.signal, "abort").length, 0);
-      if (action === "abort") {
+      if (action !== "dispose") {
         await assert.rejects(session.prepareSave({ mode: "edit", signal: controller.signal }), code("operation-aborted"));
         const retried = await save(session);
         assert.equal(retried.report.changes[0].text.after, "cancel an already reserved text save");

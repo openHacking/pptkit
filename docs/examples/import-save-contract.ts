@@ -2,15 +2,16 @@ import type { NormalizedPresentation } from "@pptkit/core";
 import type { ImportedPresentation, PptxSaveMode as SaveMode, PptxSaveReport as SaveReport, PptxSavePlan } from "@pptkit/pptx-parser";
 export type { ImportedPresentation, PptxSaveMode as SaveMode, PptxSaveReport as SaveReport, PptxSavePlan, PptxSavePreparation as SavePreparation, ImportReport, ImportFinding, ImportDiagnostic, ImportSourceIdentity as SourceIdentity, PptxSourceLocation as SourceLocation, ImportOperation, ImportCapabilityTier as CapabilityTier, SaveLoss } from "@pptkit/pptx-parser";
 
-// Actual experimental contracts: structural import and original-byte no-op saves are
-// implemented; edit/rebuild preparation currently returns an explicit blocked report.
+// A ready plan can preserve original bytes, patch supported edits or rebuild an
+// eligible projection. Unsupported changes return a blocked report in that mode.
 // Applications supply consent policy; no generic allowLossy boolean is used.
 export async function reviewAndSave(
   session: ImportedPresentation,
   mode: SaveMode,
   decide: (report: SaveReport) => Promise<readonly string[]>,
+  preparationSignal?: AbortSignal,
 ) {
-  const prepared = await session.prepareSave({ mode });
+  const prepared = await session.prepareSave({ mode, ...(preparationSignal ? { signal: preparationSignal } : {}) });
   if (prepared.status === "blocked") return prepared;
   try {
     const acceptLossIds = await decide(prepared.plan.report);

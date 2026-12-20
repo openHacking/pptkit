@@ -39,13 +39,15 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
   let baseline: NormalizedPresentation | undefined = currentSnapshot(), disposed = false, retainedBytes = 0;
   const ownership = new WeakMap<object, Slot>(), active = new Set<Slot>(), operations = new Set<AbortController>();
   const abortLinks = new Map<AbortSignal, { controllers: Set<AbortController>; abort: () => void }>();
+  // The relay interrupts child work on cancellation or disposal. Session checkpoints
+  // must still read the caller signal directly: another listener can stop propagation.
   const subscribeAbort = (signal: AbortSignal | undefined, controller: AbortController): (() => void) => {
     if (!signal) return () => {};
     let link = abortLinks.get(signal);
     if (!link) {
       const controllers = new Set<AbortController>();
-      link = { controllers, abort: () => { for (const target of controllers) target.abort(); } };
-      signal.addEventListener("abort", link.abort, { once: true }); abortLinks.set(signal, link);
+      link = { controllers, abort: () => { if (signal.aborted) for (const target of controllers) target.abort(); } };
+      signal.addEventListener("abort", link.abort); abortLinks.set(signal, link);
     }
     link.controllers.add(controller);
     if (signal.aborted) controller.abort();
@@ -142,16 +144,17 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
       abort(signal);
       if (mode === "rebuild") {
         const operation = new AbortController();
-        operations.add(operation);
-        const unsubscribe = subscribeAbort(signal, operation);
+        let unsubscribe = () => {};
         let steps = 0;
         let slot: Slot | undefined, ready = false;
         try {
+          operations.add(operation);
+          unsubscribe = subscribeAbort(signal, operation);
           const evidence = await rebuildDiagnostics(report, limits, async () => {
-            abort(operation.signal);
-            if (++steps % 64 === 0) await yieldToCaller(operation.signal);
+            abort(signal);
+            if (++steps % 64 === 0) await yieldToCaller(signal);
           }, source!, { ...inspectionOptions, signal: operation.signal });
-          abort(operation.signal);
+          abort(signal);
           const diagnostic: ImportDiagnostic = { code: "save-mode-unsupported", severity: "error", message: "Rebuild requires a verified candidate and a complete loss inventory." };
           const declined = (extra?: ImportDiagnostic): PptxSavePreparation => {
             if (extra && evidence.diagnostics.length + 2 > limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.", extra.source);
@@ -167,16 +170,16 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
             code: "rebuild-asset-unavailable", severity: "error", message: "Rebuild generation requires embedded asset bytes.",
           });
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild preparation.");
-          abort(operation.signal);
+          abort(signal);
           slot = reserve(limits.maxPreparedOutputBytes);
           const prepared = await prepareRebuildCandidate(document, source!, report, { ...inspectionOptions, signal: operation.signal }, limits, candidate, editedBaseline);
-          abort(operation.signal);
+          abort(signal);
           if ("diagnostic" in prepared) return declined(prepared.diagnostic);
           if (!sameState(candidate, currentSnapshot())) return blocked(mode, "save-snapshot-stale", "The Core document changed during rebuild output preparation.");
           if (evidence.diagnostics.length + prepared.diagnostics.length > limits.maxSaveChanges) {
             throw new PptxImportError("save-limit-exceeded", "Rebuild diagnostics exceed maxSaveChanges.");
           }
-          abort(operation.signal);
+          abort(signal);
           const result = publishPlan(slot, prepared.bytes, candidate, freezeReport({
             ...evidence, mode, assurance: "semantic-rebuild", losses: prepared.losses,
             diagnostics: [...evidence.diagnostics, ...prepared.diagnostics],
@@ -185,7 +188,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           ready = true;
           return result;
         } catch (error) {
-          live();
+          abort(signal);
           if (error instanceof PptxImportError && error.code === "save-invalid-document") return invalidDocument(mode, error);
           throw error;
         } finally {
@@ -241,13 +244,12 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
       // and candidate work. Ready plans shrink to their actual encoded size.
       const size = mode === "edit" ? limits.maxPreparedOutputBytes : source!.length;
       const slot = reserve(size);
-      const operation = new AbortController(), callerSignal = signal;
+      const operation = new AbortController();
       let unsubscribe = () => {};
       let ready = false;
       try {
         operations.add(operation);
-        unsubscribe = subscribeAbort(callerSignal, operation);
-        const signal = operation.signal;
+        unsubscribe = subscribeAbort(signal, operation);
         let bytes: Uint8Array, saveReport: PptxSaveReport;
         if (mode === "edit") {
           let work = 0;
@@ -286,14 +288,14 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
               let pictureInput = source!;
               if (numberAnalysis) {
                 if (numberAnalysis.firstSlideNumber!.part === picture.binding.source.part) return blocked(mode, "save-picture-edit-unsupported", "Picture and numbering edits cannot share one source part.");
-                const staged = await prepareTextCandidate(source!, numberState, numberAnalysis, { ...editState!.options, ...(signal ? { signal } : {}) }, pictureLimits, checkpoint, undefined, undefined, undefined, undefined, undefined, undefined, editState!.sectionProjection);
+                const staged = await prepareTextCandidate(source!, numberState, numberAnalysis, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, undefined, undefined, undefined, undefined, undefined, undefined, editState!.sectionProjection);
                 if ("diagnostics" in staged) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes, diagnostics: staged.diagnostics } });
                 const maxSaveValidationBytes = limits.maxSaveValidationBytes - staged.validationBytes, maxSaveValidationWork = limits.maxSaveValidationWork - staged.validationWork, maxPreparedOutputBytes = limits.maxPreparedOutputBytes - staged.bytes.length;
                 if (maxSaveValidationBytes <= 0 || maxSaveValidationWork <= 0 || maxPreparedOutputBytes <= 0) throw new PptxImportError("save-limit-exceeded", "Combined candidate stages exhausted their shared budget.");
                 pictureLimits = { ...pictureLimits, maxSaveValidationBytes, maxSaveValidationWork, maxPreparedOutputBytes };
                 pictureInput = staged.bytes;
               }
-              const prepared = await preparePictureCandidate(pictureInput, picture.binding, picture.bytes, picture.mimeType, { ...editState!.options, ...(signal ? { signal } : {}) }, pictureLimits, checkpoint, editState!.sectionProjection);
+              const prepared = await preparePictureCandidate(pictureInput, picture.binding, picture.bytes, picture.mimeType, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, editState!.sectionProjection);
               bytes = prepared.bytes;
             } catch (error) {
               if (error instanceof PictureSourceUnsupportedError) return blocked(mode, "save-picture-candidate-unsupported", error.message);
@@ -392,7 +394,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
             }
             if (relevant.length) return freezeReport({ status: 'blocked', report: { mode, assurance: 'none', losses: [], changes: analysis.changes, diagnostics: relevant.map(guard => guard.diagnostic) } });
           }
-          const prepared = await prepareTextCandidate(source!, candidate, analysis, { ...editState!.options, ...(signal ? { signal } : {}) }, limits, checkpoint, editState!.diagramPreview, editState!.textFontProfile, editState!.notesTextProfile, editState!.fieldTextProfile, editState!.currencySave, editState!.decimalSave, editState!.sectionProjection);
+          const prepared = await prepareTextCandidate(source!, candidate, analysis, { ...editState!.options, signal: operation.signal }, limits, checkpoint, editState!.diagramPreview, editState!.textFontProfile, editState!.notesTextProfile, editState!.fieldTextProfile, editState!.currencySave, editState!.decimalSave, editState!.sectionProjection);
           abort(signal);
           if ("diagnostics" in prepared) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes: analysis.changes, diagnostics: prepared.diagnostics } });
           bytes = prepared.bytes;
@@ -412,7 +414,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
         ready = true;
         return result;
       } catch (e) {
-        live();
+        abort(signal);
         if (e instanceof PptxImportError && e.code === "save-invalid-document") return invalidDocument(mode, e);
         throw e;
       } finally {

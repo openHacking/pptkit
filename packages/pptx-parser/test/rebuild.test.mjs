@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -239,6 +240,10 @@ test("rebuild issues a verified candidate and requires exact consent for the iso
     ]);
     const ids = prepared.plan.report.losses.map(loss => loss.id);
     assert.equal(new Set(ids).size, ids.length);
+    const other = await open(source);
+    try {
+      await assert.rejects(other.save(prepared.plan, { acceptLossIds: ids }), { code: "plan-session-mismatch" });
+    } finally { other.dispose(); }
     for (const consent of [undefined, [ids[0]], [ids[0], ids[0]], [...ids, "extra"]]) {
       await assert.rejects(session.save(prepared.plan, consent ? { acceptLossIds: consent } : undefined), { code: "save-loss-consent-mismatch" });
     }
@@ -1017,6 +1022,33 @@ test("rebuild admits a byte-identical source without losses", async () => {
   } finally { session.dispose(); }
 });
 
+test("rebuild releases a cancelled or disposed operation even when a caller intercepts abort", async () => {
+  const { source, candidate } = await rebuildFixture();
+  for (const action of ["abort", "dispose"]) {
+    const session = await open(source, { maxLivePlans: 1 });
+    try {
+      const controller = new AbortController(), { signal } = controller;
+      if (action === "abort") signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true });
+      const add = signal.addEventListener.bind(signal);
+      signal.addEventListener = (...args) => {
+        add(...args);
+        // Interrupt after the initial snapshot yield, while diagnostics are running.
+        queueMicrotask(() => action === "abort" ? controller.abort() : session.dispose());
+      };
+      await assert.rejects(session.prepareSave({ mode: "rebuild", signal }), {
+        code: action === "abort" ? "operation-aborted" : "session-disposed",
+      });
+      assert.equal(getEventListeners(signal, "abort").length, 0);
+      if (action === "dispose") continue;
+      const retry = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(retry.status, "ready");
+      const acceptLossIds = retry.plan.report.losses.map(loss => loss.id);
+      assert.ok(acceptLossIds.length);
+      assert.deepEqual((await session.save(retry.plan, { acceptLossIds })).bytes, candidate);
+    } finally { session.dispose(); }
+  }
+});
+
 test("file publication requires the verified rebuild plan's nonempty consent", async t => {
   const { source, candidate } = await rebuildFixture();
   const session = await open(source);
@@ -1029,6 +1061,11 @@ test("file publication requires the verified rebuild plan's nonempty consent", a
   await assert.rejects(writePptxFile(session, prepared.plan, target, { mode: "create" }), { code: "save-loss-consent-mismatch" });
   await assert.rejects(stat(target), { code: "ENOENT" });
   const accepted = prepared.plan.report.losses.map(loss => loss.id);
+  await writeFile(target, source);
+  await assert.rejects(writePptxFile(session, prepared.plan, target, { mode: "create", acceptLossIds: accepted }), { code: "file-target-exists" });
+  assert.deepEqual(await readFile(target), Buffer.from(source));
+  await rm(target);
+  await assert.rejects(writePptxFile(session, prepared.plan, target, { mode: "create" }), { code: "save-loss-consent-mismatch" });
   const output = await writePptxFile(session, prepared.plan, target, { mode: "create", acceptLossIds: accepted });
   assert.equal(output.status, "committed");
   assert.deepEqual(await readFile(target), Buffer.from(candidate));

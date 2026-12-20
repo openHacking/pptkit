@@ -811,8 +811,17 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
   page.on("request", request => requests.push(request.url()));
   await page.addScriptTag({ content: await readFile("packages/pptx-parser/dist/browser/global.js", "utf8") });
   const actual = await page.evaluate(async source => {
-    const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content" });
+    const session = await PPTKit.importPptx(Uint8Array.from(source), { projection: "content", sessionLimits: { maxLivePlans: 2 } });
     try {
+      const controller = new AbortController(), { signal } = controller;
+      signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true });
+      const add = signal.addEventListener.bind(signal);
+      signal.addEventListener = (...args) => {
+        add(...args);
+        queueMicrotask(() => controller.abort());
+      };
+      const cancelled = await session.prepareSave({ mode: "rebuild", signal }).then(() => "unexpected plan", error => error.code);
+      if (cancelled !== "operation-aborted") throw Error("Intercepted cancellation: " + cancelled);
       const a = await session.prepareSave({ mode: "rebuild" }), b = await session.prepareSave({ mode: "rebuild" });
       if (a.status !== "ready" || b.status !== "ready") throw Error("Expected two verified candidates.");
       const acceptLossIds = a.plan.report.losses.map(loss => loss.id);
@@ -824,6 +833,9 @@ test("standalone Chromium rebuilds a verified package only with its plan's exact
       slide.replaceElement(shape.id, { ...shape, box: { ...shape.box, x: 17, y: 24 } });
       session.document.insertSlide(0, { id: "new-intro" });
       session.document.setMetadata({ ...session.document.metadata, title: "Browser edit" });
+      const stale = await session.save(a.plan, { acceptLossIds }).then(() => "unexpected bytes", error => error.code);
+      if (stale !== "save-snapshot-stale") throw Error("Expected stale rebuild plan: " + stale);
+      b.plan.dispose();
       const edit = await session.prepareSave({ mode: "rebuild" });
       if (edit.status !== "ready") throw Error(JSON.stringify(edit.report));
       const edited = await session.save(edit.plan, { acceptLossIds: edit.plan.report.losses.map(loss => loss.id) });

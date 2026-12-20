@@ -2,6 +2,19 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Save session recovery and plan-specific consent
+
+IMP-01.1–01.4 have evidence for the public session contract within [documented profiles](../api/import-session.md). The [checked consumer](../examples/import-save-contract.ts) uses only exported types. [Installed package consumers](../../scripts/installed-packages.test.mjs) exercise the public entries. [Boundary checks](../../scripts/check-boundaries.mjs) enforce the direction in [ADR 0001](../architecture/decisions/0001-import-preservation-save.md). IMP-01 remains open for broader semantic coverage and source reconciliation.
+
+An earlier listener stopping abort propagation allowed all three modes to issue ready plans after cancellation. Three regression cases reproduced this before the fix. The session now reads the original signal at checkpoints and before publishing. The shared relay still interrupts child work when events reach it.
+
+- [Original-byte saves](../../packages/pptx-parser/test/session.test.mjs) retry a cancelled multi-chunk copy within a single reservation and compare every byte.
+- [Scoped edits](../../packages/pptx-parser/test/text-save.test.mjs) recover after intercepted cancellation, detach listeners on disposal and check that shared cancellation spares a previously issued plan. A synthetic event alone leaves pending copies intact.
+- [Rebuilds](../../packages/pptx-parser/test/rebuild.test.mjs) reject foreign plans and incorrect loss IDs. A create conflict leaves the target unchanged. Retrying the same plan still requires consent and writes the verified bytes.
+- [Standalone Chromium](../../scripts/import-content-parity.test.mjs) cancels during rebuild, prepares two plans under a two-plan limit, rejects transferred consent and a stale snapshot, releases capacity and reopens an edited rebuild.
+
+Cancellation is cooperative. Intercepted events can delay child interruption until a checkpoint. These checks establish no new native fidelity, preservation profiles or format support.
+
 ## SmartArt native geometry observations and boundary failures (2026-10-25)
 
 Progress on ADV-02.1.3.1 through [ADR0024](../architecture/decisions/0024-smartart-native-geometry-observation.md), a [pure observation module](../../scripts/research/diagram-geometry-observation.mjs), an optional independent Python extractor and a [24-case producer baseline](../testing/smartart-native-geometry-evidence.json). PowerPoint UI access was actually attempted through Computer Use and rejected because the Mac remains locked. That blocks native interactive editing only; independent layout evidence continued. No unlock workaround, deletion or external publication occurred, and no native UI success is inferred from background accessibility.

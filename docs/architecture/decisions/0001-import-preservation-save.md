@@ -1,8 +1,8 @@
 # ADR 0001 — Parser-owned import and preservation saves
 
-Status: **Accepted architecture decision; structural import/no-op runtime implemented, semantic/edit/rebuild conformance pending.**
+Status: **Accepted architecture decision; session lifecycle verified across no-op, scoped edits and verified rebuilds.**
 
-Scope: IMP-01. The [public structural session](../../api/import-session.md) now implements explicit structural projection, original-byte no-op preparation/save and lifecycle/resource checks. The [checked workflow](../../examples/import-save-contract.ts) imports actual public types. This does not establish complete semantic import, edit-save or rebuild conformance; IMP-01 stays open for those remaining gates.
+Scope: IMP-01. The [public session](../../api/import-session.md) implements structure and content projections, original-byte saves, scoped edits and verified rebuilds. The [checked workflow](../../examples/import-save-contract.ts) imports actual public types. This does not establish complete semantic import, edit-save or rebuild conformance; IMP-01 stays open for those remaining gates.
 
 ## Problem
 
@@ -33,13 +33,13 @@ No shared format package is introduced now. If real implementations later demons
 
 Core/Canonical IR contain no XML, ZIP bytes, relationship IDs, preservation handles or live session references. Renderer only receives supported Layout semantics and ordinary diagnostics. Missing preview semantics remain visible in capability reports; preserved SmartArt is not converted into an editable SmartArt claim.
 
-## Public workflow to implement
+## Public workflow
 
 1. `inspectPptx(bytes, options)` inspects a detached byte snapshot under explicit resource budgets. Its current [structural profile](../../api/pptx-inspection.md) returns ordering, dimensions, source references and unresolved-inheritance findings; complete per-feature capability diagnostics remain pending. It does not execute content, resolve remote relationships or create a mutable authoring session.
-2. `importPptx(bytes, options)` validates the supported package envelope, construct a valid Core document (currently an explicit structural projection), capture its baseline normalized snapshot and return an `ImportedPresentation` session with a readonly report. Incomplete semantic conversion is permitted only when classified and safely retained or explicitly rejected; corrupt/incomplete package inspection never masquerades as successful preservation.
+2. `importPptx(bytes, options)` validates the supported package envelope, constructs a valid Core document for the selected projection, captures its baseline normalized snapshot and returns an `ImportedPresentation` session with a readonly report. Incomplete semantic conversion is permitted only when classified and safely retained or explicitly rejected; corrupt/incomplete package inspection never masquerades as successful preservation.
 3. `session.document` is the editable authoring document. Its reference cannot be replaced. Supported authoring edits remain Core operations.
-4. `session.prepareSave({ mode })` captures a candidate document snapshot, detect changes, reconcile source ownership, resolve explicit resources, serialize and verify candidate bytes under output budgets. It returns either a ready opaque plan or a blocked report. It exposes no output bytes before the caller has reviewed required losses.
-5. `session.save(plan, { acceptLossIds? })` verifies session/plan identity, liveness, current document equality to the planned snapshot and exact loss consent, then return a detached copy of the prepared bytes and report. It performs no filesystem writes or new asset fetching.
+4. `session.prepareSave({ mode })` captures a candidate document snapshot, detects changes, reconciles source ownership, resolves explicit resources, serializes and verifies candidate bytes under output budgets. It returns either a ready opaque plan or a blocked report. It exposes no output bytes before the caller has reviewed required losses.
+5. `session.save(plan, { acceptLossIds? })` verifies session/plan identity, liveness, current document equality to the planned snapshot and exact loss consent, then returns a detached copy of the prepared bytes and report. It performs no filesystem writes or new asset fetching.
 6. The caller writes/downloads the returned bytes. Filesystem overwrite/atomic-write policy belongs to a Node adapter or application, not the preservation engine.
 
 The byte API accepts `Uint8Array`, not filenames, URLs or caller-owned ZIP/XML objects. Import detaches source bytes at invocation before asynchronous work can observe caller mutation. Caller asset resolvers, if introduced, are explicit options with cancellation and budgets; external references are not fetched simply because they appear in relationships.
@@ -92,6 +92,8 @@ Example loss scopes include an explicitly removed unsupported diagram closure, a
 ## Errors and atomicity
 
 Expected unsupported edits return `status: "blocked"` with diagnostics and no usable plan. Fatal input corruption/resource exhaustion, cancellation and invalid lifecycle/consent use typed error codes. The runtime error family includes `import-invalid-package`, `import-limit-exceeded`, `operation-aborted`, `session-disposed`, `plan-disposed`, `plan-session-mismatch`, `save-snapshot-stale`, `save-loss-consent-mismatch` and `session-not-serializable`.
+
+The session checks the caller’s signal directly at preparation checkpoints and before publishing each plan. A shared listener forwards cancellation to child operations for prompt interruption. The final decision remains with the session even if another listener prevents delivery. Disposing the session interrupts all child work and invalidates every plan. Cancelling preparation leaves unrelated plans intact.
 
 No failed operation mutates the document, source graph, baseline, existing valid plans or caller bytes. Diagnostics retain useful part/path and Core identity. Errors never expose partial output as successful bytes. Save verification checks package relationships/content types, referenced identities and declared preservation commitments; generating a syntactically valid ZIP is not sufficient.
 
