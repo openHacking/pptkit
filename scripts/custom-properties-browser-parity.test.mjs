@@ -231,6 +231,26 @@ async function exerciseKeywordContent(api) {
   return rounds;
 }
 
+async function exerciseKeywordValueEdits(api, input) {
+  const rounds = [];
+  let bytes = new Uint8Array(input);
+  for (const value of ['A & B', '', '终点']) {
+    const session = await api.importPptx(bytes, { projection: 'content', metadataSaveProfile: 'keyword-values-v20' });
+    try {
+      const metadata = structuredClone(session.document.metadata);
+      const source = session.report.coreMetadataSources.find(item => item.field === 'keywords');
+      delete metadata.keywords;
+      metadata.keywordContent.segments[2].value = value;
+      session.document.setMetadata(metadata);
+      const prepared = await session.prepareSave({ mode: 'edit' });
+      if (prepared.status !== 'ready') throw Error(JSON.stringify(prepared.report));
+      bytes = (await session.save(prepared.plan)).bytes;
+      rounds.push({ source, changes: prepared.plan.report.changes, bytes: [...bytes] });
+    } finally { session.dispose(); }
+  }
+  return rounds;
+}
+
 async function exerciseAdditionalProperties(api, descriptive = false) {
   const metadata = { category: 'A&B', identifier: '00007', lastModifiedBy: '雪', contentStatus: 'Draft', version: '01.00', lastPrintedAt: '2024-02-29T10:00:00.123Z' };
   if (descriptive) Object.assign(metadata, { manager: '张三', templateName: 'https://example.invalid/deck.potx' });
@@ -407,6 +427,13 @@ test('custom property authoring and import agree across Node, browser ESM and gl
       { kind: 'value', value: 'a\rb', language: 'en' }, { kind: 'value', value: '', language: '' },
     ] });
   }
+  const keywordInputs = [false, true].map(strict => {
+    const f = metadataFixture(strict);
+    f.add('core', '<c:keywords xml:lang="zh"><c:value>一</c:value>, <c:value xml:lang="en">two</c:value></c:keywords>');
+    return [...encodeMetadata(f)];
+  });
+  const keywordEdits = await Promise.all(keywordInputs.map(input => exerciseKeywordValueEdits({ importPptx }, input)));
+  for (const rounds of keywordEdits) assert.deepEqual(rounds.map(r => r.changes[0].metadata.before), ['two', 'A & B', '']);
   const descriptive = await exerciseAdditionalProperties({ createPresentation, generatePptx, importPptx }, true);
   assert.equal(descriptive.before.manager, "张三");
   assert.equal(descriptive.before.templateName, "https://example.invalid/deck.potx");
@@ -566,6 +593,12 @@ test('custom property authoring and import agree across Node, browser ESM and gl
       return Function(`return (${exercise})`)()(api);
     }, { format, exercise: exerciseKeywordContent.toString() });
     assert.deepEqual(actualKeywordRounds, keywordRounds);
+    const actualKeywordEdits = await page.evaluate(async ({ format, exercise, inputs }) => {
+      const api = format === 'global' ? PPTKit : await import('@pptkit/pptx-parser');
+      const run = Function(`return (${exercise})`)();
+      return Promise.all(inputs.map(input => run(api, input)));
+    }, { format, exercise: exerciseKeywordValueEdits.toString(), inputs: keywordInputs });
+    assert.deepEqual(actualKeywordEdits, keywordEdits);
     const [actualAdditional, actualDescriptive] = await page.evaluate(async ({ format, exercise }) => {
       const api = format === 'global' ? PPTKit : Object.assign({}, ...await Promise.all(['core', 'pptx-exporter', 'pptx-parser'].map(n => import('@pptkit/' + n))));
       const run = Function(`return (${exercise})`)();

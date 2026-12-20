@@ -20,6 +20,7 @@ export interface BoundXmlTextEdit extends XmlTextEdit {
   readonly rawRunElementIndex?: number;
   readonly rawParagraphElementIndex?: number;
   readonly rawMetadataRootElementIndex?: number;
+  readonly rawKeywordsElementIndex?: number;
   readonly rawExtendedRootNamespace?: string;
   readonly rawCustomPropertyElementIndex?: number;
   readonly rawCustomRootNamespace?: string;
@@ -44,7 +45,9 @@ export interface TextEditAnalysis {
   readonly tableSegmentSources?: readonly TableScalarBinding[];
   readonly tableScalars?: readonly { readonly binding: TableScalarBinding; readonly replacement: string; readonly value: TableScalarBinding["baseline"] }[];
 }
-export interface CoreMetadataBinding { readonly field: import("../types/import.js").ImportedCoreMetadataSource["field"]; readonly part: string; readonly elementIndex: number; readonly rootElementIndex: number; readonly namespace: string; readonly local: string; readonly baseline: string | undefined; readonly lexical?: string; readonly insert?: true; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string }; readonly extendedRootNamespace?: string; readonly removable?: true }
+export interface CoreMetadataBinding {
+  readonly keywordValue?: { readonly segmentIndex: number; readonly parentIndex: number };
+  readonly field: import("../types/import.js").ImportedCoreMetadataSource["field"]; readonly part: string; readonly elementIndex: number; readonly rootElementIndex: number; readonly namespace: string; readonly local: string; readonly baseline: string | undefined; readonly lexical?: string; readonly insert?: true; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string }; readonly extendedRootNamespace?: string; readonly removable?: true }
 export interface CustomPropertyInsertionSource { readonly part: string; readonly rootNamespace: string; readonly valueNamespace: string; readonly usedIds: ReadonlySet<number>; readonly reservedNames: ReadonlySet<string>; readonly create?: { readonly dialect: "strict" | "transitional"; readonly relationshipId: string } }
 export interface CustomPropertyBinding { readonly index: number; readonly part: string; readonly propertyElementIndex: number; readonly valueElementIndex: number; readonly rootNamespace: string; readonly valueNamespace: string; readonly local: string; readonly baseline: string | number | boolean; readonly lexical: string; readonly baselineName?: string; readonly lexicalName?: string; readonly reservedNames?: ReadonlySet<string>; readonly sourceObjectId: string }
 export interface SlideVisibilityBinding { readonly slideId: string; readonly part: string; readonly elementIndex: number; readonly namespace: string; readonly expected?: string; readonly baseline: boolean }
@@ -158,7 +161,14 @@ export async function analyzeTextEdits(
     await recordRuns(text.content, `${textPath}/content`, slideId, element.id);
   }
   const metadataPaths = new Map<string, CoreMetadataBinding>();
-  for (const binding of metadataBindings) { await charge(binding.part.length + binding.field.length + 1); metadataPaths.set(`/metadata/${binding.field}${binding.field === "keywords" ? "/0" : ""}`, binding); }
+  let hasKeywordValues = false;
+  for (const binding of metadataBindings) {
+    await charge(binding.part.length + binding.field.length + 1);
+    if (binding.keywordValue) {
+      hasKeywordValues = true;
+      metadataPaths.set(`/metadata/keywordContent/segments/${binding.keywordValue.segmentIndex}/value`, binding);
+    } else metadataPaths.set(`/metadata/${binding.field}${binding.field === "keywords" ? "/0" : ""}`, binding);
+  }
   const metadataEdits: { binding: CoreMetadataBinding; value: string }[] = [];
   const metadataRemovals: CoreMetadataBinding[] = [];
   const customPaths = new Map<string, CustomPropertyBinding>();
@@ -211,7 +221,7 @@ export async function analyzeTextEdits(
       ...(sectionBinding ? { source: sectionBinding.source, sectionName: { ...(typeof left === "string" ? { before: left } : {}), ...(typeof right === "string" ? { after: right } : {}) } } : {}),
       ...(customNameBinding ? { source: { part: customNameBinding.part, elementIndex: customNameBinding.propertyElementIndex, path: "Properties/property/@name", sourceObjectId: customNameBinding.sourceObjectId } } : {}),
       ...(customBinding ? { source: { part: customBinding.part, elementIndex: customBinding.valueElementIndex, path: "Properties/property/value", sourceObjectId: customBinding.sourceObjectId } } : {}),
-      ...(metadataBinding ? { source: { part: metadataBinding.part, ...(!metadataBinding.insert ? { elementIndex: metadataBinding.elementIndex } : {}), path: `${metadataBinding.extendedRootNamespace ? "Properties" : "coreProperties"}/${metadataBinding.local}` }, ...(typeof left === "string" && typeof right === "string" ? { metadata: { before: left, after: right } } : {}) } : {}),
+      ...(metadataBinding ? { source: { part: metadataBinding.part, ...(!metadataBinding.insert ? { elementIndex: metadataBinding.elementIndex } : {}), path: metadataBinding.keywordValue ? "coreProperties/keywords/value" : `${metadataBinding.extendedRootNamespace ? "Properties" : "coreProperties"}/${metadataBinding.local}` }, ...(typeof left === "string" && typeof right === "string" ? { metadata: { before: left, after: right } } : {}) } : {}),
       ...(visibilityBinding ? { slideId: visibilityBinding.slideId, source: { part: visibilityBinding.part, elementIndex: visibilityBinding.elementIndex, path: "sld/@show" } } : {}),
       ...(chartBinding ? { source: chartBinding.source, ...(typeof left === "number" && typeof right === "number" ? { chartValue: { before: left, after: right, seriesIndex: chartBinding.seriesIndex, pointIndex: chartBinding.pointIndex, ...(chartBinding.coordinate ? { coordinate: chartBinding.coordinate } : {}) } } : {}) } : {}),
       ...(labelBinding && typeof left === "string" && typeof right === "string" ? labelBinding.seriesIndex === undefined ? { chartLabel: { before: left, after: right, categoryIndex: labelBinding.categoryIndex } } : { chartSeriesName: { before: left, after: right, seriesIndex: labelBinding.seriesIndex } } : {}),
@@ -314,6 +324,8 @@ export async function analyzeTextEdits(
       const key = keys[i]!;
       // Only the actual normalized text owner has this derived field exemption.
       if (key === "plainText" && textOwners.has(path)) continue;
+      // Core derives the aggregate from the validated segments on both sides.
+      if (path === "/metadata" && key === "keywords" && hasKeywordValues && l.keywordContent && r.keywordContent) continue;
       values.push({ left: l[key], right: r[key], path: `${path}/${token(key)}`, ...(owner ? { owner } : {}) });
     }
   }
@@ -403,7 +415,7 @@ export async function analyzeTextEdits(
     await charge(binding.part.length + (binding.baseline?.length ?? 0) + value.length + 1);
     if (binding.insert) continue;
     let edits = parts.get(binding.part); if (!edits) { edits = []; parts.set(binding.part, edits); }
-    edits.push({ elementIndex: binding.elementIndex, namespaceUri: binding.namespace, local: binding.local, expectedText: binding.lexical ?? binding.baseline!, text: value, rawMetadataRootElementIndex: binding.rootElementIndex, ...(binding.extendedRootNamespace ? { rawExtendedRootNamespace: binding.extendedRootNamespace } : {}) });
+    edits.push({ elementIndex: binding.elementIndex, namespaceUri: binding.namespace, local: binding.local, expectedText: binding.lexical ?? binding.baseline!, text: value, rawMetadataRootElementIndex: binding.rootElementIndex, ...(binding.keywordValue ? { rawKeywordsElementIndex: binding.keywordValue.parentIndex } : {}), ...(binding.extendedRootNamespace ? { rawExtendedRootNamespace: binding.extendedRootNamespace } : {}) });
   }
   for (const { binding, value } of customEdits) {
     await charge(binding.part.length + binding.lexical.length + value.length + 1);

@@ -369,6 +369,27 @@ pptkit inspect source.pptx --projection content --metadata-values --metadata-des
 
 This selects `pptkit-metadata-edits-v19` and all eligible v18 targets plus `manager` and `templateName`. Use the [v18 workflow](#additional-core-properties) with `--metadata-descriptive` in place of `--metadata-additional`, keeping the returned manifest version and source digest. For example, use `{ manager: "Reviewer A", templateName: "QA.potx" }` as the replacement map. The limit is 18 distinct fields. A missing eligible target has `expected: null`. An empty string retains a property. A null replacement deletes a listed removable field. Template names do not load files or change slide designs.
 
+### Individual keyword values
+
+Use v20 for [structured keyword values](core-metadata-save.md#individual-keyword-values) alongside eligible v19 metadata targets.
+
+```sh
+pptkit inspect source.pptx --projection content --metadata-values --metadata-keyword-values --json
+```
+
+Copy `version` (`pptkit-metadata-edits-v20`) and `sourceSha256` from `metadataEditCandidates` into a manifest. Populate its `edits` array from the returned targets, adding a string replacement to each selected keyword value. An example item is shown below.
+
+```json
+{ "field": "keywords", "segmentIndex": 2, "expected": "design", "replacement": "设计" }
+```
+
+`segmentIndex` counts all Core segments starting at zero, including literal separators. Use the returned indices even if they have gaps. A string of length zero clears the value while keeping its element. Null, duplicate indices, changed expectations or an unbound target reject the batch. Unsegmented keyword targets continue to use the previous format without an index. The v20 manifest accepts 1–10,000 edits, subject to the shared save limits.
+
+```sh
+pptkit save source.pptx result.pptx --mode edit --metadata-edits edits.json --dry-run --json
+pptkit save source.pptx result.pptx --mode edit --metadata-edits edits.json --json
+```
+
 ### Picture replacement
 
 For a single [source-bound picture replacement](picture-edit-save.md), use `--picture-edit picture.json --picture-bytes replacement.gif`. The manifest is an object with `version: "pptkit-picture-edit-v1"`, `sourceSha256`, `replacementSha256`, `slideId`, `elementId`, `expectedAssetId`, `mimeType`, `width` and `height`. Both hashes are exact lowercase SHA-256 of the captured files. MIME must be `image/png`, `image/jpeg` or `image/gif`, and dimensions must be positive safe integers matching the actual image. Use `inspect --projection content --picture-source-profile embedded-v1 --json` for the picture identity and asset ID. The replacement is a separately named local file, read as a bounded regular-file snapshot; all three captured inputs and hashes appear in the success report. Slide-root and mapped grouped pictures are supported. The Parser verifies the actual replacement, source closure and candidate before publication; its JPEG validation does not fully decode pixels, and native appearance is not guaranteed.

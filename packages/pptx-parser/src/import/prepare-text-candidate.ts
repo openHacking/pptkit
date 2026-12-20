@@ -42,10 +42,19 @@ export async function verifyTextSourceAncestry(elements: readonly XmlTextSourceE
   for (const edit of edits) {
     await checkpoint();
     const atom = elements[edit.elementIndex - 1];
+    if (edit.rawKeywordsElementIndex !== undefined && edit.rawMetadataRootElementIndex === undefined)
+      throw new PptxImportError("save-candidate-invalid", "Keyword ancestry lacks its core properties root.", { part });
     if (edit.rawMetadataRootElementIndex !== undefined) {
       const root = elements[edit.rawMetadataRootElementIndex - 1];
       const extended = edit.rawExtendedRootNamespace;
-      if (!atom || atom.parentElementIndex !== edit.rawMetadataRootElementIndex || !root || root.elementIndex !== 1 || root.parentElementIndex !== undefined || root.namespaceUri !== (extended ?? "http://schemas.openxmlformats.org/package/2006/metadata/core-properties") || root.local !== (extended ? "Properties" : "coreProperties") || extended && (atom.namespaceUri !== extended || atom.local !== edit.local || !isExtendedString(atom.local))) throw new PptxImportError("save-candidate-invalid", "Metadata source ancestry disagrees with its binding.", { part });
+      const parent = edit.rawKeywordsElementIndex;
+      if (parent !== undefined) {
+        const keywords = elements[parent - 1];
+        if (extended || !keywords || keywords.local !== "keywords" || keywords.namespaceUri !== root?.namespaceUri ||
+            keywords.parentElementIndex !== edit.rawMetadataRootElementIndex || atom?.local !== "value" || atom.namespaceUri !== keywords.namespaceUri)
+          throw new PptxImportError("save-candidate-invalid", "Keyword value ancestry disagrees with its binding.", { part });
+      }
+      if (!atom || atom.parentElementIndex !== (parent ?? edit.rawMetadataRootElementIndex) || !root || root.elementIndex !== 1 || root.parentElementIndex !== undefined || root.namespaceUri !== (extended ?? "http://schemas.openxmlformats.org/package/2006/metadata/core-properties") || root.local !== (extended ? "Properties" : "coreProperties") || extended && (atom.namespaceUri !== extended || atom.local !== edit.local || !isExtendedString(atom.local))) throw new PptxImportError("save-candidate-invalid", "Metadata source ancestry disagrees with its binding.", { part });
     }
     if (edit.rawCustomPropertyElementIndex !== undefined) {
       const property = elements[edit.rawCustomPropertyElementIndex - 1], root = elements[0];

@@ -2755,3 +2755,53 @@ test('CLI recreates each five-change input after PowerPoint rewrites the previou
     if (round < 3) source = await sample(`section-mixed-save/office-${round}`);
   }
 });
+
+for (const strict of [false, true]) test(`metadata v20 addresses duplicate keyword values by segment index (strict=${strict})`, async t => {
+  const data = metadataFixture(strict);
+  data.add("core", '<d:title>Original</d:title><c:keywords xml:lang="zh"><c:value>same</c:value>, <c:value xml:lang="en">same</c:value><c:value xml:lang=""/><c:value>x<!--keep-->y</c:value></c:keywords>');
+  const f = await fixture(t, encodeMetadata(data));
+  const inspect = async (file, flag = "--metadata-keyword-values") => {
+    const result = await runCliAsync(["inspect", file, "--projection", "content", "--metadata-values", flag, "--json"], f.options);
+    assert.equal(result.exitCode, 0, result.output);
+    return decode(result).metadataEditCandidates;
+  };
+  const old = await inspect("source.pptx", "--metadata-descriptive");
+  assert.equal(old.targets.some(t => t.field === "keywords"), false);
+  const meta = await inspect("source.pptx");
+  assert.equal(meta.version, "pptkit-metadata-edits-v20");
+  const values = meta.targets.filter(t => t.field === "keywords");
+  assert.deepEqual(values, [0, 2, 3].map(segmentIndex => ({ field: "keywords", segmentIndex, expected: segmentIndex === 3 ? "" : "same" })));
+  assert.ok(!meta.removableFields.includes("keywords"));
+  const word = { ...values[1], replacement: "A & B" };
+  const title = { ...meta.targets.find(t => t.field === "title"), replacement: "Updated" };
+  const args = ["save", "source.pptx", "out.pptx", "--mode", "edit", "--metadata-edits", "edits.json", "--json"];
+  const manifest = input => writeFile(path.join(f.directory, "edits.json"), JSON.stringify(input));
+  for (const [input, error] of [
+    [editManifest(old, [word]), "invalid"],
+    [editManifest(meta, [word, word]), "invalid"],
+    [editManifest(meta, [{ ...word, segmentIndex: -1 }]), "invalid"],
+    [editManifest(meta, [{ ...word, replacement: null }]), "invalid"],
+    [editManifest(meta, [title, { ...word, expected: "stale" }]), "baseline-mismatch"],
+    [editManifest(meta, [title, { ...word, segmentIndex: 1 }]), "target-unbound"],
+    [editManifest(meta, [title, { ...word, segmentIndex: 4 }]), "target-unbound"],
+    [editManifest(meta, [word, { field: "keywords", expected: "same, samexy", replacement: "flattened" }]), "target-unbound"],
+    [{ ...editManifest(meta, [word]), sourceSha256: "0".repeat(64) }, "source-mismatch"],
+  ]) {
+    await manifest(input);
+    const result = await runCliAsync(args, f.options);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, "metadata-edits-" + error);
+    await assert.rejects(readFile(path.join(f.directory, "out.pptx")), { code: "ENOENT" });
+  }
+  await manifest(editManifest(meta, [{ ...values[2], replacement: "完成" }, word, title]));
+  const dry = await runCliAsync([...args, "--dry-run"], f.options);
+  assert.equal(dry.exitCode, 0, dry.output);
+  assert.equal(decode(dry).report.changes.length, 3);
+  await assert.rejects(readFile(path.join(f.directory, "out.pptx")), { code: "ENOENT" });
+  const saved = await runCliAsync(args, f.options);
+  assert.equal(saved.exitCode, 0, saved.output);
+  assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+  const next = await inspect("out.pptx");
+  assert.deepEqual(next.targets.filter(t => t.field === "keywords").map(t => t.expected), ["same", "A & B", "完成"]);
+  assert.equal(next.targets.find(t => t.field === "title").expected, "Updated");
+});

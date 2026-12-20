@@ -123,6 +123,8 @@ export interface ImportedCoreMetadataSource {
   readonly status: "bound" | "unmapped" | "insertable";
   /** Present for bound values under removal profiles; source guards may still block a save. */
   readonly removable?: boolean;
+  /** Individually writable values, independent of the aggregate keyword status. */
+  readonly keywordValues?: readonly { readonly segmentIndex: number; readonly elementIndex: number }[];
   readonly reason?: string;
 }
 /** Raw custom-property identity inventory; does not grant edit-save permission. */
@@ -542,8 +544,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   keywordProjection?: "segments-v1";
   /** Map the manager and template name as text without resolving a template. */
   extendedPropertyProjection?: "descriptive-v1";
-  /** Content only. V19 includes v18 and binds the manager and template name. */
-  metadataSaveProfile?: "core-strings-v1" | "core-values-v2" | "core-keywords-v3" | "extended-company-v4" | "core-insert-v5" | "core-date-values-v6" | "core-date-insert-v7" | "core-create-v8" | "core-revision-insert-v9" | "core-keywords-insert-v10" | "extended-company-insert-v11" | "extended-create-v12" | "metadata-remove-v13" | "metadata-date-remove-v14" | "metadata-keywords-remove-v15" | "metadata-revision-remove-v16" | "metadata-default-remove-v17" | "core-properties-v18" | "extended-descriptive-v19";
+  /** Content only. V20 includes v19, projects structured keywords and binds individual value elements. */
+  metadataSaveProfile?: "core-strings-v1" | "core-values-v2" | "core-keywords-v3" | "extended-company-v4" | "core-insert-v5" | "core-date-values-v6" | "core-date-insert-v7" | "core-create-v8" | "core-revision-insert-v9" | "core-keywords-insert-v10" | "extended-company-insert-v11" | "extended-create-v12" | "metadata-remove-v13" | "metadata-date-remove-v14" | "metadata-keywords-remove-v15" | "metadata-revision-remove-v16" | "metadata-default-remove-v17" | "core-properties-v18" | "extended-descriptive-v19" | "keyword-values-v20";
   /** Content only. V2 admits insertion/removal; v3 batches; v4 combines text; v5 adds chart/number. */
   descriptionEditSaveProfile?: "existing-v1" | "attribute-v2" | "batch-v3" | "mixed-v4" | "mixed-v5";
   /** Content only. Map simple slide-number and optional date fields; only adjacent bound text is eligible for text-run saves. */

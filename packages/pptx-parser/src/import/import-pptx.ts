@@ -1,3 +1,4 @@
+import { bindKeywordValues } from "./keyword-value-bindings.js";
 import { planPropertyCreation } from "../preservation/plan-property-creation.js";
 import { sourceDateToUtc } from "./project-custom-properties.js";
 import { customPropertySources as inspectCustomPropertySources } from "./custom-property-sources.js";
@@ -44,6 +45,7 @@ const METADATA_SAVE_PROFILES: readonly NonNullable<PptxImportOptions["metadataSa
   "metadata-default-remove-v17",
   "core-properties-v18",
   "extended-descriptive-v19",
+  "keyword-values-v20",
 ];
 
 export const DEFAULT_SESSION_LIMITS: Readonly<Required<PptxSessionLimits>> = Object.freeze({ maxNotesStyleWork: 1000000, maxTableStyleProperties: 500000, maxTableStyleDependencies: 1000000, maxTableStyleWork: 2000000, maxChartBindingWork: 1000000, maxDiagramPreviewWork: 1000000, maxSaveAnalysisWork: 16 * 1024 * 1024, maxSaveChanges: 10000, maxSaveValidationBytes: 128 * 1024 * 1024, maxSaveValidationWork: 512 * 1024 * 1024, maxTextStyleProperties: 500000, maxTextStyleDependencies: 1000000, maxPlaceholderEntries: 100000, maxExpandedChartWorkbookBytes: 16 * 1024 * 1024, maxTotalExpandedChartWorkbookBytes: 64 * 1024 * 1024, maxChartDataPoints: 100000, maxImportedAssetBytes: 16 * 1024 * 1024, maxTotalImportedAssetBytes: 64 * 1024 * 1024, maxReportFindings: 150000, maxSnapshotValues: 1000000, maxPreparedOutputBytes: 64 * 1024 * 1024, maxRetainedOutputBytes: 128 * 1024 * 1024, maxLivePlans: 16 });
@@ -101,7 +103,7 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (requestedExtended !== undefined && requestedExtended !== "descriptive-v1") throw new TypeError("Unknown extended property projection.");
   const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
   const properties: import("./project-structure.js").PropertyProjections = {
-    ...(keywordProjection ? { keywordProjection } : {}),
+    ...(metadataLevel >= 20 || keywordProjection ? { keywordProjection: "segments-v1" } : {}),
     ...(metadataLevel >= 18 || requestedProperties ? { corePropertyProjection: "additional-v1" } : {}),
     ...(metadataLevel >= 19 || requestedExtended ? { extendedPropertyProjection: "descriptive-v1" } : {}),
   };
@@ -263,7 +265,14 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
         const bound = Boolean(core && root && rawRoot && raw && node?.kind === "element" && nodes.length === 1 && rawRoot.elementIndex === 1 && rawRoot.parent === undefined && raw.parent === root && property && property.language === undefined && (property.keywordSegments?.length ?? 0) <= 1 && property.keywordSegments?.every(segment => segment.kind === "text" && segment.language === undefined) && node.children.every(child => child.kind === "text" || child.kind === "cdata") && node.children.map(child => child.kind === "text" || child.kind === "cdata" ? child.value : "").join("") === property.value && projection.document.metadata.keywords?.length === 1 && projection.document.metadata.keywords[0] === property.value);
         if (coreMetadataSources.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Core metadata sources exceed maxReportFindings.", { part: core?.part ?? "/" });
         const insertable = Boolean((metadataLevel >= 10) && !property && nodes.length === 0 && (core && root && rawRoot && rawRoot.elementIndex === 1 && rawRoot.parent === undefined || coreCreation));
-        coreMetadataSources.push({ field: "keywords", ...(core || coreCreation ? { source: { part: core?.part ?? coreCreation!.part, ...(raw ? { elementIndex: raw.elementIndex } : {}), path: "coreProperties/keywords" } } : {}), status: bound ? "bound" : insertable ? "insertable" : "unmapped", ...(!bound && !insertable ? { reason: "An unsegmented source keyword or eligible missing source element is required." } : {}) });
+        const content = projection.document.metadata.keywordContent;
+        const values = metadataLevel >= 20 && content && core && root && rawRoot?.elementIndex === 1 && !rawRoot.parent &&
+          node?.kind === "element" && nodes.length === 1 && raw?.parent === root
+          ? await bindKeywordValues(context, core.part, node, raw.elementIndex, content, limits.maxReportFindings, checkpoint) : undefined;
+        if (values) for (const binding of values.bindings) metadataBindings.push(binding);
+        const reason = values?.targets.length ? "The aggregate is not writable. Use the individually bound keyword values." :
+          "An unsegmented source keyword or eligible missing source element is required.";
+        coreMetadataSources.push({ field: "keywords", ...(values ? { keywordValues: values.targets } : {}), ...(core || coreCreation ? { source: { part: core?.part ?? coreCreation!.part, ...(raw ? { elementIndex: raw.elementIndex } : {}), path: "coreProperties/keywords" } } : {}), status: bound ? "bound" : insertable ? "insertable" : "unmapped", ...(!bound && !insertable ? { reason } : {}) });
         if (bound && core && raw && rawRoot && node?.kind === "element" && property) metadataBindings.push({ field: "keywords", part: core.part, elementIndex: raw.elementIndex, rootElementIndex: rawRoot.elementIndex, namespace, local: "keywords", baseline: property.value, ...((metadataLevel >= 15) && node.attributes.every(attribute => attribute.namespaceUri === "http://www.w3.org/2000/xmlns/") && !context.reports.some(report => report.part === core.part) ? { removable: true as const } : {}) });
         if (insertable && core && rawRoot) metadataBindings.push({ field: "keywords", part: core.part, elementIndex: rawRoot.elementIndex, rootElementIndex: rawRoot.elementIndex, namespace, local: "keywords", baseline: undefined, insert: true });
         if (insertable && coreCreation) metadataBindings.push({ field: "keywords", part: coreCreation.part, elementIndex: 1, rootElementIndex: 1, namespace, local: "keywords", baseline: undefined, insert: true, create: coreCreation.create });

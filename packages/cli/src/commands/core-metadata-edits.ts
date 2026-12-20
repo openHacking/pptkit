@@ -49,11 +49,20 @@ function sources(session: ImportedPresentation, level: number, signal?: AbortSig
 export function metadataCandidates(session: ImportedPresentation, sourceSha256: string, signal?: AbortSignal, profile: MetadataProfile = metadataProfiles[0]!) {
   const { level, version } = profile;
   const bindings = sources(session, level, signal);
-  const targets: { field: Field; expected: string | number | null }[] = [];
+  const targets: { field: Field; segmentIndex?: number; expected: string | number | null }[] = [];
   const removableFields: Field[] = [];
   let unboundCount = 0;
   for (const [field, binding] of bindings) {
     checkAbort(signal);
+    if (level >= 20 && field === "keywords" && binding.keywordValues?.length) {
+      for (const { segmentIndex } of binding.keywordValues) {
+        checkAbort(signal);
+        const segment = session.document.metadata.keywordContent?.segments[segmentIndex];
+        if (segment?.kind !== "value") throw new CliError("metadata-candidates-inconsistent", "Bound keyword value is unavailable.", 3);
+        targets.push({ field, segmentIndex, expected: segment.value });
+      }
+      continue;
+    }
     if (binding.status === "insertable" && level >= rules[field][1]) {
       targets.push({ field, expected: null });
       continue;
@@ -74,7 +83,7 @@ export function parseMetadataEdits(bytes: Uint8Array, sourceSha256: string) {
   const profile = record(value) && metadataProfiles.find(item => item.version === value.version);
   if (!record(value) || !profile || Object.keys(value).some(k => !["version", "sourceSha256", "edits"].includes(k)) ||
       typeof value.sourceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.sourceSha256) ||
-      !Array.isArray(value.edits) || !value.edits.length || value.edits.length > Object.values(rules).filter(([start]) => start <= profile.level).length) {
+      !Array.isArray(value.edits) || !value.edits.length || value.edits.length > (profile.level >= 20 ? 10000 : Object.values(rules).filter(([start]) => start <= profile.level).length)) {
     throw new CliError("metadata-edits-invalid", "Expected a bounded metadata edit manifest.", 3);
   }
   if (value.sourceSha256 !== sourceSha256) throw new CliError("metadata-edits-source-mismatch", "Metadata edits do not match the captured source SHA-256.", 3);
@@ -87,8 +96,25 @@ export function applyMetadataEdits(session: ImportedPresentation, plan: ReturnTy
   const insertions: ExplicitInsertion[] = [], removals: ExplicitRemoval[] = [];
   const staged: PresentationMetadataInput = structuredClone(session.document.metadata);
   if (typeof session.document.setMetadata !== "function") throw new CliError("metadata-edits-target-unbound", "Document metadata cannot be edited.", 3);
+  const writable = new Set(bindings.get("keywords")?.keywordValues?.map(item => item.segmentIndex));
+  const changed = new Set<number>();
+  const segments = staged.keywordContent?.segments.slice();
   for (const edit of plan.edits) {
     checkAbort(signal);
+    if (level >= 20 && record(edit) && edit.field === "keywords" && Object.hasOwn(edit, "segmentIndex")) {
+      const { segmentIndex, expected, replacement } = edit;
+      if (Object.keys(edit).some(key => !["field", "segmentIndex", "expected", "replacement"].includes(key)) ||
+          typeof segmentIndex !== "number" || !Number.isSafeInteger(segmentIndex) || segmentIndex < 0 || Object.is(segmentIndex, -0) ||
+          typeof expected !== "string" || typeof replacement !== "string" || changed.has(segmentIndex))
+        throw new CliError("metadata-edits-invalid", "Keyword value edits require distinct segment indices and string values.", 3);
+      const segment = segments?.[segmentIndex];
+      if (!segments || !writable.has(segmentIndex) || segment?.kind !== "value")
+        throw new CliError("metadata-edits-target-unbound", "Keyword value is not source-bound.", 3);
+      if (expected !== segment.value) throw new CliError("metadata-edits-baseline-mismatch", "Expected keyword does not match the imported baseline.", 3);
+      segments[segmentIndex] = { ...segment, value: replacement };
+      changed.add(segmentIndex);
+      continue;
+    }
     if (!record(edit) || Object.keys(edit).some(k => !["field", "expected", "replacement"].includes(k)) || !isField(edit.field, level)) {
       throw new CliError("metadata-edits-invalid", "Metadata edits require a supported field and correctly typed values.", 3);
     }
@@ -122,6 +148,10 @@ export function applyMetadataEdits(session: ImportedPresentation, plan: ReturnTy
     else staged[field] = replacement as string;
   }
   checkAbort(signal);
+  if (changed.size && segments && staged.keywordContent) {
+    staged.keywordContent = { ...staged.keywordContent, segments };
+    delete staged.keywords;
+  }
   session.document.setMetadata(staged);
   return { insertions, removals };
 }

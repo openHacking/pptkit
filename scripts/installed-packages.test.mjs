@@ -851,6 +851,23 @@ async function checkInstalledMetadataEdits(consumer, invoke) {
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout).metadataEditCandidates;
   };
+  const keywordContent = { language: "zh", segments: [{ kind: "text", value: "前" }, { kind: "value", value: "old", language: "en" }] };
+  await writeFile(path.join(consumer, "keywords.json"), JSON.stringify({
+    version: "pptkit-authoring-v1", presentation: { metadata: { keywordContent } }, slides: [{}],
+  }));
+  const generated = invoke(["generate", "keywords.json", "keywords.pptx", "--json"]);
+  assert.equal(generated.status, 0, generated.stdout + generated.stderr);
+  const discover = file => inspectProperties(file, "--metadata-keyword-values");
+  const keywords = discover("keywords.pptx");
+  assert.equal(keywords.version, "pptkit-metadata-edits-v20");
+  const target = keywords.targets.find(item => item.field === "keywords");
+  assert.deepEqual(target, { field: "keywords", segmentIndex: 1, expected: "old" });
+  await writeFile(path.join(consumer, "keyword-edit.json"), JSON.stringify({
+    version: keywords.version, sourceSha256: keywords.sourceSha256, edits: [{ ...target, replacement: "new" }],
+  }));
+  const savedKeyword = invoke(["save", "keywords.pptx", "edited-keywords.pptx", "--mode", "edit", "--metadata-edits", "keyword-edit.json", "--json"]);
+  assert.equal(savedKeyword.status, 0, savedKeyword.stdout + savedKeyword.stderr);
+  assert.deepEqual(discover("edited-keywords.pptx").targets.find(item => item.field === "keywords"), { ...target, expected: "new" });
   const legacy = inspectProperties("properties.pptx", "--metadata-additional");
   assert.equal(legacy.version, "pptkit-metadata-edits-v18");
   assert.ok(!legacy.targets.some(item => item.field === "manager"));

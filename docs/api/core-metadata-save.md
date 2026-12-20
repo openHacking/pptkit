@@ -136,6 +136,40 @@ export async function updateReviewProperties(bytes: Uint8Array, manager: string,
 
 [Parser tests](../../packages/pptx-parser/test/descriptive-properties.test.mjs) cover both dialects. [Impress 26.8.2.2](../testing/descriptive-properties-libreoffice.md) retained all three extended strings across three resaves in the original and edited samples. The [CLI v19 workflow](cli-save.md#manager-and-template-name) uses the same bindings.
 
+## Individual keyword values
+
+`metadataSaveProfile: "keyword-values-v20"` includes v19 and enables [structured keywords](metadata-projection.md#structured-keywords) on content import. Use it to replace the character content of existing direct `cp:value` children of `cp:keywords`. The aggregate keyword record remains `unmapped` for structured content. Its optional `keywordValues` array lists individually writable targets by zero-based Core segment index and raw XML element index. Literal separators occupy segment positions. Duplicate values can be edited independently.
+
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+const session = await importPptx(inputBytes, {
+  projection: "content",
+  metadataSaveProfile: "keyword-values-v20",
+});
+try {
+  const source = session.report.coreMetadataSources?.find(s => s.field === "keywords");
+  const target = source?.keywordValues?.[0];
+  const { keywordContent, keywords, ...rest } = session.document.metadata;
+  if (target && keywordContent && session.document.setMetadata) {
+    const segments = keywordContent.segments.map((segment, index) =>
+      index === target.segmentIndex ? { ...segment, value: "design" } : segment);
+    session.document.setMetadata({ ...rest, keywordContent: { ...keywordContent, segments } });
+    const result = await session.prepareSave({ mode: "edit" });
+    if (result.status === "ready") {
+      const saved = await session.save(result.plan);
+      console.log(saved.bytes.length);
+    }
+  }
+} finally {
+  session.dispose();
+}
+```
+
+Omit the previous aggregate when replacing segments so Core can derive the new one. One changed value counts once, even if the aggregate changes. Empty strings keep the value element. Empty elements can be populated. Edited CDATA may become escaped character data. A comment or processing instruction inside a value prevents that value from binding. The writer retains surrounding separators, language attributes, comments, and untouched values. Language changes, separator changes and structural edits block the plan. Compatible changes such as a title replacement can share the same save.
+
+The [CLI workflow](cli-save.md#individual-keyword-values) uses the same bindings. Discover targets again after saving. Native applications may rewrite structured keywords when resaving.
+
 ## Authored custom properties
 
 `PresentationMetadataInput.customProperties` optionally contains an ordered array of `{ name, type, value }` records. Supported types are `string`, `boolean`, `integer` (signed 32-bit), `real` (finite JavaScript number) and `date` (a valid canonical UTC timestamp such as `2020-01-02T03:04:05.000Z`). Names are nonempty and unique with exact string comparison. The managed document validates and snapshots the array; `setMetadata` replaces the whole metadata object atomically. An absent array produces no custom-properties part; an empty array produces an empty part. Fresh PPTX export assigns sequential package property IDs and writes the corresponding typed values. These IDs are output identities, not stable Core identities.

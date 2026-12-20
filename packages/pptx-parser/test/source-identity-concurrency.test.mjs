@@ -101,3 +101,18 @@ test('effective fallback run does not invent a direct raw paragraph parent', asy
     lexical.dispose();
   }
 });
+
+test('keyword edits verify raw value, keywords and core root identities independently', async () => {
+  const namespaceUri = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
+  const xml = `<c:coreProperties xmlns:c="${namespaceUri}"><c:keywords><c:value>same</c:value></c:keywords><c:category>same</c:category></c:coreProperties>`;
+  const captured = await captureXmlTextSource(new TextEncoder().encode(xml));
+  try {
+    const edit = { elementIndex: 3, local: 'value', namespaceUri, rawMetadataRootElementIndex: 1, rawKeywordsElementIndex: 2, expectedText: 'same', text: 'new' };
+    const verify = request => verifyTextSourceAncestry(captured.elements, [request], '/core.xml', async () => {});
+    await verify(edit);
+    for (const change of [{ elementIndex: 4 }, { rawKeywordsElementIndex: 4 }, { rawMetadataRootElementIndex: 2 },
+      { rawMetadataRootElementIndex: undefined }, { rawKeywordsElementIndex: undefined }]) {
+      await assert.rejects(verify({ ...edit, ...change }), { code: 'save-candidate-invalid' });
+    }
+  } finally { captured.dispose(); }
+});
