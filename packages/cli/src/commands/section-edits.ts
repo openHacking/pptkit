@@ -4,6 +4,8 @@ import { checkAbort } from "./read-file.js";
 
 const nameVersion = "pptkit-section-name-edits-v1";
 const boundaryVersion = "pptkit-section-boundary-edits-v1";
+const mergeVersion = "pptkit-section-boundary-edits-v2";
+export const sectionMergeOptions = { sectionProjection: "collection-v2", sectionSaveProfile: "merge-v2" } as const;
 export const sectionBoundaryOptions = { sectionProjection: "collection-v2", sectionSaveProfile: "boundaries-v1" } as const;
 export const sectionNameOptions = { sectionProjection: "collection-v2", sectionNameSaveProfile: "mixed-v2" } as const;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -51,21 +53,22 @@ function parseSectionEdits<T>(bytes: Uint8Array, sourceSha256: string, kind: "na
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { throw invalid(); }
-  if (!record(value) || value.version !== version || Object.keys(value).some(k => !["version", "sourceSha256", "edits"].includes(k)) ||
+  const merge = kind === "boundary" && record(value) && value.version === mergeVersion;
+  if (!record(value) || (!merge && value.version !== version) || Object.keys(value).some(k => !["version", "sourceSha256", "edits"].includes(k)) ||
     typeof value.sourceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.sourceSha256) ||
     !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 10000) throw invalid();
   if (value.sourceSha256 !== sourceSha256) throw new CliError(`section-${kind}-edits-source-mismatch`, "Section edits do not match the captured source SHA-256.", 3);
-  const edits = new Map<string, { expected: T; replacement: T }>();
+  const edits = new Map<string, { expected: T; replacement: T | null }>();
   for (const edit of value.edits) {
     if (!record(edit) || Object.keys(edit).some(k => !["sectionGuid", "expected", "replacement"].includes(k)) ||
-      typeof edit.sectionGuid !== "string" || !edit.sectionGuid || edits.has(edit.sectionGuid) || !valid(edit.expected) || !valid(edit.replacement)) throw invalid();
+      typeof edit.sectionGuid !== "string" || !edit.sectionGuid || edits.has(edit.sectionGuid) || !valid(edit.expected) || (!valid(edit.replacement) && !(merge && edit.replacement === null))) throw invalid();
     edits.set(edit.sectionGuid, { expected: edit.expected, replacement: edit.replacement });
   }
-  return edits;
+  return { edits, merge };
 }
 
 export function parseSectionNameEdits(bytes: Uint8Array, sourceSha256: string) {
-  return parseSectionEdits(bytes, sourceSha256, "name", name);
+  return parseSectionEdits(bytes, sourceSha256, "name", name).edits;
 }
 
 export function applySectionNameEdits(session: ImportedPresentation, edits: ReturnType<typeof parseSectionNameEdits>, signal?: AbortSignal) {
@@ -123,33 +126,48 @@ function boundaryTargets(session: ImportedPresentation, signal?: AbortSignal) {
   return targets;
 }
 
-export function sectionBoundaryCandidates(session: ImportedPresentation, sourceSha256: string, signal?: AbortSignal) {
-  const targets = boundaryTargets(session, signal);
-  return { version: boundaryVersion, sourceSha256, targets, unboundCount: (session.document.sections?.length ?? 0) - targets.length };
+function removableGuids(session: ImportedPresentation) {
+  return new Set(session.report.findings.flatMap(f => f.feature === "section.native-removal" &&
+    f.operation === "edit-save" && f.tier === "editable" && f.source.sourceObjectId ? [f.source.sourceObjectId] : []));
 }
 
-export function applySectionBoundaryEdits(session: ImportedPresentation, edits: ReturnType<typeof parseSectionBoundaryEdits>, signal?: AbortSignal) {
+export function sectionBoundaryCandidates(session: ImportedPresentation, sourceSha256: string, signal?: AbortSignal, merge = false) {
+  const targets = boundaryTargets(session, signal);
+  const removable = merge ? removableGuids(session) : undefined;
+  return { version: merge ? mergeVersion : boundaryVersion, sourceSha256, targets,
+    ...(removable ? { removableSectionGuids: targets.flatMap(t => removable.has(t.sectionGuid) ? [t.sectionGuid] : []) } : {}),
+    unboundCount: (session.document.sections?.length ?? 0) - targets.length };
+}
+
+export function applySectionBoundaryEdits(session: ImportedPresentation, { edits, merge }: ReturnType<typeof parseSectionBoundaryEdits>,
+  signal?: AbortSignal, names?: ReturnType<typeof parseSectionNameEdits>) {
+  const removable = merge ? removableGuids(session) : undefined;
   const targets = boundaryTargets(session, signal);
   const byGuid = new Map(targets.map(target => [target.sectionGuid, target.expected]));
   for (const [guid, edit] of edits) {
     checkAbort(signal);
     const original = byGuid.get(guid);
     if (!original) throw new CliError("section-boundary-edits-target-unbound", "Section has no writable source membership.", 3);
+    if (edit.replacement === null && (!removable?.has(guid) || names?.has(guid)))
+      throw new CliError("section-boundary-edits-removal", "Only a removable section without a simultaneous rename can be removed.", 3);
     if (original.length !== edit.expected.length || original.some((id, i) => edit.expected[i] !== id))
       throw new CliError("section-boundary-edits-baseline-mismatch", "Expected slide IDs differ from the original section.", 3);
   }
   const order = targets.flatMap(target => target.expected), slides = session.document.slides;
   const invalid = () => new CliError("section-boundary-edits-order", "Keep every source slide exactly once in its original order across all sections.", 3);
   let position = 0;
-  const sections = (session.document.sections ?? []).map((section, i) => {
+  const sections = (session.document.sections ?? []).flatMap((section, i) => {
     const target = targets[i]!;
-    const slideIds = (edits.get(target.sectionGuid)?.replacement ?? target.expected).map(id => {
+    const replacement = edits.get(target.sectionGuid)?.replacement;
+    if (replacement === null) return [];
+    const slideIds = (replacement ?? target.expected).map(id => {
       checkAbort(signal);
       if (order[position] !== id) throw invalid();
       return slides[position++]!.id;
     });
     return { ...section, slideIds };
   });
+  if (!sections.length) throw new CliError("section-boundary-edits-removal", "Keep at least one source section.", 3);
   if (position !== order.length) throw invalid();
   if (!session.document.setSections) throw new CliError("save-unsupported", "The imported document cannot update sections.", 3);
   session.document.setSections(sections);

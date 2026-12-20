@@ -2,6 +2,10 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Native section merges
+
+IMP-03.5.9 adds [merge-v2](../api/section-name-save.md#merging-sections) and [CLI v2](../api/cli-save.md#merging-sections). [Parser tests](../../packages/pptx-parser/test/section-boundaries.test.mjs) cover three merges in both dialects, removal of empty sections, mixed renames, UTF-16, stale plans, limits, opaque parts, unknown wrapper markup, residual GUID references and order violations. [CLI tests](../../packages/cli/test/commands.test.mjs) distinguish empty lists from explicit removal, reject conflicting names and reproduce all three merge inputs. [Installed consumers](../../scripts/installed-packages.test.mjs) check the surviving GUID after reopening. [Impress evidence](../testing/authored-native-sections.md#section-boundaries-and-merges-in-impress) covers a control, three boundary moves and three merges. PowerPoint reopening remains unverified.
+
 ## CLI section boundaries
 
 IMP-03.5.8.1 adds [boundary inspection and edits](../api/cli-save.md#native-section-boundaries). [CLI tests](../../packages/cli/test/commands.test.mjs) cover both dialects over three rounds, empty and duplicate names, stale digests and baselines, invalid numeric IDs, duplicate targets, reordered or missing slides and unbound sources. Mixed transactions combine boundary changes, names, text, visibility, metadata and slide numbering. [Installed consumers](../../scripts/installed-packages.test.mjs) compare CLI output byte for byte with the public SDK on a PowerPoint-authored input. This checks source preservation. PowerPoint reopening remains open.

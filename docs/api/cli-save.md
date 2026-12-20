@@ -257,6 +257,18 @@ The UTF-8 manifest accepts 1–10,000 unique section targets in any order. Omitt
 
 You can include `--section-name-edits`, `--text-edits`, `--visibility-edits`, `--metadata-edits` and `--first-slide-number` in the same transaction. Each manifest binds to the same input digest. The existing name manifest accepts names only.
 
+## Merging sections
+
+Add `--section-removals` to boundary inspection for the [merge profile](section-name-save.md#merging-sections).
+
+```sh
+pptkit inspect source.pptx --projection content --section-boundary-values --section-removals --json
+```
+
+Copy the returned version `pptkit-section-boundary-edits-v2` and digest into the [boundary manifest](#native-section-boundaries). A target listed in `removableSectionGuids` accepts `replacement: null` to remove the section. An empty array keeps an empty section. Keep the original `expected` array in both cases. The v1 manifest rejects null replacements.
+
+For the preceding sample, switch the version to v2 and change the first replacement from `[]` to `null`. Keep the second replacement as `[256]`. This merges the first section into the second. Use the same `--section-boundary-edits` dry run and save commands. Never rename and remove the same GUID together. At least one section must survive. References or opaque content can still block preparation even when the section was listed as removable.
+
 ## Native section names
 
 Use the [section name preservation profile](section-name-save.md) to rename existing native sections, including sections with no slides. First inspect the captured source.

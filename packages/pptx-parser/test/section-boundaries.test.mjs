@@ -3,6 +3,7 @@ import test from 'node:test';
 import { importPptx, inspectPptx } from '../dist/index.js';
 import { readGeneratedZip } from '../../../tests/support/read-generated-zip.mjs';
 import { mixedSectionBytes, section, SECTION_IDS, withSections } from './sections-fixture.mjs';
+import { pack } from './opc-fixture.mjs';
 import { encodeStructure, structureFixture } from './structure-fixture.mjs';
 
 const options = { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'boundaries-v1' };
@@ -140,4 +141,121 @@ test('boundary changes compose with name, starting number, title, visibility and
       assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
     } finally { session.dispose(); }
   }
+});
+
+const merge = { ...options, sectionSaveProfile: 'merge-v2' };
+for (const strict of [false, true]) test(`three source merges keep the surviving GUIDs, hidden slides and their order, strict=${strict}`, async () => {
+  const guids = [...SECTION_IDS, '{F8BE7C52-3414-49C2-9832-75C35FBEA6E8}'];
+  const make = (indices, groups) => withSections(structureFixture(strict), indices.map((index, i) =>
+    section(groups[i], `id="${guids[index]}" name="Same"`, index === 2 ? extension : '')).join(''));
+  let bytes = encodeStructure(make([0, 1, 2, 3], [[300], [], [], [256]]));
+  for (const [keep, groups, removed] of [[[1, 2, 3], [[300], [], [256]], 0], [[1, 2], [[300], [256]], 3], [[2], [[300, 256]], 1]]) {
+    const session = await importPptx(bytes, merge);
+    try {
+      const doc = session.document;
+      const byGuid = new Map(session.report.sectionSources.map(({ source }, i) => [source.sourceObjectId, doc.sections[i]]));
+      const targets = session.report.findings.filter(f => f.feature === 'section.native-removal' && f.tier === 'editable');
+      assert.ok(targets.some(f => f.source.sourceObjectId === guids[removed]));
+      assert.ok(!targets.some(f => f.source.sourceObjectId === guids[2]));
+      doc.setSections(keep.map((index, i) => ({ ...byGuid.get(guids[index]), slideIds: groups[i].map(n => 'source-slide-' + n) })));
+      const plan = await session.prepareSave({ mode: 'edit' });
+      assert.equal(plan.status, 'ready', JSON.stringify(plan.report));
+      const deletion = plan.plan.report.changes.filter(c => c.sectionRemoval);
+      assert.equal(deletion.length, 1);
+      assert.equal(deletion[0].source.sourceObjectId, guids[removed]);
+      assert.deepEqual(deletion[0].sectionRemoval, { name: 'Same', slideIds: byGuid.get(guids[removed]).slideIds });
+      const next = (await session.save(plan.plan)).bytes;
+      const before = readGeneratedZip(bytes), after = readGeneratedZip(next);
+      assert.deepEqual([...after.keys()], [...before.keys()]);
+      for (const [name, data] of before) assert.deepEqual(after.get(name), name === part ? Buffer.from(make(keep, groups).parts[part]) : data);
+      bytes = next;
+    } finally { session.dispose(); }
+  }
+  const reopened = await importPptx(bytes, merge);
+  try {
+    assert.deepEqual(reopened.report.sectionSources.map(s => s.source.sourceObjectId), [guids[2]]);
+    assert.deepEqual(reopened.document.sections[0].slideIds, ids);
+    const noop = await reopened.prepareSave({ mode: 'no-op' });
+    assert.deepEqual((await reopened.save(noop.plan)).bytes, bytes);
+  } finally { reopened.dispose(); }
+});
+
+test('merge refuses unknown markup, dangling section references, non-source identities and empty collections', async () => {
+  for (const [transform, code] of [
+    [f => { f.parts[part] = f.parts[part].replace('<s:sldIdLst>', '<!--private--><s:sldIdLst>'); }, 'save-section-removal-unsupported'],
+    [f => { f.parts[part] = f.parts[part].replace('</s:section>', extension + '</s:section>'); }, 'save-section-removal-unsupported'],
+    [f => { f.parts['deck/z.xml'] = f.parts['deck/z.xml'].replace('First', 'abc' + SECTION_IDS[0].slice(1, -1).toLowerCase().replaceAll('-', '')); }, 'save-section-reference-remaining'],
+    [f => { f.parts[part] = f.parts[part].replace('</p:extLst>', `<p:ext uri="urn:unknown"><u:ref xmlns:u="urn:x">${SECTION_IDS[0].replace('-', '&#45;')}</u:ref></p:ext></p:extLst>`); }, 'save-section-reference-remaining'],
+  ]) {
+    const f = withSections(structureFixture());
+    transform(f);
+    const bytes = encodeStructure(f), session = await importPptx(bytes, merge);
+    try {
+      const doc = session.document, original = doc.sections;
+      doc.setSections([{ ...original[2], slideIds: ids }]);
+      const result = await session.prepareSave({ mode: 'edit' });
+      assert.equal(result.status, 'blocked');
+      assert.ok(result.report.diagnostics.some(d => d.code === code), JSON.stringify(result.report));
+      doc.setSections(original);
+      const noop = await session.prepareSave({ mode: 'no-op' });
+      assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), Buffer.from(bytes));
+    } finally { session.dispose(); }
+  }
+  const bytes = encodeStructure(withSections(structureFixture()));
+  for (const profile of [options, merge]) {
+    const session = await importPptx(bytes, profile);
+    try {
+      const doc = session.document, [first, middle, last] = doc.sections;
+      for (const invalid of [[], [first], [{ ...last, slideIds: ids }, { ...first, slideIds: [] }], [{ id: 'other', slideIds: ids }]]) {
+        doc.setSections(invalid);
+        assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
+      }
+      doc.setSections([first, last]);
+      const removal = await session.prepareSave({ mode: 'edit' });
+      assert.equal(removal.status, profile === merge ? 'ready' : 'blocked');
+      if (removal.status === 'ready') {
+        assert.deepEqual(removal.plan.report.changes.map(c => c.sectionRemoval), [{ name: middle.name, slideIds: [] }]);
+        doc.setSections([first, middle, last]);
+        await assert.rejects(session.save(removal.plan), e => e.code === 'save-snapshot-stale');
+      }
+    } finally { session.dispose(); }
+  }
+});
+
+test('merge and rename rebind a shifted section, share budgets and retain UTF-16 list references', async () => {
+  const f = withSections(structureFixture());
+  const original = f.parts[part].replace('<s:sldIdLst></s:sldIdLst>', '<s:sldIdLst/>');
+  f.parts[part] = Buffer.from('\uFEFF' + original, 'utf16le');
+  const bytes = encodeStructure(f);
+  for (const sessionLimits of [{ maxSaveChanges: 3 }, { maxSaveValidationWork: 100 }, {}]) {
+    const session = await importPptx(bytes, { ...merge, sessionLimits });
+    try {
+      const doc = session.document;
+      doc.setSections([{ ...doc.sections[1], name: '合并 & 😀', slideIds: ids }]);
+      if (Object.keys(sessionLimits).length) {
+        await assert.rejects(session.prepareSave({ mode: 'edit' }), e => e.code === 'save-limit-exceeded');
+        continue;
+      }
+      const prepared = await session.prepareSave({ mode: 'edit' });
+      assert.equal(prepared.status, 'ready', JSON.stringify(prepared.report));
+      const output = (await session.save(prepared.plan)).bytes;
+      const expected = withSections(structureFixture(), section([300, 256], `id="${SECTION_IDS[1]}" name="合并 &amp; 😀"`));
+      assert.deepEqual(readGeneratedZip(output).get(part), Buffer.from('\uFEFF' + expected.parts[part], 'utf16le'));
+    } finally { session.dispose(); }
+  }
+});
+
+test('opaque binary parts prevent a section removal with unverifiable references', async () => {
+  const f = withSections(structureFixture());
+  const types = readGeneratedZip(encodeStructure(f)).get('[Content_Types].xml').toString()
+    .replace('</Types>', '<Default Extension="bin" ContentType="application/octet-stream"/></Types>');
+  const bytes = pack({ ...f.parts, 'deck/data.bin': Buffer.from([1, 2]) }, types);
+  const session = await importPptx(bytes, merge);
+  try {
+    const [first, , last] = session.document.sections;
+    session.document.setSections([first, last]);
+    const plan = await session.prepareSave({ mode: 'edit' });
+    assert.equal(plan.status, 'blocked');
+    assert.ok(plan.report.diagnostics.some(d => d.code === 'save-section-reference-unknown'), JSON.stringify(plan.report));
+  } finally { session.dispose(); }
 });

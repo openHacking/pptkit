@@ -2937,3 +2937,48 @@ test("section boundary discovery fails closed on ambiguous slide identities", ()
     assert.throws(() => sectionBoundaryCandidates({ report, document }, "hash"), { code: "section-boundary-candidates-inconsistent" });
   }
 });
+
+test('CLI section merges distinguish empty lists from removals and reproduce the three retained inputs', async t => {
+  const input = new URL('../../../tests/fixtures/authored-native-sections-powerpoint.pptx', import.meta.url);
+  const f = await fixture(t, await readFile(input));
+  const flags = [...boundaryFlags, '--section-removals', '--section-name-values'];
+  const { sectionBoundaryEditCandidates: c, sectionNameEditCandidates: names } = decode(await runCliAsync(['inspect', 'source.pptx', ...flags], f.options));
+  assert.equal(c.version, 'pptkit-section-boundary-edits-v2');
+  assert.deepEqual(c.removableSectionGuids, names.targets.map(t => t.sectionGuid));
+  const write = async edits => writeFile(path.join(f.directory, 'merge.json'), JSON.stringify(editManifest(c, edits)));
+  const args = target => ['save', 'source.pptx', target, '--mode', 'edit', '--section-boundary-edits', 'merge.json', '--json'];
+  for (const keep of [0, 1, 2]) {
+    const target = 'merge' + keep + '.pptx';
+    await write(c.targets.map((item, i) => ({ ...item, replacement: i === keep ? [256, 257] : null })).reverse());
+    const dry = await runCliAsync([...args(target), '--dry-run'], f.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    await assert.rejects(readFile(path.join(f.directory, target)), { code: 'ENOENT' });
+    assert.equal(decode(dry).report.changes.filter(c => c.sectionRemoval).length, 2);
+    const saved = await runCliAsync(args(target), f.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+    assert.deepEqual(await readFile(path.join(f.directory, target)), await readFile(new URL('section-impress/merge' + keep + '-0.pptx', input)));
+    const result = decode(await runCliAsync(['inspect', target, ...flags], f.options)).sectionBoundaryEditCandidates;
+    assert.deepEqual(result.removableSectionGuids, []);
+    assert.deepEqual(result.targets, [{ sectionGuid: c.targets[keep].sectionGuid, expected: [256, 257] }]);
+  }
+  const remove = { ...c.targets[1], replacement: null };
+  await writeFile(path.join(f.directory, 'name.json'), JSON.stringify(editManifest(names, [{ ...names.targets[1], replacement: 'Conflict' }])));
+  for (const [edits, extra, code] of [
+    [[remove], ['--section-name-edits', 'name.json'], 'removal'],
+    [c.targets.map(item => ({ ...item, replacement: null })), [], 'removal'],
+    [[{ ...c.targets[0], replacement: null }], [], 'order'],
+    [[{ ...remove, expected: null }], [], 'invalid'],
+  ]) {
+    await write(edits);
+    const result = await runCliAsync([...args('invalid.pptx'), ...extra], f.options);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, 'section-boundary-edits-' + code);
+    await assert.rejects(readFile(path.join(f.directory, 'invalid.pptx')), { code: 'ENOENT' });
+  }
+  await write([{ ...c.targets[0], replacement: [] }, { ...c.targets[1], replacement: [256] }, { ...c.targets[2], replacement: [257] }]);
+  assert.equal((await runCliAsync(args('empty.pptx'), f.options)).exitCode, 0);
+  const empty = decode(await runCliAsync(['inspect', 'empty.pptx', ...flags], f.options)).sectionBoundaryEditCandidates;
+  assert.deepEqual(empty.targets.map(s => s.expected), [[], [256], [257]]);
+  assert.equal((await runCliAsync(['inspect', 'source.pptx', ...sectionFlags, '--section-removals'], f.options)).exitCode, 2);
+});

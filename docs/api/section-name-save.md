@@ -82,3 +82,37 @@ try {
 Look for `section.native-membership` findings with operation `edit-save` and tier `editable`. The entire source must be a direct GUID-bound collection covering every slide once in presentation order. The direct member lists must share one namespace prefix with their references. Each reference must be an empty element with only its numeric ID attribute. Additional elements, comments or processing instructions inside the member lists prevent boundary binding. Unsupported sources can still use eligible name changes and unchanged no-op saves.
 
 Keep the original section IDs, section order, slide order and complete contiguous coverage. A section can gain or lose all of its slides. Adding, deleting or reordering sections or slides blocks the transaction. Each changed list counts once toward `maxSaveChanges`. A `structure` change reports its original list element, source GUID and `sectionMembership.before` and `after` arrays of Core slide IDs. Reports identify the source even when moving references shifts later XML element indices. All edits share one plan and one validation budget.
+
+## Merging sections
+
+Use `sectionSaveProfile: "merge-v2"` with content import and `sectionProjection: "collection-v2"`. It includes the boundary and companion edits above. Omit a section from `setSections` to remove it. Redistribute every member in the same call. This example merges the second section into the first, including when the second is empty.
+
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+const session = await importPptx(bytes, {
+  projection: "content",
+  sectionProjection: "collection-v2",
+  sectionSaveProfile: "merge-v2",
+});
+try {
+  const [first, second, ...rest] = session.document.sections ?? [];
+  if (!first || !second) throw new Error("Select two sections.");
+  session.document.setSections([
+    { ...first, slideIds: [...first.slideIds, ...second.slideIds] },
+    ...rest,
+  ]);
+  const prepared = await session.prepareSave({ mode: "edit" });
+  if (prepared.status !== "ready") throw new Error(JSON.stringify(prepared.report));
+  const saved = await session.save(prepared.plan);
+  // Publish saved.bytes and inspect the new file before another edit.
+} finally {
+  session.dispose();
+}
+```
+
+Keep at least one section, retain the relative order of surviving sections and preserve the complete slide order. Empty membership leaves the section intact. Deleting the last section, inserting a new identity, permuting sections or changing the slide inventory remains unsupported. See [CLI merges](cli-save.md#merging-sections) and [Impress observations](../testing/authored-native-sections.md#section-boundaries-and-merges-in-impress).
+
+An editable `section.native-removal` finding identifies a plain wrapper with a direct list. A section containing unknown attributes, comments, processing instructions or nested extensions cannot be removed. A surviving section may retain its extensions. A candidate XML attribute or direct text containing a deleted GUID blocks the entire save, including matches in unrelated content and inactive compatibility branches. This conservative check recognizes dashed and compact GUIDs, case variants and single percent escapes. Binary parts other than declared PNG, JPEG, GIF, BMP or TIFF images also block removal. Application-specific encodings of references are outside the verified scope.
+
+The report counts each removal once and each changed surviving list once. A removal records `sectionRemoval.slideIds`, the optional original name, the original section path and its GUID. Other changes also use original section indices. On reimport the document-local IDs reflect new ordinals. Use the GUID in `report.sectionSources` to match a survivor across files.

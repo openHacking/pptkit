@@ -406,6 +406,8 @@ export interface PptxSaveChange {
   readonly sectionName?: { readonly before?: string; readonly after?: string };
   /** Ordered Core slide IDs before and after a native section boundary change. */
   readonly sectionMembership?: { readonly before: readonly string[]; readonly after: readonly string[] };
+  /** Removed section at its original ordinal. Its slides stay in the presentation. */
+  readonly sectionRemoval?: { readonly name?: string; readonly slideIds: readonly string[] };
   /** Existing direct table cell inset, in points. */
   readonly tableCellMargin?: { readonly before: number; readonly after: number; readonly side: "left" | "right" | "top" | "bottom" };
   /** Existing table track or frame size, in points. An absent index identifies the frame. */
@@ -525,7 +527,7 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   /** Admit source-bound section name changes in collection-v2 content sessions. */
   sectionNameSaveProfile?: "attribute-v1" | "mixed-v2";
   /** Preserve names and move boundaries within an existing contiguous GUID-bound partition. */
-  sectionSaveProfile?: "boundaries-v1";
+  sectionSaveProfile?: "boundaries-v1" | "merge-v2";
   /** Opt in to an independently identified Core section collection. */
   sectionProjection?: "collection-v1" | "collection-v2";
   /** Exact currency projection; exact-save-v3 combines with exact decimal structural saves. */

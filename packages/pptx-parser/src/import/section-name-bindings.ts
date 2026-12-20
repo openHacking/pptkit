@@ -7,13 +7,13 @@ import type { PptxInspection } from "../types/structure.js";
 export interface SectionNameBinding {
   readonly index: number;
   readonly baseline?: string;
-  readonly members?: { readonly listIndex: number; readonly ids: readonly string[] };
+  readonly members?: { readonly removable?: boolean; readonly listIndex: number; readonly ids: readonly string[] };
   readonly source: PptxSourceLocation & { readonly part: string; readonly elementIndex: number; readonly sourceObjectId: string };
 }
 
 /** Only bind sections whose effective ancestry is also direct in the raw source. */
 export async function bindSectionNames(
-  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>, boundaries = false,
+  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>, boundaries = false, merge = false,
 ): Promise<SectionNameBinding[]> {
   const collection = inspection.sectionList;
   if (!collection) return [];
@@ -64,7 +64,13 @@ export async function bindSectionNames(
       ids.push(`source-slide-${id}`);
     }
     if (ids.length !== slides.length) return bindings;
-    bound.push({ ...binding, members: { listIndex: list.elementIndex, ids } });
+    // Removing a section discards its wrapper. Never consume an extension,
+    // comment, processing instruction or unknown attribute along with it.
+    const removable = merge && children(raw.node).length === 1 &&
+      raw.node.children.every(n => n.kind === "element" || (n.kind === "text" && !/[^ \t\r\n]/.test(n.value))) &&
+      raw.node.attributes.every(a => a.namespaceUri === "http://www.w3.org/2000/xmlns/" || (!a.namespaceUri && (a.local === "id" || a.local === "name"))) &&
+      list.node.attributes.every(a => a.namespaceUri === "http://www.w3.org/2000/xmlns/");
+    bound.push({ ...binding, members: { listIndex: list.elementIndex, ids, ...(merge ? { removable } : {}) } });
   }
   return position === inspection.slides.length ? bound : bindings;
 }

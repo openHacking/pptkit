@@ -348,3 +348,49 @@ for path, expected in zip(sys.argv[3:], json.loads(sys.argv[1]), strict=True):
     assert parts == base and presentation == xml and members == expected
 `, JSON.stringify(groups), ...paths]);
 });
+
+test('native section boundary and merge samples agree across Node, Chromium and seven Impress branches', async t => {
+  execFileSync('python3', ['scripts/research/verify-section-impress.py']);
+  const bytes = await readFile('tests/fixtures/authored-native-sections-powerpoint.pptx');
+  const reproduce = async (open, input) => {
+    const results = [];
+    for (const merge of [false, true]) for (const keep of [0, 1, 2]) {
+      const session = await open(new Uint8Array(input), { projection: 'content', sectionProjection: 'collection-v2',
+        sectionSaveProfile: merge ? 'merge-v2' : 'boundaries-v1' });
+      try {
+        const doc = session.document;
+        const sections = doc.sections.map((s, i) => ({ ...s, slideIds: i === keep ? doc.slides.map(slide => slide.id) : [] }));
+        doc.setSections(merge ? [sections[keep]] : sections);
+        const plan = await session.prepareSave({ mode: 'edit' });
+        if (plan.status !== 'ready') throw new Error(JSON.stringify(plan.report));
+        results.push({ bytes: [...(await session.save(plan.plan)).bytes], changes: plan.plan.report.changes });
+      } finally { session.dispose(); }
+    }
+    return results;
+  };
+  const expected = await reproduce(importPptx, bytes);
+  const page = await sectionPage(t);
+  const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${reproduce})`);
+  for (const global of [false, true]) {
+    const actual = await page.evaluate(async ({ runner, input, global }) => {
+      const open = global ? PPTKit.importPptx : (await import('/pptx-parser/index.js')).importPptx;
+      return runner(open, input);
+    }, { runner, input: [...bytes], global });
+    assert.deepEqual(actual, expected);
+  }
+  const root = 'tests/fixtures/section-impress';
+  for (const [i, name] of ['first', 'middle', 'last', 'merge0', 'merge1', 'merge2', 'control'].entries()) {
+    if (name !== 'control') assert.deepEqual(Buffer.from(expected[i].bytes), await readFile(`${root}/${name}-0.pptx`));
+    for (const n of [1, 2, 3]) {
+      const saved = await readFile(`${root}/${name}-${n}.pptx`);
+      const session = await importPptx(saved, { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'merge-v2' });
+      try {
+        const sections = session.document.sections;
+        assert.equal(sections.length, name.startsWith('merge') ? 1 : 3);
+        assert.deepEqual(sections.map(s => s.slideIds.length), name === 'control' ? [1, 0, 1] : sections.map((_, j) => sections.length === 1 || j === i ? 2 : 0));
+        const plan = await session.prepareSave({ mode: 'no-op' });
+        assert.deepEqual(Buffer.from((await session.save(plan.plan)).bytes), saved);
+      } finally { session.dispose(); }
+    }
+  }
+});

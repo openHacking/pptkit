@@ -3,6 +3,7 @@ import { isCorePropertyBinding } from "../metadata/core.js";
 import { verifyUniformSegments } from "./table-segment-rebound.js";
 import { tableScalarTarget, type TableScalarCapture, type TableScalarBinding } from "./table-scalar-bindings.js";
 import { SECTION_NS } from "../presentation/sections.js";
+import { findSectionReference, verifySections } from "./verify-section-edits.js";
 import { moveSectionBoundaries } from "../preservation/move-section-boundaries.js";
 import { bindSectionNames } from "./section-name-bindings.js";
 import { planPropertyCreation } from "../preservation/plan-property-creation.js";
@@ -285,7 +286,8 @@ export async function prepareTextCandidate(
           descriptionValidationWork += changed.bytes.length * 3;
           if (descriptionValidationBytes > limits.maxSaveValidationBytes || descriptionValidationWork > limits.maxSaveValidationWork)
             throw new PptxImportError("save-limit-exceeded", "Section membership exceeds the shared validation budget.");
-          changed.bytes = await moveSectionBoundaries(changed.bytes, analysis.sectionBoundaries.map(({ binding, after }) => ({
+          changed.bytes = await moveSectionBoundaries(changed.bytes, analysis.sectionBoundaries.map(({ binding, after, remove }) => ({
+            ...(remove ? { remove } : {}),
             sectionIndex: binding.source.elementIndex, listIndex: binding.members!.listIndex, before: binding.members!.ids, after,
           })), xmlOptions, checkpoint);
         }
@@ -459,31 +461,17 @@ export async function prepareTextCandidate(
     const decimal = decimalSave ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
     if (sectionPart) {
       const rebound = new Map((await bindSectionNames(context, inspection, checkpoint, !!analysis.sectionBoundaries)).map(binding => [binding.index, binding]));
-      // Each moved reference is one leaf. Account for the exact index shift
-      // of later sections before checking any GUID or attribute binding.
-      const shifted = new Map<number, number>();
-      if (analysis.sectionBoundaries) {
-        const deltas = new Map(analysis.sectionBoundaries.map(({ binding, after }) => [binding.index, after.length - binding.members!.ids.length]));
-        let offset = 0;
-        for (const index of rebound.keys()) {
-          await checkpoint();
-          shifted.set(index, offset);
-          offset += deltas.get(index) ?? 0;
-        }
-      }
-      for (const { binding, after } of analysis.sectionBoundaries ?? []) {
-        await checkpoint();
-        const actual = rebound.get(binding.index);
-        const offset = shifted.get(binding.index)!;
-        if (!actual?.members || actual.members.listIndex !== binding.members!.listIndex + offset ||
-            actual.source.elementIndex !== binding.source.elementIndex + offset || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.part !== binding.source.part ||
-            actual.members.ids.length !== after.length || actual.members.ids.some((id, i) => id !== after[i]))
-          throw new PptxImportError("save-candidate-invalid", "Candidate section partition differs from the bound identities.", binding.source);
-      }
-      for (const { binding, value } of analysis.sectionNames ?? []) {
-        await checkpoint();
-        const actual = rebound.get(binding.index);
-        if (!actual || actual.baseline !== value || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.elementIndex !== binding.source.elementIndex + (shifted.get(binding.index) ?? 0) || actual.source.part !== binding.source.part) throw new PptxImportError("save-candidate-invalid", "Candidate section name or source identity differs from its binding.", binding.source);
+      await verifySections(analysis, rebound, checkpoint);
+      if (analysis.sectionSurvivors) {
+        const deleted = analysis.sectionBoundaries!.filter(edit => edit.remove).map(edit => edit.binding.source.sourceObjectId);
+        const issue = await findSectionReference(deleted, context.rawXml, context.partInventory, checkpoint, bytes => {
+          descriptionValidationBytes += bytes;
+          descriptionValidationWork += bytes * 3;
+          if (descriptionValidationBytes + chart.validationBytes + compared.before.expandedBytes + compared.after.expandedBytes > limits.maxSaveValidationBytes ||
+              descriptionValidationWork + chart.validationWork + compared.workUnits > limits.maxSaveValidationWork)
+            throw new PptxImportError("save-limit-exceeded", "Section reference inspection exceeds the shared validation budget.");
+        });
+        if (issue) return { diagnostics: [issue] };
       }
     }
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection, undefined, properties);
@@ -615,7 +603,13 @@ export async function prepareTextCandidate(
             actual.closure.uses.some(use => use.projected !== proposal.value || chartString(use.cache.lexical) !== proposal.value || chartString(use.cell.lexical) !== proposal.value)) throw new PptxImportError("save-candidate-invalid", "Candidate chart label cache/workbook bindings do not agree with the approved value and source identities.");
       }
     }
-    if (!equalState(snapshot(projection.document, limits.maxSnapshotValues), expectedSnapshot, limits.maxSnapshotValues)) {
+    const reopened = snapshot(projection.document, limits.maxSnapshotValues);
+    // Imported section IDs are ordinal. Reconcile only after matching every
+    // surviving native GUID, raw element index and member list above.
+    const verified = analysis.sectionSurvivors && reopened.sections ? { ...reopened,
+      sections: reopened.sections.map((section, i) => ({ ...section, id: candidate.sections![i]!.id })),
+    } : reopened;
+    if (!equalState(verified, expectedSnapshot, limits.maxSnapshotValues)) {
       throw new PptxImportError("save-candidate-invalid", "Reimported candidate differs from the prepared Core snapshot.");
     }
     await checkpoint(); return { bytes: output, validationBytes: chart.validationBytes + descriptionValidationBytes + compared.before.expandedBytes + compared.after.expandedBytes, validationWork: chart.validationWork + descriptionValidationWork + compared.workUnits };

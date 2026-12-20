@@ -159,8 +159,8 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
     throw new TypeError("Table cell fill preservation requires solid-rgb-v1 with text-runs-v3 content projection.");
   }
-  if (sectionSaveProfile !== undefined && (sectionSaveProfile !== "boundaries-v1" || sectionNameSaveProfile !== undefined))
-    throw new TypeError("Use boundaries-v1 without a separate sectionNameSaveProfile.");
+  if (sectionSaveProfile !== undefined && ((sectionSaveProfile !== "boundaries-v1" && sectionSaveProfile !== "merge-v2") || sectionNameSaveProfile !== undefined))
+    throw new TypeError("Use boundaries-v1 or merge-v2 without a separate sectionNameSaveProfile.");
   if (sectionNameSaveProfile !== undefined || sectionSaveProfile) {
     const incompatible = [descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, customPropertySaveProfile, chartEditSaveProfile,
       pictureEditSaveProfile, masterArtwork, diagramPreview, mediaPreview, audioProjection, videoProjection, customDecimalProjection, customCurrencyProjection];
@@ -171,7 +171,7 @@ export function captureImportOptions(options: PptxImportOptions) {
         throw new TypeError("Section name attribute-v1 may be combined only with text-run saves.");
     } else if ((!sectionSaveProfile && sectionNameSaveProfile !== "mixed-v2") || firstSlideNumberSaveProfile === "existing-v1" ||
       [tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile].some(value => value !== undefined)) {
-      throw new TypeError("Section name mixed-v2 and boundaries-v1 support text runs, visibility, metadata and attribute-v2 numbering.");
+      throw new TypeError("Mixed section profiles support text runs, visibility, metadata and attribute-v2 numbering.");
     }
   }
   const captured = snapshotOptions(options);
@@ -201,7 +201,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const currency = customCurrencyProjection ? await projectCurrencies(context, checkpoint) : undefined;
     const currencyValues = currency?.values;
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
-    const sectionNames = sectionNameSaveProfile || sectionSaveProfile ? await bindSectionNames(context, inspection, checkpoint, !!sectionSaveProfile) : undefined;
+    const sectionNames = sectionNameSaveProfile || sectionSaveProfile ? await bindSectionNames(context, inspection, checkpoint, !!sectionSaveProfile, sectionSaveProfile === "merge-v2") : undefined;
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames, properties);
     const uniformColors = tableCellBorderColorSaveProfile === "perimeter-rgb-v3";
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile

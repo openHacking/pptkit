@@ -130,5 +130,5 @@ export async function structureContext(bytes: Uint8Array, options?: PptxInspecti
   const compatibilityElementIndex = (part: string, node: XmlElement): number | undefined => origins.get(part)?.get(node)?.elementIndex;
   const inspected = await readMetadata(source, entry.dialect === "strict", checkpoint, signal);
   reports.push(...inspected.reports);
-  return { entry, p, r, a, root, sourceElement, compatibilityElementIndex, rawXml: source.xml, reference, relationship, findRelationship, payload, optionalTarget, relationships, target, reports, checkpoint, abort, metadata: inspected.metadata, extendedMetadataRoot: inspected.extendedRoot, customMetadataRoot: inspected.customRoot, diagramLimits, diagramTextComparison };
+  return { entry, p, r, a, root, sourceElement, compatibilityElementIndex, rawXml: source.xml, partInventory: source.inspection.parts, reference, relationship, findRelationship, payload, optionalTarget, relationships, target, reports, checkpoint, abort, metadata: inspected.metadata, extendedMetadataRoot: inspected.extendedRoot, customMetadataRoot: inspected.customRoot, diagramLimits, diagramTextComparison };
 }

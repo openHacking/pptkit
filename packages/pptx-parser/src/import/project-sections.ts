@@ -36,6 +36,11 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
       finding("section.native-membership", "edit-save", "editable", source,
         "Boundaries can move while preserving every slide in order and retaining all section identities.");
     }
+    const removable = namesByIndex.get(index)?.members?.removable;
+    if (removable !== undefined) {
+      finding("section.native-removal", "edit-save", removable && collection.sections.length > 1 ? "editable" : "unsupported", source,
+        "Removing a plain section requires a surviving section, complete membership and no remaining references to its GUID.");
+    }
     if (sectionNames) {
       const binding = namesByIndex.get(index);
       finding("section.native-name", "edit-save", binding ? "editable" : "unsupported", binding?.source ?? source,

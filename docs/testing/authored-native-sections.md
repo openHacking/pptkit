@@ -64,3 +64,22 @@ PowerPoint 16.104 on macOS 26.5 (25F71) opened three successive [mixed edits](..
 Each round also set the document title to `Mixed N` and the first text run to `Round N & ` with a trailing space. The [CLI regression](../../packages/cli/test/commands.test.mjs) derives fresh manifests from each actual input. The [cross-runtime regression](../../scripts/section-name-save-parity.test.mjs) checks seven hashes, reproduces each CLI output byte-for-byte with Node and both browser builds, and checks exact no-op saves after each native rewrite. Only the main presentation, two slides and core properties changed in each CLI save.
 
 The [independent ZIP/XML reader](../../scripts/research/inspect-authored-sections.py) checks the saved values, GUIDs and ordered membership. PowerPoint omitted the explicit `show="1"` on visible slides while retaining `show="0"` on the hidden slide. It moved the starting-number attribute in round one and removed excess whitespace after clearing in round three. The declaration remained absent on the final reopen, distinct from an explicit 1. This observation covers one Transitional sample and one Mac PowerPoint version. It does not establish native Strict support or visual fidelity.
+
+## Section boundaries and merges in Impress
+
+LibreOfficeDev 26.8.0.0.alpha0 (build `2c87e51eeaa2b413ff4ae097b2705eea1995d8e5`) used the headless Impress Office Open XML filter. Each of seven inputs was resaved three times, using the previous output as the next input and fresh profiles between rounds. A second run reproduced the same observations. The [PowerPoint-authored control](../../tests/fixtures/authored-native-sections-powerpoint.pptx) has slide 256 in Introduction, an empty section named Empty and slide 257 in Conclusion.
+
+| Inputs | Expected membership in each of three saved outputs |
+| --- | --- |
+| Control | Original three sections and membership |
+| [First](../../tests/fixtures/section-impress/first-0.pptx), [middle](../../tests/fixtures/section-impress/middle-0.pptx), [last](../../tests/fixtures/section-impress/last-0.pptx) | All three sections retained. The selected one owns slides 256 and 257 in order. |
+| [Merge into Introduction](../../tests/fixtures/section-impress/merge0-0.pptx), [Empty](../../tests/fixtures/section-impress/merge1-0.pptx), [Conclusion](../../tests/fixtures/section-impress/merge2-0.pptx) | Only the selected section survives, with slides 256 and 257 in order. |
+
+All 21 outputs retained the expected GUIDs, names, section order and slide IDs. The selected section named Empty kept its name even when it contained both slides. [Hashes](../../tests/fixtures/section-impress/sha256.json) cover the seven inputs and 21 outputs. The control uses the existing PowerPoint fixture as `control-0.pptx`. Files numbered 1 through 3 are consecutive Impress outputs. [Node and Chromium tests](../../scripts/section-name-save-parity.test.mjs) recreate the six edited packages, then reopen each retained Impress output with Parser and verify exact no-op saves.
+
+The [independent verifier](../../scripts/research/verify-section-impress.py) checks package hashes and XML inventories. The second command also reruns the conversions in temporary profiles. These results cover this Transitional sample and filter. PowerPoint reopening of edited boundaries, visual fidelity and interactive behavior remain unverified.
+
+```sh
+python3 scripts/research/verify-section-impress.py
+python3 scripts/research/verify-section-impress.py --soffice /path/to/soffice
+```

@@ -927,8 +927,8 @@ async function checkInstalledSectionNames(consumer, invoke) {
       } finally { reopened.dispose(); }
     } finally { session.dispose(); }
   `], consumer);
-  const inspectBoundaries = source => {
-    const result = invoke(["inspect", source, "--projection", "content", "--section-boundary-values", "--json"]);
+  const inspectBoundaries = (source, merge = false) => {
+    const result = invoke(["inspect", source, "--projection", "content", "--section-boundary-values", ...(merge ? ["--section-removals"] : []), "--json"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     return JSON.parse(result.stdout).sectionBoundaryEditCandidates;
   };
@@ -948,6 +948,16 @@ async function checkInstalledSectionNames(consumer, invoke) {
   assert.deepEqual(JSON.parse(dry.stdout).report.changes, JSON.parse(moved.stdout).report.changes);
   assert.deepEqual(inspectBoundaries("cli-boundaries.pptx").targets.map(t => t.expected), groups);
   assert.deepEqual(await readFile(path.join(consumer, "cli-boundaries.pptx")), await readFile(path.join(consumer, "boundaries.pptx")));
+  const merge = inspectBoundaries(file, true);
+  assert.deepEqual(merge.removableSectionGuids, ids);
+  await writeFile(path.join(consumer, "merge.json"), JSON.stringify({
+    version: merge.version, sourceSha256: merge.sourceSha256,
+    edits: merge.targets.map((target, i) => ({ ...target, replacement: i === 1 ? [256, 257] : null })),
+  }));
+  const merged = invoke(["save", file, "merged.pptx", "--mode", "edit", "--section-boundary-edits", "merge.json", "--json"]);
+  assert.equal(merged.status, 0, merged.stdout + merged.stderr);
+  assert.deepEqual(inspectBoundaries("merged.pptx", true).targets, [{ sectionGuid: ids[1], expected: [256, 257] }]);
+  assert.deepEqual(await readFile(path.join(consumer, "merged.pptx")), await readFile(path.join(repoRoot, "tests/fixtures/section-impress/merge1-0.pptx")));
   assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", "Empty", "Conclusion"]);
   for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
     const { version, sourceSha256, targets } = candidates;

@@ -1,3 +1,4 @@
+import { analyzeSectionBoundaries, type SectionBoundaryEdit } from "./analyze-section-boundaries.js";
 import type { SectionNameBinding } from "./section-name-bindings.js";
 import type { CustomDocumentProperty, NormalizedElement, NormalizedPresentation, NormalizedTextParagraph } from "@pptkit/core";
 import type { XmlTextEdit } from "../preservation/xml-text-source.js";
@@ -33,7 +34,8 @@ export interface TextEditAnalysis {
   readonly chartLabels?: readonly ChartLabelEditProposal[];
   /** Internal candidate only; no public profile authorizes order changes yet. */
   readonly chartOrders?: readonly ChartSeriesOrderProposal[];
-  readonly sectionBoundaries?: readonly { readonly binding: SectionNameBinding; readonly after: readonly string[] }[];
+  readonly sectionSurvivors?: readonly SectionNameBinding[];
+  readonly sectionBoundaries?: readonly SectionBoundaryEdit[];
   readonly sectionNames?: readonly { readonly binding: SectionNameBinding; readonly value?: string }[];
   readonly firstSlideNumber?: { readonly part: string; readonly elementIndex: number; readonly namespace: string; readonly expected?: string; readonly value?: number };
   readonly descriptions?: readonly { readonly binding: DrawingDescriptionBinding; readonly value?: string }[];
@@ -192,27 +194,10 @@ export async function analyzeTextEdits(
     sectionPaths.set(`${path}/name`, binding);
   }
   const sectionNames: NonNullable<TextEditAnalysis["sectionNames"]>[number][] = [];
-  const sectionBoundaries: NonNullable<TextEditAnalysis["sectionBoundaries"]>[number][] = [];
-  if (sectionBindings[0]?.members && candidate.sections?.length === sectionBindings.length) {
-    let position = 0, contiguous = true;
-    for (const binding of sectionBindings) {
-      const before = binding.members!.ids, section = candidate.sections[binding.index]!, after = section.slideIds;
-      if (section.id !== baseline.sections?.[binding.index]?.id) contiguous = false;
-      await charge(before.length + after.length + 1);
-      for (const id of after) if (baseline.slides[position++]?.id !== id) contiguous = false;
-      if (before.length !== after.length || before.some((id, i) => id !== after[i])) {
-        if (changes.length >= maxChanges) throw new PptxImportError("save-limit-exceeded", "Section changes exceed maxSaveChanges.");
-        const source = { ...binding.source, elementIndex: binding.members!.listIndex, path: binding.source.path!.replace(/@name$/, "sldIdLst") };
-        changes.push({ kind: "structure", documentPath: `/sections/${binding.index}/slideIds`, source, sectionMembership: { before, after } });
-        sectionBoundaries.push({ binding, after });
-      }
-    }
-    if (sectionBoundaries.length && (!contiguous || position !== baseline.slides.length))
-      diagnostics.push({ code: "save-edit-unsupported", severity: "error", documentPath: "/sections",
-        message: "A section boundary edit requires every original slide exactly once in presentation order and unchanged section identities." });
-  }
+  const { aligned, sectionSurvivors, sectionBoundaries } = await analyzeSectionBoundaries(
+    baseline, candidate, sectionBindings, maxChanges, charge, changes, diagnostics);
   let firstSlideNumber: TextEditAnalysis["firstSlideNumber"];
-  const values: { left: unknown; right: unknown; path: string; owner?: { slideId: string; elementId?: string } }[] = [{ left: baseline, right: candidate, path: "" }];
+  const values: { left: unknown; right: unknown; path: string; owner?: { slideId: string; elementId?: string } }[] = [{ left: baseline, right: aligned, path: "" }];
   const addDiagnostic = (diagnostic: ImportDiagnostic) => {
     if (diagnostics.length >= maxChanges) throw new PptxImportError("save-limit-exceeded", "Save diagnostics exceed maxSaveChanges.");
     diagnostics.push(diagnostic);
@@ -456,5 +441,5 @@ export async function analyzeTextEdits(
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
   const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-color" || binding.field.kind === "border-width" && binding.field.segmentOf);
-  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionBoundaries.length ? { sectionBoundaries } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionSurvivors ? { sectionSurvivors } : {}), ...(sectionBoundaries.length ? { sectionBoundaries } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

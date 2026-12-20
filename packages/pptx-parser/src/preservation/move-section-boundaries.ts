@@ -3,6 +3,7 @@ import type { XmlInspectionOptions } from "../types/xml.js";
 import { captureXmlTextSource, encodeXmlSource, XmlSourceEditError } from "./xml-text-source.js";
 
 interface SectionBoundary {
+  readonly remove?: boolean;
   readonly sectionIndex: number;
   readonly listIndex: number;
   readonly before: readonly string[];
@@ -20,21 +21,31 @@ export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly S
   try {
     const { encoding } = xml.inspection;
     const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    let size = bytes.length;
     const references = new Map<string, string>();
     const patches: { start: number; end: number; index: number; edit: SectionBoundary; expand?: string }[] = [];
     for (const edit of edits) {
       const { listIndex, sectionIndex, before } = edit;
       const list = xml.elements[listIndex - 1];
       if (!list || list.parentElementIndex !== sectionIndex || list.local !== "sldIdLst" || list.namespaceUri !== SECTION_NS) conflict();
+      let transferred = 0;
       for (const [index, id] of before.entries()) {
         await checkpoint();
         const child = xml.elements[listIndex + index];
         if (!child || child.parentElementIndex !== list.elementIndex || child.local !== "sldId" ||
             child.namespaceUri !== SECTION_NS || references.has(id)) conflict();
         references.set(id, text.slice(child.outerStart, child.outerEnd));
-        patches.push({ start: child.outerStart, end: child.outerEnd, index, edit });
+        if (edit.remove) transferred += encoding === "utf-8" ? new TextEncoder().encode(references.get(id)!).length : (child.outerEnd - child.outerStart) * 2;
+        else patches.push({ start: child.outerStart, end: child.outerEnd, index, edit });
       }
-      if (!before.length) {
+      if (edit.remove) {
+        const section = xml.elements[sectionIndex - 1];
+        if (!section || section.namespaceUri !== SECTION_NS || section.local !== "section" ||
+            listIndex !== sectionIndex + 1 || edit.after.length) conflict();
+        const { outerStart: start, outerEnd: end } = section;
+        size -= (encoding === "utf-8" ? new TextEncoder().encode(text.slice(start, end)).length : (end - start) * 2) - transferred;
+        patches.push({ start, end, index: 0, edit });
+      } else if (!before.length) {
         const raw = text.slice(list.outerStart, list.outerEnd);
         if (raw.endsWith("/>")) patches.push({ start: list.outerEnd - 2, end: list.outerEnd, index: 0, edit, expand: list.name });
         else {
@@ -44,7 +55,7 @@ export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly S
         }
       }
     }
-    let cursor = 0, size = bytes.length;
+    let cursor = 0;
     const chunks: string[] = [];
     for (const { start, end, index, edit, expand } of patches) {
       await checkpoint();
