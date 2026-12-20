@@ -288,14 +288,14 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
               let pictureInput = source!;
               if (numberAnalysis) {
                 if (numberAnalysis.firstSlideNumber!.part === picture.binding.source.part) return blocked(mode, "save-picture-edit-unsupported", "Picture and numbering edits cannot share one source part.");
-                const staged = await prepareTextCandidate(source!, numberState, numberAnalysis, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, undefined, undefined, undefined, undefined, undefined, undefined, editState!.sectionProjection);
+                const staged = await prepareTextCandidate(source!, numberState, numberAnalysis, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, undefined, undefined, undefined, undefined, undefined, undefined, editState!.sectionProjection, inspectionOptions.corePropertyProjection);
                 if ("diagnostics" in staged) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes, diagnostics: staged.diagnostics } });
                 const maxSaveValidationBytes = limits.maxSaveValidationBytes - staged.validationBytes, maxSaveValidationWork = limits.maxSaveValidationWork - staged.validationWork, maxPreparedOutputBytes = limits.maxPreparedOutputBytes - staged.bytes.length;
                 if (maxSaveValidationBytes <= 0 || maxSaveValidationWork <= 0 || maxPreparedOutputBytes <= 0) throw new PptxImportError("save-limit-exceeded", "Combined candidate stages exhausted their shared budget.");
                 pictureLimits = { ...pictureLimits, maxSaveValidationBytes, maxSaveValidationWork, maxPreparedOutputBytes };
                 pictureInput = staged.bytes;
               }
-              const prepared = await preparePictureCandidate(pictureInput, picture.binding, picture.bytes, picture.mimeType, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, editState!.sectionProjection);
+              const prepared = await preparePictureCandidate(pictureInput, picture.binding, picture.bytes, picture.mimeType, { ...editState!.options, signal: operation.signal }, pictureLimits, checkpoint, editState!.sectionProjection, inspectionOptions.corePropertyProjection);
               bytes = prepared.bytes;
             } catch (error) {
               if (error instanceof PictureSourceUnsupportedError) return blocked(mode, "save-picture-candidate-unsupported", error.message);
@@ -394,7 +394,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
             }
             if (relevant.length) return freezeReport({ status: 'blocked', report: { mode, assurance: 'none', losses: [], changes: analysis.changes, diagnostics: relevant.map(guard => guard.diagnostic) } });
           }
-          const prepared = await prepareTextCandidate(source!, candidate, analysis, { ...editState!.options, signal: operation.signal }, limits, checkpoint, editState!.diagramPreview, editState!.textFontProfile, editState!.notesTextProfile, editState!.fieldTextProfile, editState!.currencySave, editState!.decimalSave, editState!.sectionProjection);
+          const prepared = await prepareTextCandidate(source!, candidate, analysis, { ...editState!.options, signal: operation.signal }, limits, checkpoint, editState!.diagramPreview, editState!.textFontProfile, editState!.notesTextProfile, editState!.fieldTextProfile, editState!.currencySave, editState!.decimalSave, editState!.sectionProjection, inspectionOptions.corePropertyProjection);
           abort(signal);
           if ("diagnostics" in prepared) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes: analysis.changes, diagnostics: prepared.diagnostics } });
           bytes = prepared.bytes;

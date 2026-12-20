@@ -69,6 +69,41 @@ export async function removeSourceTitle(source: Uint8Array): Promise<Uint8Array>
 
 [Core tests](../../packages/core/test/metadata-edit.test.mjs) cover validation, ownership, freezing and atomicity. [Parser tests](../../packages/pptx-parser/test/core-metadata-save.test.mjs) cover both dialects, three reopens, exact non-target bytes, empty/CDATA values, unsupported changes, signed packages, cancellation, limits and mixed edits. [Revision tests](../../packages/pptx-parser/test/core-revision-save.test.mjs) separately cover v2. [Node file tests](../../packages/pptx-parser/test/file-save.test.mjs), [browser parity](../../scripts/decorative-export-parity.test.mjs) and isolated installed consumers cover public entry points for v1. The result is scoped preservation. A [LibreOfficeDev headless experiment](../testing/core-metadata-libreoffice.md) observed three resaves of one fixture, including a keyword rewrite in both control and edited files; interactive behavior and metadata UI remain unverified. Full document-property preservation remains open.
 
+## Additional core properties
+
+Core accepts optional `category`, `contentStatus`, `identifier`, `lastModifiedBy` and `version` strings and an optional canonical UTC `lastPrintedAt` with millisecond precision. Fresh export writes the supplied values. An empty string produces an empty property. Omitting an optional field omits the property. Versions and identifiers keep their spelling, including leading zeros. Saving does not infer the current user, print time or version.
+
+Use `corePropertyProjection: "additional-v1"` with either projection to read these fields. The default continues to list them as source-only. This option alone grants no edit-save bindings. An unzoned, invalid or inexact last-print date stays in the inspection report and cannot be overwritten through this profile.
+
+In content mode, `metadataSaveProfile: "core-properties-v18"` includes v17, selects this projection automatically and supports replacing direct scalar text, inserting missing properties, creating a missing core part and removing eligible fields by omitting them from `setMetadata`. Inspect `coreMetadataSources` for binding and removal eligibility. Mixed text with comments is unbound. Any unsupported change blocks the transaction. The CLI metadata manifest has a separate field list.
+
+<!-- doc-test: docs/examples/additional-core-properties.ts -->
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+export async function markApproved(source: Uint8Array) {
+  const session = await importPptx(source, {
+    projection: "content",
+    metadataSaveProfile: "core-properties-v18",
+  });
+  try {
+    if (!session.document.setMetadata) throw new Error("Metadata editing is unavailable.");
+    session.document.setMetadata({
+      ...session.document.metadata,
+      contentStatus: "Approved",
+      version: "02.00",
+    });
+    const prepared = await session.prepareSave({ mode: "edit" });
+    if (prepared.status === "blocked") return prepared;
+    return await session.save(prepared.plan);
+  } finally {
+    session.dispose();
+  }
+}
+```
+
+[Strict and Transitional tests](../../packages/pptx-parser/test/additional-core-properties.test.mjs) cover three reopens and source guards. [LibreOffice 26.8.2.2](../testing/additional-core-properties-libreoffice.md) retained all five strings in both samples but dropped print-time fractions on the first resave.
+
 ## Authored custom properties
 
 `PresentationMetadataInput.customProperties` optionally contains an ordered array of `{ name, type, value }` records. Supported types are `string`, `boolean`, `integer` (signed 32-bit), `real` (finite JavaScript number) and `date` (a valid canonical UTC timestamp such as `2020-01-02T03:04:05.000Z`). Names are nonempty and unique with exact string comparison. The managed document validates and snapshots the array; `setMetadata` replaces the whole metadata object atomically. An absent array produces no custom-properties part; an empty array produces an empty part. Fresh PPTX export assigns sequential package property IDs and writes the corresponding typed values. These IDs are output identities, not stable Core identities.

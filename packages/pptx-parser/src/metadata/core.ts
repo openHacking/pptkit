@@ -4,6 +4,33 @@ import { attribute, children, invalidStructure } from "../presentation/structure
 import { XML } from "../compatibility/configuration.js";
 import { attributes, CORE_NS, DC, TERMS, XSI, noText, resolvedType, textValue } from "./xml.js";
 
+const standardStrings = [
+  ["title", "title", DC], ["author", "creator", DC], ["subject", "subject", DC],
+  ["description", "description", DC], ["language", "language", DC],
+] as const;
+const additionalStrings = [
+  ["category", "category", CORE_NS], ["contentStatus", "contentStatus", CORE_NS],
+  ["identifier", "identifier", DC], ["lastModifiedBy", "lastModifiedBy", CORE_NS],
+  ["version", "version", CORE_NS],
+] as const;
+const allStrings = [...standardStrings, ...additionalStrings] as const;
+export function coreStringProperties(includeAdditional: boolean) {
+  return includeAdditional ? allStrings : standardStrings;
+}
+
+const standardDates = [["createdAt", "created", TERMS], ["modifiedAt", "modified", TERMS]] as const;
+const allDates = [...standardDates, ["lastPrintedAt", "lastPrinted", CORE_NS]] as const;
+export function coreDateProperties(includeAdditional: boolean) {
+  return includeAdditional ? allDates : standardDates;
+}
+
+export function isCorePropertyBinding(binding: { field: string; local: string; namespace: string }) {
+  const matches = ([field, local, ns]: readonly string[]) =>
+    field === binding.field && local === binding.local && ns === binding.namespace;
+  return allStrings.some(matches) || allDates.some(matches) ||
+    (binding.namespace === CORE_NS && binding.field === binding.local && ["revision", "keywords"].includes(binding.local));
+}
+
 const CP_NAMES = new Set(["category", "contentStatus", "keywords", "lastModifiedBy", "lastPrinted", "revision", "version"]);
 const DC_NAMES = new Set(["creator", "description", "identifier", "language", "subject", "title"]);
 export async function coreProperties(root: XmlElement, part: string, checkpoint: () => Promise<void>): Promise<CorePropertyInfo[]> {

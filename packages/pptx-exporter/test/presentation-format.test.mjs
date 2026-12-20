@@ -64,3 +64,18 @@ test('the admitted default 16:9 source stays byte-exact and the 4:3 artwork corr
   for(const part of before.parts) if(part.name!=='docProps/app.xml') {assert.equal(hash(after.get(part.name)),part.sha256,part.name);assert.equal(after.get(part.name).length,part.bytes,part.name);}
   assert.equal(after.get('docProps/app.xml').toString(),before.appProperties.replace('<PresentationFormat>On-screen Show (16:9)</PresentationFormat>','<PresentationFormat>On-screen Show (4:3)</PresentationFormat>'));
 });
+
+test("core document properties use their declared namespaces and preserve lexical text", async () => {
+  const doc = createPresentation({ metadata: { lastPrintedAt: "2024-02-29T00:00:00.000Z", category: "開発 & <A>", identifier: "0002", version: "01.0", contentStatus: "", lastModifiedBy: "A\rB" } });
+  doc.addSlide();
+  const core = async () => readGeneratedZip((await generatePptx(doc)).bytes).get("docProps/core.xml").toString();
+  const xml = await core();
+  for (const [tag, value] of [["cp:lastPrinted", "2024-02-29T00:00:00.000Z"], ["cp:category", "開発 &amp; &lt;A&gt;"], ["dc:identifier", "0002"], ["cp:version", "01.0"], ["cp:contentStatus", ""], ["cp:lastModifiedBy", "A&#13;B"]]) {
+    assert.ok(xml.includes(`<${tag}>${value}</${tag}>`));
+    assert.equal(xml.split(`<${tag}>`).length, 2);
+  }
+  doc.setMetadata({});
+  assert.doesNotMatch(await core(), /<(?:cp:(?:category|version|contentStatus|lastModifiedBy|lastPrinted)|dc:identifier)>/);
+  doc.setMetadata({ category: "a\u0000b" });
+  await assert.rejects(core(), /XML 1.0/);
+});

@@ -2,6 +2,14 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Additional core properties and print time
+
+IMP-03.4.1.2 adds [optional Core metadata and v18 edit bindings](../api/core-metadata-save.md#additional-core-properties). The six fields have no layout role. [Core validation](../../packages/core/test/metadata-edit.test.mjs), [fresh XML checks](../../packages/pptx-exporter/test/presentation-format.test.mjs), [Parser workflows](../../packages/pptx-parser/test/additional-core-properties.test.mjs), [browser parity](../../scripts/custom-properties-browser-parity.test.mjs) and [installed consumers](../../scripts/installed-packages.test.mjs) exercise the public path.
+
+The review covered five failure modes. Legacy projections still report these properties as source-only. Empty strings survive independently of removal. Strict and Transitional saves preserve unrelated payloads and source comments across three reopens. Unzoned and sub-millisecond print dates cannot be overwritten. Invalid mixed edits, stale plans and exhausted change budgets return no output, and a smaller edit can retry.
+
+[Two three-round Impress controls](../testing/additional-core-properties-libreoffice.md) retained all five strings and dropped both fractional seconds on first resave. PowerPoint and interactive editing remain unverified. IMP-03.4 remains open for other metadata and cross-application behavior.
+
 ## Save session recovery and plan-specific consent
 
 IMP-01.1–01.4 have evidence for the public session contract within [documented profiles](../api/import-session.md). The [checked consumer](../examples/import-save-contract.ts) uses only exported types. [Installed package consumers](../../scripts/installed-packages.test.mjs) exercise the public entries. [Boundary checks](../../scripts/check-boundaries.mjs) enforce the direction in [ADR 0001](../architecture/decisions/0001-import-preservation-save.md). IMP-01 remains open for broader semantic coverage and source reconciliation.

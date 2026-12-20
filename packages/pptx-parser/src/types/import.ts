@@ -118,7 +118,7 @@ export interface ImportedVideoSource {
 }
 /** Opt-in metadata eligibility; insertable does not guarantee a valid save plan. */
 export interface ImportedCoreMetadataSource {
-  readonly field: "title" | "author" | "subject" | "description" | "language" | "revision" | "keywords" | "company" | "createdAt" | "modifiedAt";
+  readonly field: "title" | "author" | "subject" | "description" | "language" | "revision" | "keywords" | "company" | "createdAt" | "modifiedAt" | "category" | "contentStatus" | "identifier" | "lastModifiedBy" | "version" | "lastPrintedAt";
   readonly source?: PptxSourceLocation;
   readonly status: "bound" | "unmapped" | "insertable";
   /** Present for bound values under removal profiles; source guards may still block a save. */
@@ -536,8 +536,10 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   customPropertySaveProfile?: "scalar-v1" | "scalar-and-name-v2" | "remove-v3" | "append-and-remove-v4" | "create-and-append-v5";
   /** Content only. Inventory raw custom-property element identities without granting save authority. */
   customPropertySourceProfile?: "raw-v1";
-  /** Content only. V5 adds missing core strings inside an existing core-properties part. */
-  metadataSaveProfile?: "core-strings-v1" | "core-values-v2" | "core-keywords-v3" | "extended-company-v4" | "core-insert-v5" | "core-date-values-v6" | "core-date-insert-v7" | "core-create-v8" | "core-revision-insert-v9" | "core-keywords-insert-v10" | "extended-company-insert-v11" | "extended-create-v12" | "metadata-remove-v13" | "metadata-date-remove-v14" | "metadata-keywords-remove-v15" | "metadata-revision-remove-v16" | "metadata-default-remove-v17";
+  /** Include the five additional core strings and an exactly representable lastPrintedAt timestamp. */
+  corePropertyProjection?: "additional-v1";
+  /** Content only. V18 also enables corePropertyProjection and binds the six additional fields. */
+  metadataSaveProfile?: "core-strings-v1" | "core-values-v2" | "core-keywords-v3" | "extended-company-v4" | "core-insert-v5" | "core-date-values-v6" | "core-date-insert-v7" | "core-create-v8" | "core-revision-insert-v9" | "core-keywords-insert-v10" | "extended-company-insert-v11" | "extended-create-v12" | "metadata-remove-v13" | "metadata-date-remove-v14" | "metadata-keywords-remove-v15" | "metadata-revision-remove-v16" | "metadata-default-remove-v17" | "core-properties-v18";
   /** Content only. V2 admits insertion/removal; v3 batches; v4 combines text; v5 adds chart/number. */
   descriptionEditSaveProfile?: "existing-v1" | "attribute-v2" | "batch-v3" | "mixed-v4" | "mixed-v5";
   /** Content only. Map simple slide-number and optional date fields; only adjacent bound text is eligible for text-run saves. */

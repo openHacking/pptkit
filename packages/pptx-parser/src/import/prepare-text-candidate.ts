@@ -1,3 +1,4 @@
+import { isCorePropertyBinding } from "../metadata/core.js";
 import { verifyUniformSegments } from "./table-segment-rebound.js";
 import { tableScalarTarget, type TableScalarCapture, type TableScalarBinding } from "./table-scalar-bindings.js";
 import { SECTION_NS } from "../presentation/sections.js";
@@ -62,7 +63,7 @@ export async function verifyTextSourceAncestry(elements: readonly XmlTextSourceE
 
 export async function prepareTextCandidate(
   source: Uint8Array, candidate: NormalizedPresentation, analysis: TextEditAnalysis,
-  options: PptxInspectionOptions, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, diagramPreview?: PptxImportOptions["diagramPreview"], textFontProfile?: PptxImportOptions["textFontProfile"], notesTextProfile?: PptxImportOptions["notesTextProfile"], fieldTextProfile?: PptxImportOptions["fieldTextProfile"], currencySave?: boolean, decimalSave?: boolean, sectionProjection?: "collection-v1" | "collection-v2",
+  options: PptxInspectionOptions, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, diagramPreview?: PptxImportOptions["diagramPreview"], textFontProfile?: PptxImportOptions["textFontProfile"], notesTextProfile?: PptxImportOptions["notesTextProfile"], fieldTextProfile?: PptxImportOptions["fieldTextProfile"], currencySave?: boolean, decimalSave?: boolean, sectionProjection?: "collection-v1" | "collection-v2", corePropertyProjection?: "additional-v1",
 ): Promise<{ bytes: Uint8Array; validationBytes: number; validationWork: number } | { diagnostics: readonly ImportDiagnostic[] }> {
   try {
     await checkpoint();
@@ -151,7 +152,7 @@ export async function prepareTextCandidate(
       const parsed = await readXml(current, xmlOptions, true), root = parsed.root;
       const ns = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties", dc = "http://purl.org/dc/elements/1.1/", terms = "http://purl.org/dc/terms/", xsi = "http://www.w3.org/2001/XMLSchema-instance";
       const extendedNamespace = insertions[0]!.binding.extendedRootNamespace;
-      if (!root || root.namespaceUri !== (extendedNamespace ?? ns) || root.local !== (extendedNamespace ? "Properties" : "coreProperties") || insertions.some(item => !item.binding.insert || item.binding.rootElementIndex !== 1 || item.binding.extendedRootNamespace !== extendedNamespace || !(extendedNamespace ? item.binding.namespace === extendedNamespace && item.binding.local === "Company" : (item.binding.namespace === dc && ["title", "creator", "subject", "description", "language"].includes(item.binding.local)) || (item.binding.namespace === terms && ["created", "modified"].includes(item.binding.local)) || (item.binding.namespace === ns && ["revision", "keywords"].includes(item.binding.local)))) || new Set(insertions.map(item => item.binding.local)).size !== insertions.length) throw new PptxImportError("save-candidate-invalid", "Metadata insertion binding is invalid.", { part });
+      if (!root || root.namespaceUri !== (extendedNamespace ?? ns) || root.local !== (extendedNamespace ? "Properties" : "coreProperties") || insertions.some(item => !item.binding.insert || item.binding.rootElementIndex !== 1 || item.binding.extendedRootNamespace !== extendedNamespace || !(extendedNamespace ? item.binding.namespace === extendedNamespace && item.binding.local === "Company" : isCorePropertyBinding(item.binding))) || new Set(insertions.map(item => item.binding.local)).size !== insertions.length) throw new PptxImportError("save-candidate-invalid", "Metadata insertion binding is invalid.", { part });
       let child = "", work = current.length;
       for (const { binding, value } of insertions) {
         if (root.children.some(node => node.kind === "element" && node.namespaceUri === binding.namespace && node.local === binding.local)) throw new PptxImportError("save-candidate-invalid", "Core metadata insertion target already exists.", { part });
@@ -188,7 +189,7 @@ export async function prepareTextCandidate(
       const inventory = partByName.get(part), payload = inventory && original.payloads!.get(inventory.entryName), existing = inventory && replacementByName.get(inventory.entryName);
       if (!inventory || !payload || removals.some(binding => !binding.removable || binding.insert || binding.rootElementIndex !== 1 || binding.part !== part)) throw new PptxImportError("save-candidate-invalid", "Metadata removal source is unavailable or invalid.", { part });
       const extended = removals[0]!.extendedRootNamespace, rootNamespace = extended ?? "http://schemas.openxmlformats.org/package/2006/metadata/core-properties", rootLocal = extended ? "Properties" : "coreProperties";
-      if (removals.some(binding => binding.extendedRootNamespace !== extended || (extended ? binding.namespace !== extended || binding.local !== "Company" : !((binding.namespace === "http://purl.org/dc/elements/1.1/" && ["subject", "description", "title", "creator", "language"].includes(binding.local)) || (binding.namespace === "http://purl.org/dc/terms/" && ["created", "modified"].includes(binding.local)) || (binding.namespace === "http://schemas.openxmlformats.org/package/2006/metadata/core-properties" && ["keywords", "revision"].includes(binding.local)))))) throw new PptxImportError("save-candidate-invalid", "Metadata removal identity disagrees with its profile.", { part });
+      if (removals.some(binding => binding.extendedRootNamespace !== extended || (extended ? binding.namespace !== extended || binding.local !== "Company" : !isCorePropertyBinding(binding)))) throw new PptxImportError("save-candidate-invalid", "Metadata removal identity disagrees with its profile.", { part });
       const current = existing?.bytes ?? payload;
       descriptionValidationBytes += current.length; descriptionValidationWork += current.length;
       if (descriptionValidationBytes >= limits.maxSaveValidationBytes || descriptionValidationWork >= limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Metadata removal exceeds its validation budget.");
@@ -432,7 +433,7 @@ export async function prepareTextCandidate(
         if (!actual || actual.baseline !== value || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.elementIndex !== binding.source.elementIndex || actual.source.part !== binding.source.part) throw new PptxImportError("save-candidate-invalid", "Candidate section name or source identity differs from its binding.", binding.source);
       }
     }
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection);
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection, undefined, corePropertyProjection);
     const rebound: ChartValueBinding[] | undefined = analysis.chartValues.length ? [] : undefined;
     const reboundLabels: ChartLabelBinding[] | undefined = analysis.chartLabels?.length ? [] : undefined;
     const reboundOrders: ChartSeriesOrderBinding[] | undefined = analysis.chartOrders?.length ? [] : undefined;

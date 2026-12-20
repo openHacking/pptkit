@@ -1,0 +1,109 @@
+{
+  "producer": "LibreOffice 26.8.2.2 9dea406ab7695df6325b11b0e19fdca8db4b7276",
+  "records": [
+    {
+      "branch": "control",
+      "round": 0,
+      "fields": {
+        "category": "Design & QA",
+        "contentStatus": "Draft",
+        "identifier": "0007",
+        "lastModifiedBy": "Reviewer A",
+        "version": "01.00",
+        "lastPrinted": "2024-02-29T10:20:30.123Z"
+      },
+      "sha256": "b94b96889484b46ed93b8231e98844f0ef8699bc0bd1f2fe22af6c3a1f22c613"
+    },
+    {
+      "branch": "control",
+      "round": 1,
+      "fields": {
+        "category": "Design & QA",
+        "contentStatus": "Draft",
+        "identifier": "0007",
+        "lastModifiedBy": "Reviewer A",
+        "version": "01.00",
+        "lastPrinted": "2024-02-29T10:20:30Z"
+      },
+      "sha256": "2ab1d8063ea81232d95e8ce4dd059a5b916b2e38b49b57505741b9640c0477b3"
+    },
+    {
+      "branch": "control",
+      "round": 2,
+      "fields": {
+        "category": "Design & QA",
+        "contentStatus": "Draft",
+        "identifier": "0007",
+        "lastModifiedBy": "Reviewer A",
+        "version": "01.00",
+        "lastPrinted": "2024-02-29T10:20:30Z"
+      },
+      "sha256": "e43533100b7152a6b474b6f243599a95b06b56fcb8ab2009c3b7b3628fe0350f"
+    },
+    {
+      "branch": "control",
+      "round": 3,
+      "fields": {
+        "category": "Design & QA",
+        "contentStatus": "Draft",
+        "identifier": "0007",
+        "lastModifiedBy": "Reviewer A",
+        "version": "01.00",
+        "lastPrinted": "2024-02-29T10:20:30Z"
+      },
+      "sha256": "cfe7ec84ce815a3d1718f03c4940d62722d3ecd68f652cd0fa245a16f7515946"
+    },
+    {
+      "branch": "edited",
+      "round": 0,
+      "fields": {
+        "category": "Review <B>",
+        "contentStatus": "Approved",
+        "identifier": "0008",
+        "lastModifiedBy": "Reviewer B",
+        "version": "02.00",
+        "lastPrinted": "2025-01-02T03:04:05.456Z"
+      },
+      "sha256": "c4486366d72f7cdb3c4ac213644641dac12f50b567251da25760d7fe732aed30"
+    },
+    {
+      "branch": "edited",
+      "round": 1,
+      "fields": {
+        "category": "Review <B>",
+        "contentStatus": "Approved",
+        "identifier": "0008",
+        "lastModifiedBy": "Reviewer B",
+        "version": "02.00",
+        "lastPrinted": "2025-01-02T03:04:05Z"
+      },
+      "sha256": "ac54308714ec42d0f1ed60f6e9d9b843ea979de5b41481ac09968d0c4aa528aa"
+    },
+    {
+      "branch": "edited",
+      "round": 2,
+      "fields": {
+        "category": "Review <B>",
+        "contentStatus": "Approved",
+        "identifier": "0008",
+        "lastModifiedBy": "Reviewer B",
+        "version": "02.00",
+        "lastPrinted": "2025-01-02T03:04:05Z"
+      },
+      "sha256": "f15ea413e41949ca289c2e3320d41e16be55c1e3415fbd0b66d52549784d870f"
+    },
+    {
+      "branch": "edited",
+      "round": 3,
+      "fields": {
+        "category": "Review <B>",
+        "contentStatus": "Approved",
+        "identifier": "0008",
+        "lastModifiedBy": "Reviewer B",
+        "version": "02.00",
+        "lastPrinted": "2025-01-02T03:04:05Z"
+      },
+      "sha256": "826fc70e716b7274466fbb4770a1151a7fd2f437d08308d64e97afd5804b9b3b"
+    }
+  ]
+}

@@ -211,6 +211,26 @@ async function exerciseSameValueReplacement(api, input) {
   } finally { session.dispose(); }
 }
 
+async function exerciseAdditionalProperties(api) {
+  const metadata = { category: 'A&B', identifier: '00007', lastModifiedBy: '雪', contentStatus: 'Draft', version: '01.00', lastPrintedAt: '2024-02-29T10:00:00.123Z' };
+  const deck = api.createPresentation({ metadata });
+  deck.addSlide();
+  const input = (await api.generatePptx(deck)).bytes;
+  const session = await api.importPptx(input, { projection: 'content', metadataSaveProfile: 'core-properties-v18' });
+  try {
+    const before = session.document.metadata;
+    const next = { ...before, category: '', version: '02.00', lastPrintedAt: '2024-03-01T09:00:00.000Z' };
+    delete next.contentStatus;
+    session.document.setMetadata(next);
+    const edit = await session.prepareSave({ mode: 'edit' });
+    if (edit.status !== 'ready') throw Error(JSON.stringify(edit.report));
+    const { bytes } = await session.save(edit.plan);
+    const reopened = await api.importPptx(bytes, { projection: 'structure', corePropertyProjection: 'additional-v1' });
+    try { return { before, after: reopened.document.metadata, sources: session.report.coreMetadataSources, bytes: [...bytes] }; }
+    finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+}
+
 async function exerciseCoreDates(api, input) {
   const authored = api.createPresentation({ metadata: { createdAt: '2020-02-29T12:34:56.123Z', modifiedAt: '2021-01-02T03:04:05.000Z' } });
   const fresh = await api.generatePptx(authored); let bytes = new Uint8Array(input), rounds = [];
@@ -353,6 +373,10 @@ test('custom property authoring and import agree across Node, browser ESM and gl
   const keywordRemovalFixture=metadataFixture();keywordRemovalFixture.add('core','<c:keywords>one</c:keywords>');const keywordRemovalInput=[...encodeMetadata(keywordRemovalFixture)],expectedKeywordRemoval=await exerciseKeywordRemoval({importPptx},keywordRemovalInput);
   const revisionRemovalFixture=metadataFixture();revisionRemovalFixture.add('core','<c:revision>1</c:revision>');const revisionRemovalInput=[...encodeMetadata(revisionRemovalFixture)],expectedRevisionRemoval=await exerciseRevisionRemoval({importPptx},revisionRemovalInput);
   const defaultRemovalFixture=metadataFixture();defaultRemovalFixture.add('core','<d:title>Title</d:title><d:creator>Author</d:creator><d:language>fr-FR</d:language><c:revision>7</c:revision>');const defaultRemovalInput=[...encodeMetadata(defaultRemovalFixture)],expectedDefaultRemoval=await exerciseDefaultRemoval({importPptx},defaultRemovalInput);
+  const additional = await exerciseAdditionalProperties({ createPresentation, generatePptx, importPptx });
+  assert.equal(additional.before.identifier, '00007');
+  assert.equal(additional.after.contentStatus, undefined);
+  assert.equal(additional.after.lastPrintedAt, '2024-03-01T09:00:00.000Z');
   const expectedMixedDefaultAndCustom = await exerciseMixedDefaultAndCustom({ importPptx }, defaultRemovalInput);
   const companyInsertion = metadataFixture(); companyInsertion.add('extended', '<Manager>Sentinel</Manager>');
   const companyInsertionInput = [...encodeMetadata(companyInsertion)], expectedCompanyInsertion = await exerciseCompanyInsertion({ importPptx }, companyInsertionInput);
@@ -490,6 +514,11 @@ test('custom property authoring and import agree across Node, browser ESM and gl
       return Function('api', 'input', `return (${exercise})(api, input)`)(api, input);
     }, { format, exercise: exerciseSameValueReplacement.toString(), input: replaceInput });
     assert.deepEqual(actualReplace, expectedReplace);
+    const actualAdditional = await page.evaluate(async ({ format, exercise }) => {
+      const api = format === 'global' ? PPTKit : Object.assign({}, ...await Promise.all(['core', 'pptx-exporter', 'pptx-parser'].map(n => import('@pptkit/' + n))));
+      return Function('api', `return (${exercise})(api)`)(api);
+    }, { format, exercise: exerciseAdditionalProperties.toString() });
+    assert.deepEqual(actualAdditional, additional);
     const actualDates = await page.evaluate(async ({ format, exercise, input }) => {
       const api = format === 'global' ? PPTKit : Object.assign({}, ...await Promise.all(['core', 'pptx-exporter', 'pptx-parser'].map(n => import('@pptkit/' + n))));
       return Function('api', 'input', `return (${exercise})(api, input)`)(api, input);

@@ -33,6 +33,15 @@ interface NormalizedPresentationMetadata {
   author: string;
   company?: string;
   subject?: string;
+  category?: string;
+  contentStatus?: string;
+  identifier?: string;
+  lastModifiedBy?: string;
+  version?: string;
+  createdAt?: string;
+  modifiedAt?: string;
+  lastPrintedAt?: string;
+  customProperties?: readonly CustomDocumentProperty[];
   description?: string;
   language: string;
   keywords: string[];

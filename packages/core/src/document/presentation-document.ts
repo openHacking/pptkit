@@ -1,6 +1,7 @@
 import { captureSections } from "./sections.js";
 import { captureSlideReadingOrder, reconcileSlideReadingOrder, remapSlideReadingOrder } from "../accessibility/reading-order.js";
-import { assertCustomDocumentProperties, isCanonicalUtcDate } from "./custom-document-properties.js";
+import { additionalDocumentStrings, assertMetadataDates, assertMetadataReplacement } from "./document-properties.js";
+import { assertCustomDocumentProperties } from "./custom-document-properties.js";
 import { slideRebindData, stageLayoutRebind } from "./layout-rebind.js";
 import { LayoutRebindError, type LayoutRebindPlan, type LayoutRebindApplyResult } from "../types/layout-rebind.js";
 import { remapSlideEventTimeline } from "./slide-event-timeline.js";
@@ -123,10 +124,11 @@ export class PresentationDocumentImpl implements ManagedPresentationDocument {
     }));
     this.id = init.id ?? createDocumentId();
     if (init.metadata?.customProperties !== undefined) assertCustomDocumentProperties(init.metadata.customProperties);
-    if ([init.metadata?.createdAt, init.metadata?.modifiedAt].some(value => value !== undefined && !isCanonicalUtcDate(value))) throw new TypeError("Metadata dates must be canonical UTC timestamps.");
+    assertMetadataDates(init.metadata);
     const initialMetadata = deepClone(init.metadata ?? {});
     if (initialMetadata.customProperties !== undefined) assertCustomDocumentProperties(initialMetadata.customProperties);
-    if ([initialMetadata.createdAt, initialMetadata.modifiedAt].some(value => value !== undefined && !isCanonicalUtcDate(value))) throw new TypeError("Metadata dates must be canonical UTC timestamps.");
+    assertMetadataDates(initialMetadata);
+    additionalDocumentStrings(initialMetadata);
     this.metadataValue = deepFreeze(initialMetadata);
     this.sizeValue = deepFreeze(normalizeSize(init.size, DEFAULT_PRESENTATION_SIZE));
     this.themeValue = deepFreeze(deepClone(init.theme ?? {}));
@@ -370,8 +372,7 @@ export class PresentationDocumentImpl implements ManagedPresentationDocument {
     if (metadata.customProperties !== undefined) assertCustomDocumentProperties(metadata.customProperties);
     const value = deepClone(metadata);
     if (value.customProperties !== undefined) assertCustomDocumentProperties(value.customProperties);
-    const stringFields = ["title", "author", "company", "subject", "description", "language"] as const;
-    if (Object.keys(value).some(key => ![...stringFields, "keywords", "revision", "customProperties", "createdAt", "modifiedAt"].includes(key as typeof stringFields[number] | "keywords" | "revision" | "customProperties" | "createdAt" | "modifiedAt")) || stringFields.some(key => value[key] !== undefined && typeof value[key] !== "string") || value.keywords !== undefined && (!Array.isArray(value.keywords) || Array.from(value.keywords).some(item => typeof item !== "string")) || value.revision !== undefined && (!Number.isSafeInteger(value.revision) || value.revision < 0) || [value.createdAt, value.modifiedAt].some(date => date !== undefined && !isCanonicalUtcDate(date))) throw new TypeError("metadata contains unsupported fields or values.");
+    assertMetadataReplacement(value);
     this.metadataValue = deepFreeze(value);
   }
 

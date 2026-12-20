@@ -1,6 +1,7 @@
 import { captureSections } from "../document/sections.js";
 import { bubbleDataIssue } from "../chart/bubble-data.js";
-import { assertCustomDocumentProperties, isCanonicalUtcDate } from "../document/custom-document-properties.js";
+import { additionalDocumentStrings, assertMetadataDates } from "../document/document-properties.js";
+import { assertCustomDocumentProperties } from "../document/custom-document-properties.js";
 import { snapshotScatterData } from "../chart/scatter-data.js";
 import { compileSlideEventTimeline } from "../document/slide-event-timeline.js";
 import { StyleInputTrace } from "./style-input-origins.js";
@@ -67,18 +68,20 @@ import {
 
 function normalizeMetadata(document: PresentationData): NormalizedPresentationMetadata {
   if (document.metadata.customProperties !== undefined) assertCustomDocumentProperties(document.metadata.customProperties);
-  if ([document.metadata.createdAt, document.metadata.modifiedAt].some(value => value !== undefined && !isCanonicalUtcDate(value))) throw new TypeError("Metadata dates must be canonical UTC timestamps.");
+  assertMetadataDates(document.metadata);
   return {
     title: document.metadata.title ?? "PPTKit Presentation",
     author: document.metadata.author ?? "PPTKit",
     ...(document.metadata.company !== undefined ? { company: document.metadata.company } : {}),
     ...(document.metadata.subject !== undefined ? { subject: document.metadata.subject } : {}),
     ...(document.metadata.description !== undefined ? { description: document.metadata.description } : {}),
+    ...additionalDocumentStrings(document.metadata),
     language: document.metadata.language ?? "en-US",
     keywords: [...(document.metadata.keywords ?? [])],
     revision: document.metadata.revision ?? 1,
     ...(document.metadata.createdAt === undefined ? {} : { createdAt: document.metadata.createdAt }),
     ...(document.metadata.modifiedAt === undefined ? {} : { modifiedAt: document.metadata.modifiedAt }),
+    ...(document.metadata.lastPrintedAt === undefined ? {} : { lastPrintedAt: document.metadata.lastPrintedAt }),
     ...(document.metadata.customProperties === undefined ? {} : { customProperties: document.metadata.customProperties.map(property => ({ ...property })) }),
   };
 }

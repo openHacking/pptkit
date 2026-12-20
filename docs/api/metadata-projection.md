@@ -8,7 +8,8 @@ This table describes Parser's current structure and content imports. Inspection 
 | Core `keywords` | One `keywords` entry containing aggregate text | Segment boundaries and language annotations are not represented; mixed or annotated content additionally receives an unsupported finding. An empty element becomes `[""]`. |
 | Core `revision` | `revision` | Canonical nonnegative integer text within JavaScript's safe-integer range; other values stay in inspection. |
 | Core `created`, `modified` | `createdAt`, `modifiedAt` | Valid explicitly zoned timestamps exactly representable in milliseconds and supported four-digit UTC year; converted to canonical UTC. Unzoned, unknown-offset, invalid or sub-millisecond values remain source-only. |
-| Other core properties | None | Retained in inspection and individually reported unsupported. |
+| Core `category`, `contentStatus`, `identifier`, `lastModifiedBy`, `version` | Same-named optional strings with [additional-v1](core-metadata-save.md#additional-core-properties) | Source-only by default. Empty strings and lexical identifiers are preserved when selected. |
+| Core `lastPrinted` | `lastPrintedAt` with the same opt-in | Same precision and zone policy as created/modified. The original lexical value remains in inspection. |
 | Extended `Company` | `company` | Decoded scalar string, including empty. Other extended properties remain in inspection and are individually reported unsupported. |
 | Named, unlinked custom `lpstr`, `lpwstr`, `bstr` | String custom property | Literal escape decoding must succeed; empty string values are allowed. |
 | Named, unlinked custom `bool` | Boolean custom property | Only exact source text `true`, `false`, `1` or `0` maps, even if inspection accepts surrounding whitespace. |

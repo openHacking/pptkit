@@ -1,3 +1,4 @@
+import { coreDateProperties, coreStringProperties } from "../metadata/core.js";
 import { customNameCollisionKey, projectCustomProperty, sourceDateToUtc } from "./project-custom-properties.js";
 import { createPresentation, type PresentationMetadataInput } from "@pptkit/core";
 import type { PptxInspection } from "../types/structure.js";
@@ -8,7 +9,7 @@ import type { structureContext } from "../presentation/structure-context.js";
 import { contentReader } from "./content-reader.js";
 
 export interface MasterOwner { kind: "master" | "layout" | "slide"; id: string; name: string; part: string; masterId?: string; layoutPart?: string; showMasterShapes?: boolean }
-export async function projectStructure(inspection: PptxInspection, maxFindings: number, checkpoint: () => Promise<void>, context?: Awaited<ReturnType<typeof structureContext>>, backgrounds = false, currencyProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], decimalProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], sectionProjection?: "collection-v1" | "collection-v2", sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[]) {
+export async function projectStructure(inspection: PptxInspection, maxFindings: number, checkpoint: () => Promise<void>, context?: Awaited<ReturnType<typeof structureContext>>, backgrounds = false, currencyProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], decimalProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], sectionProjection?: "collection-v1" | "collection-v2", sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[], corePropertyProjection?: "additional-v1") {
   const source = { part: inspection.mainPart, relationshipId: inspection.mainRelationshipId };
   for (const part of inspection.package.parts) {
     await checkpoint();
@@ -37,7 +38,8 @@ export async function projectStructure(inspection: PptxInspection, maxFindings: 
   }
   finding("source-package-envelope", "no-op-save", "preserved", { part: "/" }, "Original ZIP bytes retain content-type declarations, directory entries and envelope metadata without reserialization.");
   const metadata: PresentationMetadataInput = {};
-  for (const [field, coreName] of [["title", "title"], ["author", "creator"], ["subject", "subject"], ["description", "description"], ["language", "language"]] as const) {
+  const strings = coreStringProperties(corePropertyProjection === "additional-v1");
+  for (const [field, coreName] of strings) {
     const property = inspection.metadata.core?.properties.find((p) => p.name === coreName);
     if (property) {
       metadata[field] = property.value;
@@ -62,7 +64,8 @@ export async function projectStructure(inspection: PptxInspection, maxFindings: 
       finding("metadata.revision", "import", "unsupported", { part: inspection.metadata.core!.part, path: "coreProperties/revision" }, "Revision is not a canonical nonnegative decimal integer within JavaScript's safe range; its XML-normalized source text remains available in the inspection report.");
     }
   }
-  for (const [field, name] of [["createdAt", "created"], ["modifiedAt", "modified"]] as const) {
+  const dates = coreDateProperties(corePropertyProjection === "additional-v1");
+  for (const [field, name] of dates) {
     const property = inspection.metadata.core?.properties.find(item => item.name === name);
     if (!property) continue;
     const canonical = sourceDateToUtc(property.value);
@@ -78,7 +81,7 @@ export async function projectStructure(inspection: PptxInspection, maxFindings: 
   }
   // Inspection is a source inventory, not an assertion that every property is
   // represented by Core. Report each unmapped property without flattening it.
-  const mappedCore = new Set(["title", "creator", "subject", "description", "language", "keywords", "revision", "created", "modified"]);
+  const mappedCore = new Set([...strings.map(([, local]) => local), "keywords", "revision", ...dates.map(([, local]) => local)]);
   for (const property of inspection.metadata.core?.properties ?? []) {
     await checkpoint();
     if (!mappedCore.has(property.name)) finding(`metadata.core.${property.name}`, "import", "unsupported", { part: inspection.metadata.core!.part, path: `coreProperties/${property.name}` }, "This core property is retained in the inspection inventory but is not represented in the Core metadata projection.");

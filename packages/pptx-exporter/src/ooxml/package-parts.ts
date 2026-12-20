@@ -291,7 +291,14 @@ export function customPropertiesXml(metadata: NormalizedPresentationMetadata): s
 }
 
 export function corePropertiesXml(metadata: NormalizedPresentationMetadata): string {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cpTerms="http://purl.org/dc/terms/"${metadata.createdAt === undefined && metadata.modifiedAt === undefined ? "" : ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'}><dc:title>${escapeXml(metadata.title)}</dc:title><dc:creator>${escapeXml(metadata.author)}</dc:creator>${metadata.subject === undefined ? "" : `<dc:subject>${escapeXml(metadata.subject)}</dc:subject>`}${metadata.description === undefined ? "" : `<dc:description>${escapeXml(metadata.description)}</dc:description>`}<cp:keywords>${escapeXml(metadata.keywords.join(", "))}</cp:keywords><cp:revision>${metadata.revision}</cp:revision><dc:language>${escapeXml(metadata.language)}</dc:language>${metadata.createdAt === undefined ? "" : `<cpTerms:created xsi:type="cpTerms:W3CDTF">${escapeXml(metadata.createdAt)}</cpTerms:created>`}${metadata.modifiedAt === undefined ? "" : `<cpTerms:modified xsi:type="cpTerms:W3CDTF">${escapeXml(metadata.modifiedAt)}</cpTerms:modified>`}</cp:coreProperties>`;
+  const properties = ["category", "contentStatus", "identifier", "lastModifiedBy", "version"] as const;
+  const additional = properties.map(field => {
+    const value = metadata[field];
+    if (value === undefined) return "";
+    const tag = field === "identifier" ? "dc:identifier" : `cp:${field}`;
+    return `<${tag}>${escapeXml(value).replace(/\r/g, "&#13;")}</${tag}>`;
+  }).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cpTerms="http://purl.org/dc/terms/"${metadata.createdAt === undefined && metadata.modifiedAt === undefined ? "" : ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'}><dc:title>${escapeXml(metadata.title)}</dc:title><dc:creator>${escapeXml(metadata.author)}</dc:creator>${metadata.subject === undefined ? "" : `<dc:subject>${escapeXml(metadata.subject)}</dc:subject>`}${metadata.description === undefined ? "" : `<dc:description>${escapeXml(metadata.description)}</dc:description>`}<cp:keywords>${escapeXml(metadata.keywords.join(", "))}</cp:keywords><cp:revision>${metadata.revision}</cp:revision><dc:language>${escapeXml(metadata.language)}</dc:language>${metadata.createdAt === undefined ? "" : `<cpTerms:created xsi:type="cpTerms:W3CDTF">${escapeXml(metadata.createdAt)}</cpTerms:created>`}${metadata.modifiedAt === undefined ? "" : `<cpTerms:modified xsi:type="cpTerms:W3CDTF">${escapeXml(metadata.modifiedAt)}</cpTerms:modified>`}${additional}${metadata.lastPrintedAt === undefined ? "" : `<cp:lastPrinted>${escapeXml(metadata.lastPrintedAt)}</cp:lastPrinted>`}</cp:coreProperties>`;
 }
 
 /** Describe the serialized frame, without guessing a native size preset. */

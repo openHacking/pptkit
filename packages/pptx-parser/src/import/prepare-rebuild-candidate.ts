@@ -19,7 +19,7 @@ import { equalState, snapshot } from "./state.js";
 import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
 type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; diagnostics: ImportDiagnostic[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
-export type RebuildProjectionOptions = MediaProjectionOptions & Pick<PptxImportOptions, "sectionProjection" | "customDecimalProjection">;
+export type RebuildProjectionOptions = MediaProjectionOptions & Pick<PptxImportOptions, "sectionProjection" | "customDecimalProjection" | "corePropertyProjection">;
 
 /** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
@@ -132,7 +132,7 @@ export async function prepareRebuildCandidate(
     const inspection = await readImportStructure(context);
     validationBytes += inspection.package.archive.expandedBytes;
     const decimalValues = exactDecimals ? await projectExactDecimals(inspection.metadata.custom?.properties ?? [], checkpoint) : undefined;
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, undefined, decimalValues, sectionProjection);
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, undefined, decimalValues, sectionProjection, undefined, editedOutput ? "additional-v1" : options.corePropertyProjection);
     await projectContent(projection.document, projection.report, context, limits, checkpoint, projectOptions);
     return { document: projection.document, inspection };
   };
