@@ -49,7 +49,7 @@ This is a source save, not fresh export or a claim that every application preser
 
 ## Moving section boundaries
 
-Use `sectionSaveProfile: "boundaries-v1"` in a `collection-v2` content import. It includes the same name and companion edits as [mixed-v2](#mixed-edits). Omit `sectionNameSaveProfile`. The CLI section name manifest remains limited to names.
+Use `sectionSaveProfile: "boundaries-v1"` in a `collection-v2` content import. It includes the same name and companion edits as [mixed-v2](#mixed-edits). Omit `sectionNameSaveProfile`. The CLI uses a [separate boundary manifest](cli-save.md#native-section-boundaries) for membership changes.
 
 The following example moves the last slide of the first section to the beginning of the second. Empty sections keep their identities.
 

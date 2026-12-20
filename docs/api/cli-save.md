@@ -219,6 +219,44 @@ Run `pptkit inspect source.pptx --projection content --edit-save-profile text-ru
 
 For `shared-border-width`, keep `expectedEmu` and add a positive `replacementEmu`. For `edge-border-color`, keep `expected` and add a six-digit RGB `replacement`. Either or both can be supplied. Run `pptkit save source.pptx out.pptx --mode edit --table-edits edits.json --dry-run --json` to see all affected logical owners, then omit `--dry-run` to write. Version 9 withholds individual writes on these boundaries. When PowerPoint suppresses trailing copies on one side, the same group targets cover the remaining visible lines and preserve the zero-width copies. Reinspect the saved file before another edit.
 
+## Native section boundaries
+
+Use [boundary preservation](section-name-save.md#moving-section-boundaries) to move slides between existing sections without changing presentation order. Inspect the source first.
+
+```sh
+pptkit inspect source.pptx --projection content --section-boundary-values --json
+```
+
+Copy `version` and `sourceSha256` from `sectionBoundaryEditCandidates`. For each affected section copy its exact `sectionGuid` and `expected` array from `targets`, then provide the complete new list in `replacement`. Use the numeric source slide IDs shown by inspection. Page numbers and Core slide IDs are different identifiers. The following `boundaries.json` moves the first slide of the [sample file](../../tests/fixtures/authored-native-sections-powerpoint.pptx) into its empty second section.
+
+```json
+{
+  "version": "pptkit-section-boundary-edits-v1",
+  "sourceSha256": "c9917f74ae175e53bb383442b56536b36d46400d58dd557bba305881cc819189",
+  "edits": [
+    {
+      "sectionGuid": "{FAB7F38F-4347-8A71-BA1E-92B419C6FFB6}",
+      "expected": [256],
+      "replacement": []
+    },
+    {
+      "sectionGuid": "{904FEFB3-D01C-82AE-B51E-1AEA66183C25}",
+      "expected": [],
+      "replacement": [256]
+    }
+  ]
+}
+```
+
+```sh
+pptkit save source.pptx edited.pptx --mode edit --section-boundary-edits boundaries.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --section-boundary-edits boundaries.json --json
+```
+
+The UTF-8 manifest accepts 1–10,000 unique section targets in any order. Omitted sections keep their members. Reading all resulting lists in original section order must yield every original slide exactly once in presentation order. Invalid IDs, stale baselines, missing targets, duplicate assignments and reordering stop the entire save before publication. A changed list appears in `report.changes` with its source GUID and `sectionMembership` arrays expressed as Core slide IDs. Reinspect the new file before another edit.
+
+You can include `--section-name-edits`, `--text-edits`, `--visibility-edits`, `--metadata-edits` and `--first-slide-number` in the same transaction. Each manifest binds to the same input digest. The existing name manifest accepts names only.
+
 ## Native section names
 
 Use the [section name preservation profile](section-name-save.md) to rename existing native sections, including sections with no slides. First inspect the captured source.

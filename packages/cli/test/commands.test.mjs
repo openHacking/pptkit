@@ -2558,7 +2558,7 @@ test("part titles require explicit JSON inspection and share the output limit", 
 });
 
 import { mixedSectionBytes, section, SECTION_IDS, withSections } from "../../pptx-parser/test/sections-fixture.mjs";
-import { sectionNameCandidates } from "../dist/commands/section-name-edits.js";
+import { sectionBoundaryCandidates, sectionNameCandidates } from "../dist/commands/section-edits.js";
 
 const sectionFlags = ["--projection", "content", "--section-name-values", "--json"];
 const editManifest = ({ version, sourceSha256 }, edits) => ({ version, sourceSha256, edits });
@@ -2676,15 +2676,22 @@ test("section name repair warnings survive bounded reports or stop publication",
   assert.equal(report.diagnostics[0].code, "save-section-name-absent");
 });
 
-test("mixed section manifests validate every digest before publishing all five edit types", async t => {
+for (const move of [false, true]) test(`mixed section manifests validate every digest before publishing, boundaries=${move}`, async t => {
   const f = await fixture(t, mixedSectionBytes());
   const inspect = async file => {
-    const result = await runCliAsync(["inspect", file, ...sectionFlags, "--visibility-values", "--metadata-values", "--text-values", "--edit-save-profile", "text-runs-v3"], f.options);
+    const result = await runCliAsync(["inspect", file, ...sectionFlags, ...(move ? ["--section-boundary-values"] : []), "--visibility-values", "--metadata-values", "--text-values", "--edit-save-profile", "text-runs-v3"], f.options);
     assert.equal(result.exitCode, 0, result.output);
     return decode(result);
   };
   const source = await inspect("source.pptx");
   const args = ["save", "source.pptx", "mixed.pptx", "--mode", "edit", "--first-slide-number", "0", "--json"];
+  if (move) {
+    const boundaries = source.sectionBoundaryEditCandidates;
+    await writeFile(path.join(f.directory, "boundaries.json"), JSON.stringify(editManifest(boundaries, [
+      { ...boundaries.targets[0], replacement: [] }, { ...boundaries.targets[1], replacement: [300] },
+    ])));
+    args.push("--section-boundary-edits", "boundaries.json");
+  }
   for (const [flag, candidates, replacement] of [
     ["section-name", source.sectionNameEditCandidates, "New"],
     ["visibility", source.visibilityEditCandidates, false],
@@ -2706,12 +2713,13 @@ test("mixed section manifests validate every digest before publishing all five e
   }
   const dry = await runCliAsync([...args, "--dry-run"], f.options);
   assert.equal(dry.exitCode, 0, dry.output);
-  assert.equal(decode(dry).report.changes.length, 5);
+  assert.equal(decode(dry).report.changes.length, move ? 7 : 5);
   await assert.rejects(readFile(path.join(f.directory, "mixed.pptx")), { code: "ENOENT" });
   const result = await runCliAsync(args, f.options);
   assert.equal(result.exitCode, 0, result.output);
   assert.deepEqual(decode(result).report.changes, decode(dry).report.changes);
   const reopened = await inspect("mixed.pptx");
+  if (move) assert.deepEqual(reopened.sectionBoundaryEditCandidates.targets.map(t => t.expected), [[], [300], [256]]);
   assert.equal(reopened.sectionNameEditCandidates.targets[0].expected, "New");
   assert.equal(reopened.visibilityEditCandidates.targets[0].expected, false);
   assert.equal(reopened.textEditCandidates.targets[0].expected, "Updated");
@@ -2834,5 +2842,98 @@ test('structured keyword export and intentional flattening warn before CLI publi
       assert.deepEqual(session.document.metadata.keywords, ['设计, design']);
       assert.deepEqual(session.document.metadata.keywordContent, flat ? undefined : keywordContent);
     } finally { session.dispose(); }
+  }
+});
+
+const boundaryFlags = ["--projection", "content", "--section-boundary-values", "--json"];
+for (const strict of [false, true]) test(`section boundaries preserve native IDs across three CLI saves, strict=${strict}`, async t => {
+  let bytes = mixedSectionBytes(strict), file = "source.pptx", prior = [[300], [], [256]];
+  const f = await fixture(t, bytes);
+  const inspect = async file => {
+    const result = await runCliAsync(["inspect", file, ...boundaryFlags, "--section-name-values"], f.options);
+    assert.equal(result.exitCode, 0, result.output);
+    return decode(result);
+  };
+  const namesOnly = decode(await runCliAsync(["inspect", file, ...sectionFlags], f.options));
+  assert.equal(namesOnly.sectionBoundaryEditCandidates, undefined);
+  for (const [round, groups] of [[[], [300, 256], []], [[300], [256], []], [[300], [], [256]]].entries()) {
+    const next = `boundaries-${round}.pptx`;
+    const { sectionNameEditCandidates: names, sectionBoundaryEditCandidates: c } = await inspect(file);
+    assert.deepEqual(c, { version: "pptkit-section-boundary-edits-v1", sourceSha256: sha(bytes), unboundCount: 0,
+      targets: SECTION_IDS.map((sectionGuid, i) => ({ sectionGuid, expected: prior[i] })) });
+    const edits = c.targets.flatMap((target, i) => prior[i].join() === groups[i].join() ? [] : [{ ...target, replacement: groups[i] }]).reverse();
+    await writeFile(path.join(f.directory, "moves.json"), JSON.stringify(editManifest(c, edits)));
+    const args = ["save", file, next, "--mode", "edit", "--section-boundary-edits", "moves.json", "--json"];
+    if (round === 0) {
+      await writeFile(path.join(f.directory, "names.json"), JSON.stringify(editManifest(names, [{ ...names.targets[1], replacement: "Closing" }])));
+      args.push("--section-name-edits", "names.json", "--first-slide-number", "19");
+    }
+    const dry = await runCliAsync([...args, "--dry-run"], f.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    assert.equal(decode(dry).report.changes.filter(c => c.sectionMembership).length, edits.length);
+    await assert.rejects(readFile(path.join(f.directory, next)), { code: "ENOENT" });
+    const saved = await runCliAsync(args, f.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    assert.equal(decode(saved).edit.sectionBoundaryEdits, true);
+    assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+    assert.equal(decode(saved).inputs.length, round === 0 ? 3 : 2);
+    const before = readGeneratedZip(bytes);
+    bytes = await readFile(path.join(f.directory, next));
+    const after = readGeneratedZip(bytes);
+    assert.deepEqual([...after.keys()], [...before.keys()]);
+    assert.deepEqual([...before.keys()].filter(k => !before.get(k).equals(after.get(k))), ["deck/main.data"]);
+    const reopened = await inspect(next);
+    assert.deepEqual(reopened.sectionBoundaryEditCandidates.targets.map(t => t.expected), groups);
+    assert.deepEqual(reopened.sectionNameEditCandidates.targets.map(t => t.expected), ["Opening", "Closing", "Closing"]);
+    assert.equal((await inspectPptx(bytes)).firstSlideNumber, 19);
+    prior = groups;
+    file = next;
+  }
+});
+
+test("section boundary manifests reject stale, incomplete, reordered and unbound changes before publication", async t => {
+  const f = await fixture(t, mixedSectionBytes());
+  const c = decode(await runCliAsync(["inspect", "source.pptx", ...boundaryFlags], f.options)).sectionBoundaryEditCandidates;
+  const [a, b, d] = c.targets;
+  const first = { ...a, replacement: [] }, middle = { ...b, replacement: [300] };
+  const args = ["save", "source.pptx", "bad.pptx", "--mode", "edit", "--section-boundary-edits", "moves.json", "--first-slide-number", "25", "--json"];
+  for (const [manifest, reason] of [
+    [{ ...editManifest(c, [first, middle]), sourceSha256: "f".repeat(64) }, "source-mismatch"],
+    [editManifest(c, [{ ...first, expected: [256] }, middle]), "baseline-mismatch"],
+    [editManifest(c, [{ ...first, sectionGuid: "unknown" }]), "target-unbound"],
+    [editManifest(c, [first]), "order"], [editManifest(c, [middle]), "order"],
+    [editManifest(c, [{ ...a, replacement: [256] }, { ...d, replacement: [300] }]), "order"],
+    [editManifest(c, [{ ...a, replacement: [999] }]), "order"],
+    [editManifest(c, [first, first]), "invalid"], [editManifest(c, []), "invalid"],
+    [editManifest(c, [{ ...first, name: "override" }]), "invalid"],
+    [editManifest(c, Array(10001).fill(first)), "invalid"], [Buffer.from([255]), "invalid"],
+    ...[null, [255], [2147483648], [256.5], ["300"], [false], [[300]]].map(replacement => [editManifest(c, [{ ...first, replacement }]), "invalid"]),
+  ]) {
+    await writeFile(path.join(f.directory, "moves.json"), Buffer.isBuffer(manifest) ? manifest : JSON.stringify(manifest));
+    const result = await runCliAsync(args, f.options);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, "section-boundary-edits-" + reason);
+    await assert.rejects(readFile(path.join(f.directory, "bad.pptx")), { code: "ENOENT" });
+  }
+  for (const flags of [["inspect", "a", "--section-boundary-values", "--json"], ["inspect", "a", ...boundaryFlags, "--description-values"],
+    ["save", "a", "b", "--mode", "no-op", "--section-boundary-edits", "f"], [...args, "--chart-edits", "chart.json"]])
+    assert.equal((await runCliAsync(flags, f.options)).exitCode, 2);
+  const partial = withSections(contentFixture(), section([300], `id="${SECTION_IDS[0]}"`));
+  await writeFile(path.join(f.directory, "source.pptx"), encodeStructure(partial));
+  const blocked = decode(await runCliAsync(["inspect", "source.pptx", ...boundaryFlags], f.options)).sectionBoundaryEditCandidates;
+  assert.deepEqual(blocked.targets, []);
+  assert.equal(blocked.unboundCount, 1);
+  await writeFile(path.join(f.directory, "moves.json"), JSON.stringify(editManifest(blocked, [first])));
+  assert.equal(decode(await runCliAsync(args, f.options)).error.code, "section-boundary-edits-target-unbound");
+});
+
+test("section boundary discovery fails closed on ambiguous slide identities", () => {
+  const source = { part: "/deck", sourceObjectId: SECTION_IDS[0] };
+  const finding = { feature: "section.native-membership", operation: "edit-save", tier: "editable", source };
+  const slide = { kind: "slide", id: "slide", source: { sourceObjectId: "300" } };
+  const document = { sections: [{ id: "s", slideIds: ["slide"] }], slides: [{ id: "slide" }] };
+  for (const identities of [[], [slide, slide], [slide, { ...slide, id: "other" }], [{ ...slide, source: { sourceObjectId: "300X" } }]]) {
+    const report = { findings: [finding], sectionSources: [{ id: "s", source }], identities };
+    assert.throws(() => sectionBoundaryCandidates({ report, document }, "hash"), { code: "section-boundary-candidates-inconsistent" });
   }
 });

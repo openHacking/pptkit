@@ -927,6 +927,27 @@ async function checkInstalledSectionNames(consumer, invoke) {
       } finally { reopened.dispose(); }
     } finally { session.dispose(); }
   `], consumer);
+  const inspectBoundaries = source => {
+    const result = invoke(["inspect", source, "--projection", "content", "--section-boundary-values", "--json"]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return JSON.parse(result.stdout).sectionBoundaryEditCandidates;
+  };
+  const partition = inspectBoundaries(file);
+  assert.deepEqual(partition.targets.map(t => t.sectionGuid), ids);
+  assert.deepEqual(partition.targets.map(t => t.expected), [[256], [], [257]]);
+  const groups = [[], [256, 257], []];
+  await writeFile(path.join(consumer, "boundaries.json"), JSON.stringify({
+    version: partition.version, sourceSha256: partition.sourceSha256,
+    edits: partition.targets.map((target, i) => ({ ...target, replacement: groups[i] })),
+  }));
+  const args = ["save", file, "cli-boundaries.pptx", "--mode", "edit", "--section-boundary-edits", "boundaries.json", "--json"];
+  const dry = invoke([...args, "--dry-run"]);
+  assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+  const moved = invoke(args);
+  assert.equal(moved.status, 0, moved.stdout + moved.stderr);
+  assert.deepEqual(JSON.parse(dry.stdout).report.changes, JSON.parse(moved.stdout).report.changes);
+  assert.deepEqual(inspectBoundaries("cli-boundaries.pptx").targets.map(t => t.expected), groups);
+  assert.deepEqual(await readFile(path.join(consumer, "cli-boundaries.pptx")), await readFile(path.join(consumer, "boundaries.pptx")));
   assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", "Empty", "Conclusion"]);
   for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
     const { version, sourceSha256, targets } = candidates;

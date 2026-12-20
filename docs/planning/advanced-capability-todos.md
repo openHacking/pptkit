@@ -563,6 +563,7 @@
 | [x] | IMP-03.5.7.4 旧版缺名分节重建 | [旧版实际输出](../testing/authored-native-sections.md#rebuilding-an-older-pptkit-file)可经 collection-v2 或 CLI 逐项确认后重建。保留原 GUID 和成员，通过 PowerPoint 三轮重开。额外 XML、未知扩展或不可复现的包差异仍阻止重建。[执行记录](execution-record.md#legacy-section-rebuild) | IMP-03.5.7.3 |
 | [x] | IMP-03.5.7.5 分节名称与常用属性混合保存 | [mixed-v2](../api/section-name-save.md#mixed-edits) 在同一主部件内合并分节名称与起始页码，允许同批修改文本、页可见性和文档属性。[验证记录](execution-record.md#mixed-section-edits)涵盖两种方言、浏览器和 CLI。[三轮 PowerPoint 另存重开](../testing/authored-native-sections.md#mixed-section-edits-in-powerpoint)保留五类修改，页码覆盖新增、替换和清除。 | IMP-03.5.7.2 |
 | [x] | IMP-03.5.8 固定页序的分节边界源保存 | [boundaries-v1](../api/section-name-save.md#moving-section-boundaries) 移动原始页引用，保留 GUID、空节、页序和未知扩展。支持同批改名、页码、显隐、文本及元数据。[三轮验证](execution-record.md#section-boundary-saves)覆盖双方言、浏览器和 PowerPoint 来源文件。原生应用重开与页重排仍开放。 | IMP-03.5.7.5 |
+| [x] | IMP-03.5.8.1 CLI 分节边界批量保存 | [独立清单](../api/cli-save.md#native-section-boundaries)按 GUID 和原始数字页 ID 校验源摘要、旧归属与完整页序。支持预演、混合保存和重开检查。[执行记录](execution-record.md#cli-section-boundaries) | IMP-03.5.8 |
 
 ### 文档属性与自定义值 — IMP-03.4
 
