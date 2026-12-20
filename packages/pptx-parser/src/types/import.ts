@@ -538,6 +538,8 @@ export interface PptxImportOptions extends PptxInspectionOptions {
   customPropertySourceProfile?: "raw-v1";
   /** Include the five additional core strings and an exactly representable lastPrintedAt timestamp. */
   corePropertyProjection?: "additional-v1";
+  /** Preserve ordered keyword values, separators and language overrides in Core. */
+  keywordProjection?: "segments-v1";
   /** Map the manager and template name as text without resolving a template. */
   extendedPropertyProjection?: "descriptive-v1";
   /** Content only. V19 includes v18 and binds the manager and template name. */

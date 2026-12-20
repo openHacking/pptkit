@@ -2,6 +2,12 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Structured keywords
+
+IMP-03.4.1.6 adds [structured keywords](../api/metadata-projection.md#structured-keywords). [Core tests](../../packages/core/test/metadata-edit.test.mjs) check detached state and atomic rejection of malformed or conflicting values. [Exporter tests](../../packages/pptx-exporter/test/smoke.test.mjs) check escaping, inherited languages and resets. [Parser tests](../../packages/pptx-parser/test/core-keywords-save.test.mjs) cover both dialects, missing and empty properties, stale plans, blocked aggregate writes and exact retention of neighboring XML during title edits.
+
+[Rebuild tests](../../packages/pptx-parser/test/rebuild.test.mjs) change boundaries while leaving the aggregate unchanged and check file option capture. [Node and browser tests](../../scripts/custom-properties-browser-parity.test.mjs) compare three fresh export and import rounds. [Installed packages](../../scripts/installed-packages.test.mjs) combine structured keywords with additional property edits. Native application retention and direct edits of mixed source content remain open.
+
 ## Mixed section edits
 
 IMP-03.5.7.5 adds [mixed-v2](../api/section-name-save.md#mixed-edits). [Parser tests](../../packages/pptx-parser/test/section-name-save.test.mjs) check exact main XML after inserting, replacing and clearing the number, unchanged unrelated payloads, stale plans, shared change limits and profile compatibility. Strict and Transitional inputs each go through three edits and reopens.

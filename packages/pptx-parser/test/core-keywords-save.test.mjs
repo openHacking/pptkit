@@ -62,3 +62,50 @@ test('single CDATA and empty keyword values are editable while no-op is exact', 
     } finally { s.dispose(); }
   }
 });
+
+for (const strict of [false, true]) test(`keyword projection preserves languages without granting aggregate writes (strict=${strict})`, async () => {
+  const xml = '<c:keywords xml:lang="zh">前<![CDATA[缀]]><!--keep--><c:value>中文</c:value>, <c:value xml:lang="en">word</c:value><c:value xml:lang=""/></c:keywords>';
+  const bytes = fixture(xml, strict);
+  const content = { language: 'zh', segments: [
+    { kind: 'text', value: '前缀' }, { kind: 'value', value: '中文' }, { kind: 'text', value: ', ' },
+    { kind: 'value', value: 'word', language: 'en' }, { kind: 'value', value: '', language: '' },
+  ] };
+  await assert.rejects(importPptx(bytes, { ...options, keywordProjection: 'invalid' }), TypeError);
+  const session = await importPptx(bytes, { ...options, keywordProjection: 'segments-v1' });
+  try {
+    const metadata = session.document.metadata;
+    assert.deepEqual(metadata.keywordContent, content);
+    assert.deepEqual(metadata.keywords, ['前缀中文, word']);
+    assert.equal(session.report.findings.find(f => f.feature === 'metadata.keyword-segments').tier, 'editable');
+    assert.equal(session.report.coreMetadataSources.find(s => s.field === 'keywords').status, 'unmapped');
+    const noop = await session.prepareSave({ mode: 'no-op' });
+    assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), bytes);
+    session.document.setMetadata({ ...metadata, title: 'Updated' });
+    const ready = await session.prepareSave({ mode: 'edit' });
+    assert.equal(ready.status, 'ready', JSON.stringify(ready.report));
+    const result = (await session.save(ready.plan)).bytes, part = 'inventory/core.data';
+    assert.equal(readGeneratedZip(result).get(part).toString(), readGeneratedZip(bytes).get(part).toString().replace('Original', 'Updated'));
+    const reopened = await importPptx(result, { projection: 'structure', keywordProjection: 'segments-v1' });
+    try { assert.deepEqual(reopened.document.metadata.keywordContent, content); } finally { reopened.dispose(); }
+    session.document.setMetadata({ ...metadata, title: 'Updated', keywordContent: { ...content, language: 'fr' } });
+    await assert.rejects(session.save(ready.plan), err => err.code === 'save-snapshot-stale');
+    assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
+    session.document.setMetadata({ title: 'Updated', revision: 7, keywords: ['flattened'] });
+    assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
+  } finally { session.dispose(); }
+});
+
+test('keyword projection distinguishes missing, plain, empty and tagged empty inputs', async () => {
+  for (const [xml, keywords, keywordContent] of [
+    ['', undefined, undefined], ['<c:keywords/>', [''], undefined], ['<c:keywords>one</c:keywords>', ['one'], undefined],
+    ['<c:keywords xml:lang=""/>', [''], { language: '', segments: [] }],
+    ['<c:keywords><c:value/></c:keywords>', [''], { segments: [{ kind: 'value', value: '' }] }],
+  ]) {
+    const session = await importPptx(fixture(xml), { ...options, keywordProjection: 'segments-v1' });
+    try {
+      assert.deepEqual(session.document.metadata.keywordContent, keywordContent);
+      assert.deepEqual(session.document.metadata.keywords, keywords);
+      if (keywords && !keywordContent) assert.equal(session.report.coreMetadataSources.find(s => s.field === 'keywords').status, 'bound');
+    } finally { session.dispose(); }
+  }
+});

@@ -1262,3 +1262,34 @@ test("legacy section repair distinguishes existing empty names and retains packa
     assert.deepEqual(Buffer.from((await bounded.save(noop.plan)).bytes), Buffer.from(source));
   } finally { bounded.dispose(); }
 });
+
+test('verified rebuild changes structured keyword boundaries even when the aggregate stays equal', async t => {
+  const keywordContent = { language: 'zh', segments: [{ kind: 'value', value: '甲' }, { kind: 'value', value: 'B', language: 'en' }] };
+  const doc = createPresentation({ metadata: { keywordContent } });
+  doc.addSlide();
+  const bytes = (await generatePptx(doc)).bytes;
+  const plain = await open(bytes);
+  try { assert.equal((await plain.prepareSave({ mode: 'rebuild' })).status, 'blocked'); } finally { plain.dispose(); }
+  const directory = await mkdtemp(join(tmpdir(), 'pptkit-keywords-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'source.pptx');
+  await writeFile(file, bytes);
+  const options = { projection: 'content', keywordProjection: 'segments-v1' };
+  const pending = importPptxFile(file, options);
+  delete options.keywordProjection;
+  const { session } = await pending;
+  try {
+    assert.deepEqual(session.document.metadata.keywordContent, keywordContent);
+    const initial = await session.prepareSave({ mode: 'rebuild' });
+    assert.equal(initial.status, 'ready', JSON.stringify(initial.report?.diagnostics.at(-1)));
+    assert.deepEqual((await session.save(initial.plan)).bytes, bytes);
+    const edited = { language: 'zh', segments: [{ kind: 'value', value: '甲B', language: '' }] };
+    session.document.setMetadata({ ...session.document.metadata, keywordContent: edited });
+    const plan = await session.prepareSave({ mode: 'rebuild' });
+    assert.equal(plan.status, 'ready', JSON.stringify(plan.report?.diagnostics.at(-1)));
+    assert.deepEqual(plan.plan.report.losses.map(loss => loss.feature), ['rebuild.package-serialization']);
+    const saved = await session.save(plan.plan, { acceptLossIds: plan.plan.report.losses.map(loss => loss.id) });
+    const reopened = await importPptx(saved.bytes, { projection: 'structure', keywordProjection: 'segments-v1' });
+    try { assert.deepEqual(reopened.document.metadata.keywordContent, edited); } finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});

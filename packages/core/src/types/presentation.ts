@@ -23,6 +23,15 @@ export type CustomDocumentProperty =
   | { name: string; type: "date"; value: string }
   | { name: string; type: "decimal"; value: string };
 
+/** Ordered keyword values interleaved with literal text such as separators. */
+export interface KeywordContent {
+  readonly language?: string;
+  readonly segments: readonly (
+    | { readonly kind: "text"; readonly value: string }
+    | { readonly kind: "value"; readonly value: string; readonly language?: string }
+  )[];
+}
+
 export interface PresentationMetadataInput {
   title?: string;
   author?: string;
@@ -38,6 +47,8 @@ export interface PresentationMetadataInput {
   description?: string;
   language?: string;
   keywords?: string[];
+  /** Structured keywords derive a single aggregate keywords entry. */
+  keywordContent?: KeywordContent;
   revision?: number;
   createdAt?: string;
   modifiedAt?: string;
@@ -60,6 +71,7 @@ export interface NormalizedPresentationMetadata {
   description?: string;
   language: string;
   keywords: string[];
+  keywordContent?: KeywordContent;
   revision: number;
   createdAt?: string;
   modifiedAt?: string;

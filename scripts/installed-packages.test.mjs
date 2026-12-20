@@ -171,19 +171,20 @@ test("packed packages work in an isolated npm consumer through every declared en
       import { createPresentation } from '@pptkit/core';
       import { generatePptx } from '@pptkit/pptx-exporter';
       import { importPptx } from '@pptkit/pptx-parser';
-      const doc = createPresentation({ metadata: { version: '01.00', identifier: '0007' } });
+      const keywordContent = { language: 'zh', segments: [{ kind: 'value', language: '', value: '中文' }] };
+      const doc = createPresentation({ metadata: { version: '01.00', identifier: '0007', keywordContent } });
       doc.addSlide();
-      const session = await importPptx((await generatePptx(doc)).bytes, { projection: 'content', metadataSaveProfile: 'core-properties-v18' });
+      const session = await importPptx((await generatePptx(doc)).bytes, { projection: 'content', keywordProjection: 'segments-v1', metadataSaveProfile: 'core-properties-v18' });
       try {
         session.document.setMetadata({ ...session.document.metadata, version: '02.00', lastPrintedAt: '2024-02-29T10:20:30.123Z' });
         const p = await session.prepareSave({ mode: 'edit' });
         if (p.status !== 'ready') throw Error(JSON.stringify(p.report));
-        const next = await importPptx((await session.save(p.plan)).bytes, { projection: 'structure', corePropertyProjection: 'additional-v1' });
+        const next = await importPptx((await session.save(p.plan)).bytes, { projection: 'structure', keywordProjection: 'segments-v1', corePropertyProjection: 'additional-v1' });
         const { identifier, version, lastPrintedAt } = next.document.metadata;
-        console.log([identifier, version, lastPrintedAt].join('/'));
+        console.log([identifier, version, lastPrintedAt, next.document.metadata.keywordContent.language, next.document.metadata.keywordContent.segments[0].value].join('/'));
         next.dispose();
       } finally { session.dispose(); }`;
-    assert.equal(command(process.execPath, ['--input-type=module', '-e', source], consumer).trim(), '0007/02.00/2024-02-29T10:20:30.123Z');
+    assert.equal(command(process.execPath, ['--input-type=module', '-e', source], consumer).trim(), '0007/02.00/2024-02-29T10:20:30.123Z/zh/中文');
   });
   await t.test("installed parser preserves bound core metadata strings", () => {
     const source = `import {createPresentation} from '@pptkit/core';import {generatePptx} from '@pptkit/pptx-exporter';import {importPptx} from '@pptkit/pptx-parser';const d=createPresentation({metadata:{title:'old',author:'Alice',revision:7}});d.addSlide();const s=await importPptx((await generatePptx(d)).bytes,{projection:'content',metadataSaveProfile:'core-strings-v1'});s.document.setMetadata({...s.document.metadata,title:'new'});const p=await s.prepareSave({mode:'edit'});if(p.status!=='ready')throw Error(JSON.stringify(p.report));const next=await importPptx((await s.save(p.plan)).bytes,{projection:'content'});console.log(next.document.metadata.title+':'+next.document.metadata.author+':'+next.document.metadata.revision);next.dispose();s.dispose();`;

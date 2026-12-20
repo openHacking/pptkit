@@ -391,3 +391,14 @@ test("fresh chart export rejects sparse values while preserving genuine zero in 
     assert.match(readZipEntries(negativeZero.get("ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx")).get("xl/worksheets/sheet1.xml").toString(), /<c r="B3"><v>-0<\/v><\/c>/);
   }
 });
+
+test('keyword values retain literal separators, empty values, language resets and escaped characters', async () => {
+  const xml = async metadata => readZipEntries((await generatePptx(createPresentation({ metadata }))).bytes).get('docProps/core.xml').toString();
+  const keywordContent = { language: 'zh', segments: [
+    { kind: 'text', value: '前\r&' }, { kind: 'value', value: '中文' }, { kind: 'text', value: ', ' },
+    { kind: 'value', value: '<A>\r', language: 'en' }, { kind: 'value', value: '', language: '' },
+  ] };
+  assert.ok((await xml({ keywordContent })).includes('<cp:keywords xml:lang="zh">前&#13;&amp;<cp:value>中文</cp:value>, <cp:value xml:lang="en">&lt;A&gt;&#13;</cp:value><cp:value xml:lang=""></cp:value></cp:keywords>'));
+  assert.ok((await xml({ keywords: ['a', 'b'] })).includes('<cp:keywords>a, b</cp:keywords>'));
+  await assert.rejects(xml({ keywordContent: { language: 'x\u0000', segments: [] } }), RangeError);
+});

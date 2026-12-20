@@ -73,3 +73,35 @@ test("document property strings preserve absence, empty text and exact versions"
   deck.setMetadata({});
   for (const key of Object.keys(input)) assert.equal(Object.hasOwn(normalizePresentation(deck).metadata, key), false);
 });
+
+test('keyword content keeps the aggregate consistent and detaches nested language overrides', () => {
+  const content = { language: 'zh', segments: [
+    { kind: 'text', value: '前' }, { kind: 'text', value: '缀' }, { kind: 'value', value: '一', language: 'zh' },
+    { kind: 'value', value: '', language: '' }, { kind: 'value', value: 'two', language: 'en' },
+  ] };
+  const doc = createPresentation({ metadata: { keywordContent: content } });
+  content.segments[0].value = 'mutated';
+  assert.deepEqual(doc.metadata.keywords, ['前缀一two']);
+  const expected = { language: 'zh', segments: [
+    { kind: 'text', value: '前缀' }, { kind: 'value', value: '一' },
+    { kind: 'value', value: '', language: '' }, { kind: 'value', value: 'two', language: 'en' },
+  ] };
+  assert.deepEqual(doc.metadata.keywordContent, expected);
+  assert.ok(Object.isFrozen(doc.metadata.keywordContent.segments[0]));
+  const normalized = normalizePresentation(doc).metadata;
+  assert.deepEqual(normalized.keywordContent, expected);
+  assert.notEqual(normalized.keywordContent.segments, doc.metadata.keywordContent.segments);
+  const original = doc.metadata;
+  for (const bad of [null, [], {}, { language: 1, segments: [] }, { segments: new Array(1) },
+    ...[{}, null, { kind: 'text', value: 'x', language: 'fr' }, { kind: 'other', value: 'x' },
+      { kind: 'value', value: 1 }, { kind: 'value', value: 'x', language: false }, { kind: 'value', value: 'x', xml: 'raw' }].map(segment => ({ segments: [segment] }))]) {
+    assert.throws(() => createPresentation({ metadata: { keywordContent: bad } }), TypeError);
+    assert.throws(() => doc.setMetadata({ keywordContent: bad }), TypeError);
+    assert.equal(doc.metadata, original);
+  }
+  assert.throws(() => doc.setMetadata({ ...doc.metadata, keywords: ['changed'] }), TypeError);
+  doc.setMetadata({ keywordContent: { segments: [{ kind: 'text', value: 'plain' }] } });
+  assert.deepEqual(doc.metadata, { keywords: ['plain'] });
+  doc.setMetadata({ keywordContent: { language: '', segments: [] } });
+  assert.deepEqual(doc.metadata, { keywords: [''], keywordContent: { language: '', segments: [] } });
+});

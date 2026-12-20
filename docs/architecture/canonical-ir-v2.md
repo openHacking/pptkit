@@ -47,6 +47,7 @@ interface NormalizedPresentationMetadata {
   description?: string;
   language: string;
   keywords: string[];
+  keywordContent?: KeywordContent;
   revision: number;
 }
 

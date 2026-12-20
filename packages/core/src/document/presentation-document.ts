@@ -1,6 +1,6 @@
 import { captureSections } from "./sections.js";
 import { captureSlideReadingOrder, reconcileSlideReadingOrder, remapSlideReadingOrder } from "../accessibility/reading-order.js";
-import { additionalDocumentStrings, assertMetadataDates, assertMetadataReplacement } from "./document-properties.js";
+import { additionalDocumentStrings, assertMetadataDates, assertMetadataReplacement, withCanonicalKeywords } from "./document-properties.js";
 import { assertCustomDocumentProperties } from "./custom-document-properties.js";
 import { slideRebindData, stageLayoutRebind } from "./layout-rebind.js";
 import { LayoutRebindError, type LayoutRebindPlan, type LayoutRebindApplyResult } from "../types/layout-rebind.js";
@@ -129,7 +129,7 @@ export class PresentationDocumentImpl implements ManagedPresentationDocument {
     if (initialMetadata.customProperties !== undefined) assertCustomDocumentProperties(initialMetadata.customProperties);
     assertMetadataDates(initialMetadata);
     additionalDocumentStrings(initialMetadata);
-    this.metadataValue = deepFreeze(initialMetadata);
+    this.metadataValue = deepFreeze(withCanonicalKeywords(initialMetadata));
     this.sizeValue = deepFreeze(normalizeSize(init.size, DEFAULT_PRESENTATION_SIZE));
     this.themeValue = deepFreeze(deepClone(init.theme ?? {}));
     this.textStylePresetsValue = deepFreeze(deepClone(init.textStylePresets ?? {}));
@@ -373,7 +373,7 @@ export class PresentationDocumentImpl implements ManagedPresentationDocument {
     const value = deepClone(metadata);
     if (value.customProperties !== undefined) assertCustomDocumentProperties(value.customProperties);
     assertMetadataReplacement(value);
-    this.metadataValue = deepFreeze(value);
+    this.metadataValue = deepFreeze(withCanonicalKeywords(value));
   }
 
   get size(): Readonly<PresentationSize> {

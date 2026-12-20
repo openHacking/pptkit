@@ -5,7 +5,7 @@ This table describes Parser's current structure and content imports. Inspection 
 | Source | Core projection | Boundary |
 | --- | --- | --- |
 | Core `title`, `creator`, `subject`, `description`, `language` | `title`, `author`, `subject`, `description`, `language` | Decoded strings, including empty strings. Missing fields remain absent. |
-| Core `keywords` | One `keywords` entry containing aggregate text | Segment boundaries and language annotations are not represented; mixed or annotated content additionally receives an unsupported finding. An empty element becomes `[""]`. |
+| Core `keywords` | One `keywords` entry containing aggregate text | Default import reports unsupported mixed or annotated content. [Structured keywords](#structured-keywords) add ordered values and language overrides on request. An empty element becomes `[""]`. |
 | Core `revision` | `revision` | Canonical nonnegative integer text within JavaScript's safe-integer range; other values stay in inspection. |
 | Core `created`, `modified` | `createdAt`, `modifiedAt` | Valid explicitly zoned timestamps exactly representable in milliseconds and supported four-digit UTC year; converted to canonical UTC. Unzoned, unknown-offset, invalid or sub-millisecond values remain source-only. |
 | Core `category`, `contentStatus`, `identifier`, `lastModifiedBy`, `version` | Same-named optional strings with [additional-v1](core-metadata-save.md#additional-core-properties) | Source-only by default. Empty strings and lexical identifiers are preserved when selected. |
@@ -26,3 +26,42 @@ This table describes Parser's current structure and content imports. Inspection 
 Custom source identity is format GUID plus PID; it is not a Core identifier. Duplicate source names or identities are rejected during inspection. A decoded-name collision with any named source property prevents projection, including when the other value is opaque or linked. Names that are not eligible for projection remain source-only; one layer of `_xHHHH_` escaping is decoded for collision detection, including escaped literal underscores. Package, XML and report limits apply, and Strict and Transitional namespaces must match the presentation dialect.
 
 The [projection contract tests](../../packages/pptx-parser/test/metadata-projection-contract.test.mjs) exercise missing versus empty fields, mixed-language keywords, out-of-range revision, date precision, source-only values and byte-identical no-op saves in both dialects. Detailed type boundaries and failure cases are covered by the [metadata inspection tests](../../packages/pptx-parser/test/metadata.test.mjs), [decimal tests](../../packages/pptx-parser/test/custom-property-decimal.test.mjs) and [currency projection tests](../../packages/pptx-parser/test/custom-property-currency-projection.test.mjs).
+
+## Structured keywords
+
+Pass `keywordProjection: "segments-v1"` to either structure or content import to keep language annotations and ordered keyword values. The same option works with `importPptxFile`. Default imports keep one aggregate string and report unsupported segment detail.
+
+```ts
+import { createPresentation, type KeywordContent } from "@pptkit/core";
+import { generatePptx } from "@pptkit/pptx-exporter";
+import { importPptx } from "@pptkit/pptx-parser";
+
+const keywordContent: KeywordContent = {
+  language: "zh",
+  segments: [
+    { kind: "value", value: "设计" },
+    { kind: "text", value: ", " },
+    { kind: "value", value: "design", language: "en" },
+    { kind: "value", value: "", language: "" },
+  ],
+};
+const deck = createPresentation({ metadata: { keywordContent } });
+deck.addSlide();
+const { bytes } = await generatePptx(deck);
+const session = await importPptx(bytes, {
+  projection: "content",
+  keywordProjection: "segments-v1",
+});
+try {
+  console.log(session.document.metadata.keywords); // ["设计, design"]
+  console.log(session.document.metadata.keywordContent?.segments);
+} finally {
+  session.dispose();
+}
+```
+
+A `value` segment keeps a distinct boundary even when empty. It inherits the parent language unless an override is supplied. An empty language resets inheritance. A `text` segment records literal text, including separators. Core joins adjacent text, drops empty literal text and omits overrides equal to the parent. Plain text without a language or value segment uses only the aggregate field. A missing source property stays absent on import. A plain empty property produces `[""]`. An empty property with a language also retains `keywordContent` with no segments.
+
+Core derives the one-entry `keywords` array by concatenation without adding separators. When replacing structured content via `setMetadata`, omit the previous `keywords` field or supply the matching aggregate. Conflicting views reject the entire replacement. Ordinary multi-entry string arrays still use comma-space joining on fresh export.
+
+Fresh export writes structured values and language overrides. CDATA boundaries, comments and redundant language declarations remain source details. Exact no-op save retains those bytes. [Aggregate edit profiles](core-metadata-save.md) cannot replace structured keywords. Other admitted edits can preserve them. A verified rebuild can change structured content when the source is reproducible and the caller accepts the reported losses. Native applications may rewrite these properties.

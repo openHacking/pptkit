@@ -1,6 +1,6 @@
 import { captureSections } from "../document/sections.js";
 import { bubbleDataIssue } from "../chart/bubble-data.js";
-import { additionalDocumentStrings, assertMetadataDates } from "../document/document-properties.js";
+import { additionalDocumentStrings, assertMetadataDates, withCanonicalKeywords } from "../document/document-properties.js";
 import { assertCustomDocumentProperties } from "../document/custom-document-properties.js";
 import { snapshotScatterData } from "../chart/scatter-data.js";
 import { compileSlideEventTimeline } from "../document/slide-event-timeline.js";
@@ -69,6 +69,7 @@ import {
 function normalizeMetadata(document: PresentationData): NormalizedPresentationMetadata {
   if (document.metadata.customProperties !== undefined) assertCustomDocumentProperties(document.metadata.customProperties);
   assertMetadataDates(document.metadata);
+  const { keywords, keywordContent } = withCanonicalKeywords(document.metadata);
   return {
     title: document.metadata.title ?? "PPTKit Presentation",
     author: document.metadata.author ?? "PPTKit",
@@ -77,7 +78,8 @@ function normalizeMetadata(document: PresentationData): NormalizedPresentationMe
     ...(document.metadata.description !== undefined ? { description: document.metadata.description } : {}),
     ...additionalDocumentStrings(document.metadata),
     language: document.metadata.language ?? "en-US",
-    keywords: [...(document.metadata.keywords ?? [])],
+    keywords: [...(keywords ?? [])],
+    ...(keywordContent === undefined ? {} : { keywordContent }),
     revision: document.metadata.revision ?? 1,
     ...(document.metadata.createdAt === undefined ? {} : { createdAt: document.metadata.createdAt }),
     ...(document.metadata.modifiedAt === undefined ? {} : { modifiedAt: document.metadata.modifiedAt }),

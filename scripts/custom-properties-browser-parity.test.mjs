@@ -211,6 +211,26 @@ async function exerciseSameValueReplacement(api, input) {
   } finally { session.dispose(); }
 }
 
+async function exerciseKeywordContent(api) {
+  const keywordContent = { language: 'zh', segments: [
+    { kind: 'value', value: '前&后' }, { kind: 'text', value: ', ' },
+    { kind: 'value', value: 'a\rb', language: 'en' }, { kind: 'value', value: '', language: '' },
+  ] };
+  const deck = api.createPresentation({ metadata: { keywordContent } });
+  deck.addSlide();
+  let bytes = (await api.generatePptx(deck)).bytes;
+  const rounds = [];
+  for (let i = 0; i < 3; i++) {
+    const session = await api.importPptx(bytes, { projection: 'content', keywordProjection: 'segments-v1' });
+    try {
+      const { keywordContent, keywords } = session.document.metadata;
+      rounds.push({ keywordContent, keywords, bytes: [...bytes] });
+      bytes = (await api.generatePptx(session.document)).bytes;
+    } finally { session.dispose(); }
+  }
+  return rounds;
+}
+
 async function exerciseAdditionalProperties(api, descriptive = false) {
   const metadata = { category: 'A&B', identifier: '00007', lastModifiedBy: '雪', contentStatus: 'Draft', version: '01.00', lastPrintedAt: '2024-02-29T10:00:00.123Z' };
   if (descriptive) Object.assign(metadata, { manager: '张三', templateName: 'https://example.invalid/deck.potx' });
@@ -379,6 +399,14 @@ test('custom property authoring and import agree across Node, browser ESM and gl
   const keywordRemovalFixture=metadataFixture();keywordRemovalFixture.add('core','<c:keywords>one</c:keywords>');const keywordRemovalInput=[...encodeMetadata(keywordRemovalFixture)],expectedKeywordRemoval=await exerciseKeywordRemoval({importPptx},keywordRemovalInput);
   const revisionRemovalFixture=metadataFixture();revisionRemovalFixture.add('core','<c:revision>1</c:revision>');const revisionRemovalInput=[...encodeMetadata(revisionRemovalFixture)],expectedRevisionRemoval=await exerciseRevisionRemoval({importPptx},revisionRemovalInput);
   const defaultRemovalFixture=metadataFixture();defaultRemovalFixture.add('core','<d:title>Title</d:title><d:creator>Author</d:creator><d:language>fr-FR</d:language><c:revision>7</c:revision>');const defaultRemovalInput=[...encodeMetadata(defaultRemovalFixture)],expectedDefaultRemoval=await exerciseDefaultRemoval({importPptx},defaultRemovalInput);
+  const keywordRounds = await exerciseKeywordContent({ createPresentation, generatePptx, importPptx });
+  for (const round of keywordRounds) {
+    assert.deepEqual(round.keywords, ['前&后, a\rb']);
+    assert.deepEqual(round.keywordContent, { language: 'zh', segments: [
+      { kind: 'value', value: '前&后' }, { kind: 'text', value: ', ' },
+      { kind: 'value', value: 'a\rb', language: 'en' }, { kind: 'value', value: '', language: '' },
+    ] });
+  }
   const descriptive = await exerciseAdditionalProperties({ createPresentation, generatePptx, importPptx }, true);
   assert.equal(descriptive.before.manager, "张三");
   assert.equal(descriptive.before.templateName, "https://example.invalid/deck.potx");
@@ -533,6 +561,11 @@ test('custom property authoring and import agree across Node, browser ESM and gl
       return Function('api', 'input', `return (${exercise})(api, input)`)(api, input);
     }, { format, exercise: exerciseSameValueReplacement.toString(), input: replaceInput });
     assert.deepEqual(actualReplace, expectedReplace);
+    const actualKeywordRounds = await page.evaluate(async ({ format, exercise }) => {
+      const api = format === 'global' ? PPTKit : Object.assign({}, ...await Promise.all(['core', 'pptx-exporter', 'pptx-parser'].map(n => import('@pptkit/' + n))));
+      return Function(`return (${exercise})`)()(api);
+    }, { format, exercise: exerciseKeywordContent.toString() });
+    assert.deepEqual(actualKeywordRounds, keywordRounds);
     const [actualAdditional, actualDescriptive] = await page.evaluate(async ({ format, exercise }) => {
       const api = format === 'global' ? PPTKit : Object.assign({}, ...await Promise.all(['core', 'pptx-exporter', 'pptx-parser'].map(n => import('@pptkit/' + n))));
       const run = Function(`return (${exercise})`)();

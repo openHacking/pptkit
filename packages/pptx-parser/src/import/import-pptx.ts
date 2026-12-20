@@ -95,10 +95,13 @@ export function captureImportOptions(options: PptxImportOptions) {
   const metadataSaveProfile = options.metadataSaveProfile;
   const requestedProperties = options.corePropertyProjection;
   if (requestedProperties !== undefined && requestedProperties !== "additional-v1") throw new TypeError("Unknown core property projection.");
+  const keywordProjection = options.keywordProjection;
+  if (keywordProjection !== undefined && keywordProjection !== "segments-v1") throw new TypeError("Unknown keyword projection.");
   const requestedExtended = options.extendedPropertyProjection;
   if (requestedExtended !== undefined && requestedExtended !== "descriptive-v1") throw new TypeError("Unknown extended property projection.");
   const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
   const properties: import("./project-structure.js").PropertyProjections = {
+    ...(keywordProjection ? { keywordProjection } : {}),
     ...(metadataLevel >= 18 || requestedProperties ? { corePropertyProjection: "additional-v1" } : {}),
     ...(metadataLevel >= 19 || requestedExtended ? { extendedPropertyProjection: "descriptive-v1" } : {}),
   };

@@ -9,7 +9,7 @@ import { projectSections } from "./project-sections.js";
 import type { structureContext } from "../presentation/structure-context.js";
 import { contentReader } from "./content-reader.js";
 
-export type PropertyProjections = Pick<PptxImportOptions, "corePropertyProjection" | "extendedPropertyProjection">;
+export type PropertyProjections = Pick<PptxImportOptions, "corePropertyProjection" | "extendedPropertyProjection" | "keywordProjection">;
 export interface MasterOwner { kind: "master" | "layout" | "slide"; id: string; name: string; part: string; masterId?: string; layoutPart?: string; showMasterShapes?: boolean }
 export async function projectStructure(inspection: PptxInspection, maxFindings: number, checkpoint: () => Promise<void>, context?: Awaited<ReturnType<typeof structureContext>>, backgrounds = false, currencyProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], decimalProjection?: readonly (import("@pptkit/core").CustomDocumentProperty | undefined)[], sectionProjection?: "collection-v1" | "collection-v2", sectionNames?: readonly import("./section-name-bindings.js").SectionNameBinding[], properties: PropertyProjections = {}) {
   const source = { part: inspection.mainPart, relationshipId: inspection.mainRelationshipId };
@@ -51,9 +51,23 @@ export async function projectStructure(inspection: PptxInspection, maxFindings: 
   const keywords = inspection.metadata.core?.properties.find((p) => p.name === "keywords");
   if (keywords) {
     metadata.keywords = [keywords.value];
-    finding("metadata.keywords", "import", "editable", { part: inspection.metadata.core!.part, path: "coreProperties/keywords" }, "The aggregate keyword string is preserved as one Core keyword entry; segment boundaries and per-segment language annotations are not represented.");
-    if (keywords.language !== undefined || (keywords.keywordSegments?.length ?? 0) > 1 || keywords.keywordSegments?.some((segment) => segment.kind === "value" || segment.language !== undefined)) {
-      finding("metadata.keyword-segments", "import", "unsupported", { part: inspection.metadata.core!.part, path: "coreProperties/keywords" }, "Core metadata stores keywords as plain strings and cannot preserve mixed-content boundaries or keyword and segment language annotations.");
+    const at = { part: inspection.metadata.core!.part, path: "coreProperties/keywords" };
+    const segments = keywords.keywordSegments ?? [];
+    const structured = keywords.language !== undefined || segments.some(segment => segment.kind === "value");
+    const project = properties.keywordProjection === "segments-v1" && structured;
+    finding("metadata.keywords", "import", "editable", at, project
+      ? "The aggregate keyword string is preserved alongside ordered content."
+      : "The aggregate keyword string is preserved as one Core keyword entry; segment boundaries and per-segment language annotations are not represented.");
+    if (project) {
+      const values: import("@pptkit/core").KeywordContent["segments"][number][] = [];
+      for (const segment of segments) {
+        await checkpoint();
+        values.push(segment.kind === "text" ? { kind: "text", value: segment.value } : segment);
+      }
+      metadata.keywordContent = { ...(keywords.language === undefined ? {} : { language: keywords.language }), segments: values };
+      finding("metadata.keyword-segments", "import", "editable", at, "Ordered values, literal separators and language overrides are mapped to Core. Adjacent text is joined.");
+    } else if (structured || segments.length > 1) {
+      finding("metadata.keyword-segments", "import", "unsupported", at, "The aggregate projection omits source segment boundaries and language annotations.");
     }
   }
   const revision = inspection.metadata.core?.properties.find((p) => p.name === "revision");
