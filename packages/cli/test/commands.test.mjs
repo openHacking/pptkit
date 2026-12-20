@@ -2556,3 +2556,101 @@ test("part titles require explicit JSON inspection and share the output limit", 
   for (const args of [["inspect", "source.pptx"], ["validate", "source.pptx", "--json"], ["inspect", "source.pptx", "--json", "--part-titles"]])
     assert.equal((await runCliAsync([...args, "--part-titles"], data.options)).exitCode, 2);
 });
+
+import { section, SECTION_IDS, withSections } from "../../pptx-parser/test/sections-fixture.mjs";
+import { sectionNameCandidates } from "../dist/commands/section-name-edits.js";
+
+const sectionFlags = ["--projection", "content", "--section-name-values", "--json"];
+const editManifest = ({ version, sourceSha256 }, edits) => ({ version, sourceSha256, edits });
+
+for (const strict of [false, true]) test(`native section names and text preserve identities over three CLI saves, strict=${strict}`, async t => {
+  const source = withSections(contentFixture(undefined, strict),
+    section([300], `id="${SECTION_IDS[0]}" name="Start"`) + section([], `id="${SECTION_IDS[1]}"`) +
+    section([256], `id="${SECTION_IDS[2]}" name=""`), '<p:ext uri="urn:other"><u:data xmlns:u="urn:other" name="untouched"/></p:ext>');
+  let bytes = encodeStructure(source), file = "source.pptx", prior = ["Start", null, ""];
+  const f = await fixture(t, bytes);
+  const identities = async data => (await inspectPptx(data)).sectionList.sections.map(({ name, ...rest }) => rest);
+  const original = await identities(bytes);
+  const ordinary = decode(await runCliAsync(["inspect", file, "--projection", "content", "--json"], f.options));
+  assert.equal(ordinary.sectionNameEditCandidates, undefined);
+  const same = '同名 & "<>\t🙂';
+  for (const [round, names] of [[same, same, null], [null, "", "End"], ["", null, "New"]].entries()) {
+    const next = `round-${round}.pptx`;
+    const inspect = ["--edit-save-profile", `text-runs-v${round + 1}`, "--text-values"];
+    const result = await runCliAsync(["inspect", file, ...sectionFlags, ...inspect], f.options);
+    assert.equal(result.exitCode, 0, result.output);
+    const { sectionNameEditCandidates: c, textEditCandidates: text } = decode(result);
+    assert.equal(c.version, "pptkit-section-name-edits-v1");
+    assert.equal(c.sourceSha256, sha(bytes));
+    assert.equal(c.unboundCount, 0);
+    assert.deepEqual(c.targets, SECTION_IDS.map((sectionGuid, i) => ({ sectionGuid, expected: prior[i] })));
+    const edits = c.targets.map((target, index) => ({ ...target, replacement: names[index] })).reverse();
+    await writeFile(path.join(f.directory, "sections.json"), JSON.stringify(editManifest(c, edits)));
+    await writeFile(path.join(f.directory, "text.json"), JSON.stringify(editManifest(text, [{ ...text.targets[0], replacement: next }])));
+    const args = ["save", file, next, "--mode", "edit", "--section-name-edits", "sections.json", "--text-edits", "text.json", "--json"];
+    const dry = await runCliAsync([...args, "--dry-run"], f.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    assert.equal(decode(dry).report.changes.length, 4);
+    await assert.rejects(readFile(path.join(f.directory, next)), { code: "ENOENT" });
+    const saved = await runCliAsync(args, f.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    assert.equal(decode(saved).edit.sectionNameEdits, true);
+    assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+    const before = readGeneratedZip(bytes);
+    bytes = await readFile(path.join(f.directory, next));
+    const after = readGeneratedZip(bytes);
+    assert.deepEqual([...after.keys()], [...before.keys()]);
+    assert.deepEqual([...before.keys()].filter(part => !after.get(part).equals(before.get(part))), ["deck/main.data", "deck/z.xml"]);
+    assert.ok(after.get("deck/main.data").toString().includes('name="untouched"'));
+    assert.deepEqual(await identities(bytes), original);
+    const reopened = decode(await runCliAsync(["inspect", next, ...sectionFlags, ...inspect], f.options));
+    assert.deepEqual(reopened.sectionNameEditCandidates.targets.map(target => target.expected), names);
+    assert.equal(reopened.textEditCandidates.targets[0].expected, next);
+    file = next; prior = names;
+  }
+});
+
+test("native section name manifests reject stale, unbound and malformed requests before publication", async t => {
+  const source = withSections(contentFixture(), section([300], `id="${SECTION_IDS[0]}"`) + section([256], 'name="Unbound"'));
+  const f = await fixture(t, encodeStructure(source));
+  const args = ["inspect", "source.pptx", ...sectionFlags, "--edit-save-profile", "text-runs-v1", "--text-values"];
+  const { sectionNameEditCandidates: c, textEditCandidates: text } = decode(await runCliAsync(args, f.options));
+  assert.equal(c.unboundCount, 1);
+  assert.deepEqual(c.targets, [{ sectionGuid: SECTION_IDS[0], expected: null }]);
+  const edit = { ...c.targets[0], replacement: "New" };
+  const base = editManifest(c, [edit]);
+  await writeFile(path.join(f.directory, "text.json"), JSON.stringify(editManifest(text, [{ ...text.targets[0], replacement: "should not publish" }])));
+  for (const [input, code] of [
+    [{ ...base, sourceSha256: "0".repeat(64) }, "section-name-edits-source-mismatch"],
+    [editManifest(c, [{ ...edit, expected: "" }]), "section-name-edits-baseline-mismatch"],
+    [editManifest(c, [edit, { ...edit, sectionGuid: SECTION_IDS[1] }]), "section-name-edits-target-unbound"],
+    [editManifest(c, []), "section-name-edits-invalid"],
+    [editManifest(c, Array(10001).fill(edit)), "section-name-edits-invalid"],
+    [editManifest(c, [edit, edit]), "section-name-edits-invalid"],
+    [editManifest(c, [{ ...edit, slideIds: [] }]), "section-name-edits-invalid"],
+    [editManifest(c, [{ ...edit, replacement: false }]), "section-name-edits-invalid"],
+    [editManifest(c, [{ ...edit, replacement: "bad\u0000" }]), "save-section-name-candidate-unsupported"],
+    [{ ...base, unknown: 1 }, "section-name-edits-invalid"],
+    [Buffer.from([255]), "section-name-edits-invalid"],
+  ]) {
+    await writeFile(path.join(f.directory, "sections.json"), Buffer.isBuffer(input) ? input : JSON.stringify(input));
+    const result = await runCliAsync(["save", "source.pptx", "bad.pptx", "--mode", "edit", "--section-name-edits", "sections.json", "--text-edits", "text.json", "--json"], f.options);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, code);
+    await assert.rejects(readFile(path.join(f.directory, "bad.pptx")), { code: "ENOENT" });
+  }
+  for (const invalid of [["inspect", "missing", "--section-name-values", "--json"], ["inspect", "missing", ...sectionFlags, "--visibility-values"],
+    ["save", "a", "b", "--mode", "no-op", "--section-name-edits", "file"],
+    ["save", "a", "b", "--mode", "edit", "--section-name-edits", "file", "--metadata-edits", "other"]])
+    assert.equal((await runCliAsync(invalid)).exitCode, 2);
+  const empty = await fixture(t);
+  assert.deepEqual(decode(await runCliAsync(["inspect", "source.pptx", ...sectionFlags], empty.options)).sectionNameEditCandidates.targets, []);
+});
+
+test("native section name candidates reject ambiguous report identities", () => {
+  const source = { part: "/deck", sourceObjectId: SECTION_IDS[0] };
+  const finding = { feature: "section.native-name", operation: "edit-save", tier: "editable", source };
+  const session = { document: { sections: [{ id: "s" }] }, report: { findings: [finding], sectionSources: [{ id: "s", source }] } };
+  for (const changes of [{ findings: [finding, finding] }, { sectionSources: [] }, { sectionSources: [{ id: "s", source: { ...source, part: "/other" } }] }])
+    assert.throws(() => sectionNameCandidates({ ...session, report: { ...session.report, ...changes } }, "hash"), { code: "section-name-candidates-inconsistent" });
+});

@@ -1,5 +1,7 @@
 # Preserving native section names
 
+The [CLI workflow](cli-save.md#native-section-names) exposes the same profile for discovery, dry runs and batch saves, optionally with text edits.
+
 Use the experimental Parser profile `sectionNameSaveProfile: "attribute-v1"` with content import and `sectionProjection: "collection-v2"`. This projection keeps legacy slide labels unset, so changing a section name does not also edit its member slides. Defaults and the `collection-v1` projection do not change.
 
 ```ts

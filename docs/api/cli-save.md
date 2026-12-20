@@ -217,6 +217,39 @@ Run `pptkit inspect source.pptx --projection content --edit-save-profile text-ru
 
 For `shared-border-width`, keep `expectedEmu` and add a positive `replacementEmu`. For `edge-border-color`, keep `expected` and add a six-digit RGB `replacement`. Either or both can be supplied. Run `pptkit save source.pptx out.pptx --mode edit --table-edits edits.json --dry-run --json` to see all affected logical owners, then omit `--dry-run` to write. Version 9 withholds individual writes on these boundaries. When PowerPoint suppresses trailing copies on one side, the same group targets cover the remaining visible lines and preserve the zero-width copies. Reinspect the saved file before another edit.
 
+## Native section names
+
+Use the [section name preservation profile](section-name-save.md) to rename existing native sections, including sections with no slides. First inspect the captured source.
+
+```sh
+pptkit inspect source.pptx --projection content --section-name-values --json
+```
+
+Copy `version` and `sourceSha256` from `sectionNameEditCandidates`. Select one or more entries from `targets`, copy each exact `sectionGuid` and `expected` into `edits`, then supply a `replacement`. This example renames the empty section in the [PowerPoint fixture](../../tests/fixtures/authored-native-sections-powerpoint.pptx).
+
+```json
+{
+  "version": "pptkit-section-name-edits-v1",
+  "sourceSha256": "c9917f74ae175e53bb383442b56536b36d46400d58dd557bba305881cc819189",
+  "edits": [
+    {
+      "sectionGuid": "{904FEFB3-D01C-82AE-B51E-1AEA66183C25}",
+      "expected": "Empty",
+      "replacement": "R&D 研发"
+    }
+  ]
+}
+```
+
+```sh
+pptkit save source.pptx edited.pptx --mode edit --section-name-edits sections.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --section-name-edits sections.json --json
+```
+
+In either field, `null` means the name attribute is absent and `""` means an explicit empty name. Repeated names are allowed. Copy GUIDs exactly, including braces and letter case. The UTF-8 manifest accepts 1–10,000 distinct targets. A stale digest or baseline, unknown key, duplicate target or unbound section rejects the batch. Inspect again after each save.
+
+Only `--text-edits` (v1–v3) may accompany this manifest. Both must match the same captured source. The CLI validates the entire candidate before publication. This operation leaves GUIDs, member slides, section order and legacy slide labels unchanged.
+
 ## Other preservation edits
 
 `pptkit save source.pptx destination.pptx --mode edit --first-slide-number 17 --json` sets the starting number through the existing [attribute-v2 preservation profile](first-slide-number-save.md). The value is a canonical decimal integer from 0 to 9999, or `clear` to remove the declaration. An absent declaration and explicit `1` are distinct; attempting an unchanged edit returns `save-edit-no-changes` and creates no destination. Parser guards, source closure and candidate validation remain authoritative; blocked plans report their first diagnostic and do not publish a file.

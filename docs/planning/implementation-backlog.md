@@ -198,6 +198,8 @@ The opt-in native text profile now emits only selected eligible layout defaults.
 
 [Native section name preservation](../api/section-name-save.md) supports opt-in name replacement, insertion and removal on direct GUID-bound sections, separately from slide labels and section structure. Both dialects have three automated Node/browser reopens, and a [PowerPoint 16.104 sample](../testing/authored-native-sections.md#three-source-save-and-powerpoint-reopen-rounds) retains three successive named edits and their membership. IMP-03.5.7 retains its IMP-07 dependency and does not admit structural source writes.
 
+[CLI section name manifests](../api/cli-save.md#native-section-names) add discovery, dry runs and batch updates by source GUID, including atomic text-run changes. The CLI checks do not establish native application behavior for absent or empty names.
+
 The [Strict and Transitional admission matrix](../api/presentation-dialects.md) completes IMP-02.3.1. Parser locates mixed-dialect structural relationship roles and direct effective PresentationML children. Both dialects have import, exact no-op and fresh Transitional export controls.
 
 The [presentation file-kind policy](../api/presentation-file-kinds.md) completes IMP-02.3.3. The import path checks the effective main root and applies the declared file-kind policy before it walks the slide structure. Boundary tests cover both dialects, misleading filenames, conflicting declarations and ordinary Transitional fresh output.

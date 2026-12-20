@@ -157,6 +157,8 @@ The [descriptive extended property profile](../api/core-metadata-save.md#manager
 
 ## Native section inspection
 
+For [CLI name edits](../api/cli-save.md#native-section-names), the CLI joins public editable name findings to section sources by part and GUID and then to the Core collection by ID. Parser retains ownership of raw ancestry checks, XML escaping, package guards and candidate verification. The CLI checks the source digest and all expected names before applying one collection update.
+
 Parser interprets the named MS-PPTX section extension after effective presentation ordering is resolved. Source GUIDs, names and numeric slide references remain format-owned; they are not equated with Core's per-slide section labels. Unknown presentation/section extensions expose shallow descriptors, never raw payloads or preservation handles. Section membership lookup uses a slide-ID map; traversal is cooperative and shares the original XML budgets.
 
 The private MCE processor accepts a format-reader extension predicate without changing its public options. The structural reader activates it only for the main part's known section URI under the presentation → extLst ownership path. Application-parent tracking skips MCE/ProcessContent wrappers while retaining the raw parent for syntax checks. Opaque ancestors and unknown nested islands retain precedence. This permits inherited MCE scopes to work inside recognized section content without reparsing a detached subtree or treating every extension as understood.

@@ -383,6 +383,7 @@ test("packed packages work in an isolated npm consumer through every declared en
     const metadataSave = invoke(["save", "cli-generated.pptx", "cli-metadata.pptx", "--mode", "edit", "--metadata-edits", "cli-metadata.json", "--json"]); assert.equal(metadataSave.status, 0, metadataSave.stderr);
     const metadataReopen = invoke(["inspect", "cli-metadata.pptx", "--projection", "content", "--metadata-values", "--json"]); assert.equal(metadataReopen.status, 0, metadataReopen.stderr); assert.equal(JSON.parse(metadataReopen.stdout).metadataEditCandidates.targets.find(item => item.field === "title").expected, "Installed metadata");
     await checkInstalledMetadataEdits(consumer, invoke);
+    await checkInstalledSectionNames(consumer, invoke);
     const descriptionInspection = invoke(["inspect", "cli-generated.pptx", "--projection", "content", "--description-values", "--name-values", "--json"]);
     assert.equal(descriptionInspection.status, 0, descriptionInspection.stderr); const description = JSON.parse(descriptionInspection.stdout).descriptionEditCandidates;
     assert.equal(description.targets.length, 1); await writeFile(path.join(consumer, "cli-description.json"), JSON.stringify({ version: description.version, sourceSha256: description.sourceSha256, edits: [{ ...description.targets[0], replacement: "Installed alt" }] }));
@@ -862,4 +863,37 @@ async function checkInstalledMetadataEdits(consumer, invoke) {
   const afterProperties = values(inspectProperties("approved.pptx"));
   assert.equal(afterProperties.identifier, "0007");
   for (const [field, value] of Object.entries(replacements)) assert.equal(afterProperties[field], value);
+}
+
+async function checkInstalledSectionNames(consumer, invoke) {
+  let file = "sections-original.pptx";
+  await cp(path.join(repoRoot, "tests/fixtures/authored-native-sections-powerpoint.pptx"), path.join(consumer, file));
+  const inspect = () => {
+    const result = invoke(["inspect", file, "--projection", "content", "--section-name-values", "--json"]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return JSON.parse(result.stdout).sectionNameEditCandidates;
+  };
+  let candidates = inspect();
+  const ids = candidates.targets.map(target => target.sectionGuid);
+  assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", "Empty", "Conclusion"]);
+  for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
+    const { version, sourceSha256, targets } = candidates;
+    await writeFile(path.join(consumer, "sections.json"), JSON.stringify({ version, sourceSha256, edits: [{ ...targets[1], replacement }] }));
+    const next = `sections-${index}.pptx`;
+    const saved = invoke(["save", file, next, "--mode", "edit", "--section-name-edits", "sections.json", "--json"]);
+    assert.equal(saved.status, 0, saved.stdout + saved.stderr);
+    const before = readGeneratedZip(await readFile(path.join(consumer, file)));
+    const after = readGeneratedZip(await readFile(path.join(consumer, next)));
+    assert.deepEqual([...after.keys()], [...before.keys()]);
+    const part = "ppt/presentation.xml";
+    for (const [key, payload] of before) if (key !== part) assert.deepEqual(after.get(key), payload);
+    const xml = before.get(part).toString();
+    const original = ['name="Empty"', 'name="R&amp;D 研发"', 'name=""'][index];
+    const updated = ['name="R&amp;D 研发"', 'name=""', ''][index];
+    assert.equal(after.get(part).toString(), xml.replace(original, updated));
+    file = next;
+    candidates = inspect();
+    assert.deepEqual(candidates.targets.map(target => target.sectionGuid), ids);
+    assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", replacement, "Conclusion"]);
+  }
 }

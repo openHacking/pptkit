@@ -558,6 +558,7 @@
 | [x] | IMP-03.5.6 原生分节改名行为取证 | [PowerPoint 16.104 样本](../testing/authored-native-sections.md#native-rename-observation)完成改名、保存、重开；独立 ZIP/XML 检查主文稿仅名称属性变化、GUID/归属不变，另列应用重写的属性/视图部件。实测重导入同时改变旧页标签，Core 直接改名则不改变标签，该差异必须纳入源写回设计。 | IMP-03.5.5 |
 | [ ] | IMP-03.5.7 分节名称保留保存 | 基于源身份和完整候选验证支持名称修改，明确旧页标签与独立集合的协调方式；保留 GUID、成员、未知扩展和无关源部件。覆盖缺名、空名、重名、无成员、冲突、陈旧计划及三轮 Node/浏览器/原生重开，结构更改仍单独阻止。[显式名称保存](../api/section-name-save.md)已通过双方言三轮 Node/浏览器验证及[具名 PowerPoint 三轮另存重开](../testing/authored-native-sections.md#three-source-save-and-powerpoint-reopen-rounds)。缺名/空名/重名仅有自动化验证；继承的 IMP-07 仍未完成。 | IMP-03.5.6, IMP-07 |
 | [x] | IMP-03.5.7.1 集合与旧标签的独立投影 | `collection-v2` 仅投影分节集合和来源，不生成旧页标签，源保存候选按相同模式重导入；默认和 v1 保持兼容。两种方言、三轮 fresh/混合源保存及 Node/浏览器覆盖；名称源写回与原生验收仍由父项跟踪。 | IMP-03.5.6 |
+| [x] | IMP-03.5.7.2 CLI 分节名称保留保存 | [清单与预演](../api/cli-save.md#native-section-names)按源摘要、GUID 和原名批量插入、替换或移除名称，可同批修改文本。双方言各三轮及 PowerPoint 样本的安装包重开见[执行记录](execution-record.md#cli-native-section-names)。原生应用对空名和缺名的处理仍由父项跟踪。 | IMP-03.5.7.1 |
 
 ### 文档属性与自定义值 — IMP-03.4
 
