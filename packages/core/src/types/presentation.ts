@@ -27,6 +27,8 @@ export interface PresentationMetadataInput {
   title?: string;
   author?: string;
   company?: string;
+  manager?: string;
+  templateName?: string;
   subject?: string;
   category?: string;
   contentStatus?: string;
@@ -47,6 +49,8 @@ export interface NormalizedPresentationMetadata {
   title: string;
   author: string;
   company?: string;
+  manager?: string;
+  templateName?: string;
   subject?: string;
   category?: string;
   contentStatus?: string;

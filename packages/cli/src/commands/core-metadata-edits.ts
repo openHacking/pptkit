@@ -17,6 +17,7 @@ const rules = {
   createdAt: [6, 7, 14], modifiedAt: [6, 7, 14],
   category: [18, 18, 18], contentStatus: [18, 18, 18], identifier: [18, 18, 18],
   lastModifiedBy: [18, 18, 18], version: [18, 18, 18], lastPrintedAt: [18, 18, 18],
+  manager: [19, 19, 19], templateName: [19, 19, 19],
 } as const satisfies Record<Field, readonly [replace: number, insert: number, remove: number]>;
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

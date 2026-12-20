@@ -824,22 +824,25 @@ test("packed packages work in an isolated npm consumer through every declared en
 });
 
 async function checkInstalledMetadataEdits(consumer, invoke) {
-  const initialProperties = { identifier: "0007", version: "01.00", lastPrintedAt: "2024-02-29T12:34:56.123Z" };
+  const initialProperties = { manager: "Owner", identifier: "0007", version: "01.00", lastPrintedAt: "2024-02-29T12:34:56.123Z" };
   await writeFile(path.join(consumer, "properties.json"), JSON.stringify({
     version: "pptkit-authoring-v1", presentation: { metadata: initialProperties }, slides: [{}],
   }));
   const created = invoke(["generate", "properties.json", "properties.pptx", "--json"]);
   assert.equal(created.status, 0, created.stderr);
-  const inspectProperties = file => {
-    const result = invoke(["inspect", file, "--projection", "content", "--metadata-values", "--metadata-additional", "--json"]);
+  const inspectProperties = (file, flag = "--metadata-descriptive") => {
+    const result = invoke(["inspect", file, "--projection", "content", "--metadata-values", flag, "--json"]);
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout).metadataEditCandidates;
   };
+  const legacy = inspectProperties("properties.pptx", "--metadata-additional");
+  assert.equal(legacy.version, "pptkit-metadata-edits-v18");
+  assert.ok(!legacy.targets.some(item => item.field === "manager"));
   const candidates = inspectProperties("properties.pptx");
-  assert.equal(candidates.version, "pptkit-metadata-edits-v18");
+  assert.equal(candidates.version, "pptkit-metadata-edits-v19");
   const values = report => Object.fromEntries(report.targets.map(({ field, expected }) => [field, expected]));
   for (const [field, value] of Object.entries(initialProperties)) assert.equal(values(candidates)[field], value);
-  const replacements = { category: "QA", version: "02.00", lastPrintedAt: null };
+  const replacements = { manager: null, templateName: "QA.potx", category: "QA", version: "02.00", lastPrintedAt: null };
   await writeFile(path.join(consumer, "properties-edits.json"), JSON.stringify({
     version: candidates.version, sourceSha256: candidates.sourceSha256,
     edits: Object.entries(replacements).map(([field, replacement]) => ({ field, expected: values(candidates)[field], replacement })),

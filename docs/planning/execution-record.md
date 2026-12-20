@@ -2,6 +2,14 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Descriptive extended properties
+
+IMP-03.4.1.4 adds [manager and template labels](../api/core-metadata-save.md#manager-and-template-name) across Core, Exporter, Parser, verified rebuild and [CLI v19](../api/cli-save.md#manager-and-template-name). The fields have no rendering or template-loading behavior.
+
+[Parser checks](../../packages/pptx-parser/test/descriptive-properties.test.mjs) verify five risks. Default imports keep the labels source-only. Empty and absent values remain distinct. Mixed text and compatibility processing block unsafe writes. Three rounds in each dialect preserve unrelated parts, hyperlink bases, statistics and comments. Over-budget edits release capacity and stale plans cannot be saved. [Browser comparisons](../../scripts/custom-properties-browser-parity.test.mjs) include a URL-shaped label. [CLI tests](../../packages/cli/test/commands.test.mjs) combine 18 fields and reject invalid batches. The [installed binary](../../scripts/installed-packages.test.mjs) checks v18 isolation and v19 writes.
+
+[Two three-round Impress runs](../testing/descriptive-properties-libreoffice.md) retained the manager, template and company strings. The original core-property probe reproduced the previous field values, including dropped fractional print seconds. Other extended fields and complex custom properties remain open.
+
 ## CLI additional core properties
 
 IMP-03.4.1.3 advances ECO-02 with [v18 inspection and editing](../api/cli-save.md#additional-core-properties). Both commands select Parser profiles from the same version list. Earlier versions keep their previous target sets. A v18 manifest can request up to 16 distinct metadata fields, including five additional strings and the canonical UTC last-print time.

@@ -20,6 +20,7 @@ import type { ChartValueBinding } from "./chart-value-bindings.js";
 import type { TextRunBinding } from "./text-run-bindings.js";
 import { textEditGuards } from "./text-edit-guards.js";
 import { captureDiagramLimits, captureDiagramTextComparison } from "../presentation/diagram-limits.js";
+import { extendedStrings } from "../metadata/properties.js";
 import { coreDateProperties, coreStringProperties } from "../metadata/core.js";
 
 // Each metadata profile deliberately includes every capability introduced by earlier profiles.
@@ -42,6 +43,7 @@ const METADATA_SAVE_PROFILES: readonly NonNullable<PptxImportOptions["metadataSa
   "metadata-revision-remove-v16",
   "metadata-default-remove-v17",
   "core-properties-v18",
+  "extended-descriptive-v19",
 ];
 
 export const DEFAULT_SESSION_LIMITS: Readonly<Required<PptxSessionLimits>> = Object.freeze({ maxNotesStyleWork: 1000000, maxTableStyleProperties: 500000, maxTableStyleDependencies: 1000000, maxTableStyleWork: 2000000, maxChartBindingWork: 1000000, maxDiagramPreviewWork: 1000000, maxSaveAnalysisWork: 16 * 1024 * 1024, maxSaveChanges: 10000, maxSaveValidationBytes: 128 * 1024 * 1024, maxSaveValidationWork: 512 * 1024 * 1024, maxTextStyleProperties: 500000, maxTextStyleDependencies: 1000000, maxPlaceholderEntries: 100000, maxExpandedChartWorkbookBytes: 16 * 1024 * 1024, maxTotalExpandedChartWorkbookBytes: 64 * 1024 * 1024, maxChartDataPoints: 100000, maxImportedAssetBytes: 16 * 1024 * 1024, maxTotalImportedAssetBytes: 64 * 1024 * 1024, maxReportFindings: 150000, maxSnapshotValues: 1000000, maxPreparedOutputBytes: 64 * 1024 * 1024, maxRetainedOutputBytes: 128 * 1024 * 1024, maxLivePlans: 16 });
@@ -94,7 +96,13 @@ export function captureImportOptions(options: PptxImportOptions) {
   const metadataSaveProfile = options.metadataSaveProfile;
   const requestedProperties = options.corePropertyProjection;
   if (requestedProperties !== undefined && requestedProperties !== "additional-v1") throw new TypeError("Unknown core property projection.");
-  const corePropertyProjection = metadataSaveProfile === "core-properties-v18" ? "additional-v1" as const : requestedProperties;
+  const requestedExtended = options.extendedPropertyProjection;
+  if (requestedExtended !== undefined && requestedExtended !== "descriptive-v1") throw new TypeError("Unknown extended property projection.");
+  const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
+  const properties: import("./project-structure.js").PropertyProjections = {
+    ...(metadataLevel >= 18 || requestedProperties ? { corePropertyProjection: "additional-v1" } : {}),
+    ...(metadataLevel >= 19 || requestedExtended ? { extendedPropertyProjection: "descriptive-v1" } : {}),
+  };
   if (metadataSaveProfile !== undefined && (!METADATA_SAVE_PROFILES.includes(metadataSaveProfile) || mode !== "content" || [options.pictureSourceProfile, pictureEditSaveProfile, options.masterArtwork, options.diagramPreview, options.fieldTextProfile, options.textFontProfile, options.notesTextProfile, options.textTargetSaveProfile].some(value => value !== undefined) || descriptionEditSaveProfile !== undefined && descriptionEditSaveProfile !== "mixed-v5")) throw new TypeError("Core metadata saves require content projection and compatible edit profiles.");
   if (slideVisibilitySaveProfile !== undefined && (slideVisibilitySaveProfile !== "attribute-v1" || mode !== "content" || [options.pictureSourceProfile, pictureEditSaveProfile, options.masterArtwork, options.diagramPreview, options.fieldTextProfile, options.textFontProfile, options.notesTextProfile, options.textTargetSaveProfile].some(value => value !== undefined) || descriptionEditSaveProfile !== undefined && descriptionEditSaveProfile !== "mixed-v5")) throw new TypeError("Slide visibility saves require content projection and compatible edit profiles.");
   const drawingNameSaveProfile = options.drawingNameSaveProfile;
@@ -154,11 +162,10 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (sessionLimits !== undefined && (!sessionLimits || typeof sessionLimits !== "object" || Array.isArray(sessionLimits))) throw new TypeError("Invalid session limits.");
   const limits = { ...DEFAULT_SESSION_LIMITS, ...sessionLimits };
   for (const [name, value] of Object.entries(limits)) if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid session limit ${name}.`);
-  return { mode, profile, corePropertyProjection, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile };
+  return { mode, profile, properties, metadataLevel, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile };
 }
 export async function importPresentation(bytes: Uint8Array, options: PptxImportOptions): Promise<ImportedPresentation> {
-  const { mode, profile, corePropertyProjection, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile } = captureImportOptions(options), signal = captured.signal;
-  const metadataLevel = metadataSaveProfile === undefined ? 0 : METADATA_SAVE_PROFILES.indexOf(metadataSaveProfile) + 1;
+  const { mode, profile, properties, metadataLevel, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile } = captureImportOptions(options), signal = captured.signal;
   if (!(bytes instanceof Uint8Array)) throw new TypeError("Import input must be Uint8Array.");
   const view = byteViewInfo(bytes);
   if (view.shared) throw new PptxImportError("import-unsupported", "Import requires an ordinary byte buffer so its invocation-time snapshot cannot race another agent.");
@@ -176,7 +183,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const currencyValues = currency?.values;
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
     const sectionNames = sectionNameSaveProfile ? await bindSectionNames(context, inspection, checkpoint) : undefined;
-    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames, corePropertyProjection);
+    const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames, properties);
     const uniformColors = tableCellBorderColorSaveProfile === "perimeter-rgb-v3";
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile
       ? { margins: tableCellMarginSaveProfile !== undefined, gridSize: tableGridSizeSaveProfile !== undefined, textLayout: tableCellTextLayoutSaveProfile !== undefined, fill: tableCellFillSaveProfile !== undefined, borderWidth: tableCellBorderWidthSaveProfile !== undefined, borderColor: tableCellBorderColorSaveProfile !== undefined, mergedBorders: tableCellBorderWidthSaveProfile !== undefined && tableCellBorderWidthSaveProfile !== "direct-v1", uniformColors, sharedBorders: tableCellBorderWidthSaveProfile === "adjacent-v5" ? "adjacent" : uniformColors || tableCellBorderColorSaveProfile === "edges-rgb-v2" ? "colors" : tableCellBorderWidthSaveProfile === "segments-v4" ? "segments" : tableCellBorderWidthSaveProfile === "shared-v3", bindings: [] } : undefined;
@@ -249,15 +256,33 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
       if (metadataLevel >= 4) {
         const extended = inspection.metadata.extended, namespace = context.entry.dialect === "strict" ? "http://purl.oclc.org/ooxml/officeDocument/extendedProperties" : "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
         const rawRoot = extended ? context.rawXml.get(extended.part) : undefined, rootIdentity = extended && rawRoot ? await context.sourceElement(extended.part, rawRoot) : undefined;
-        const property = extended?.properties.find(item => item.name === "Company"), nodes = rawRoot?.children.filter(item => item.kind === "element" && item.namespaceUri === namespace && item.local === "Company") ?? [];
-        const node = nodes[0], raw = extended && node && node.kind === "element" ? await context.sourceElement(extended.part, node) : undefined;
-        const bound = Boolean(extended && rawRoot && rootIdentity && raw && node?.kind === "element" && rawRoot.namespaceUri === namespace && rawRoot.local === "Properties" && rootIdentity.elementIndex === 1 && rootIdentity.parent === undefined && raw.parent === rawRoot && nodes.length === 1 && !context.reports.some(report => report.part === extended.part) && property?.value.status === "scalar" && node.children.every(child => child.kind === "text" || child.kind === "cdata") && node.children.map(child => child.kind === "text" || child.kind === "cdata" ? child.value : "").join("") === property.value.value && projection.document.metadata.company === property.value.value);
-        if (coreMetadataSources.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Metadata sources exceed maxReportFindings.", { part: extended?.part ?? "/" });
-        const insertable = Boolean(((metadataLevel >= 11) && extended && rawRoot && rootIdentity && rawRoot.namespaceUri === namespace && rawRoot.local === "Properties" && rootIdentity.elementIndex === 1 && rootIdentity.parent === undefined && !context.reports.some(report => report.part === extended.part) || extendedCreation) && !property && nodes.length === 0);
-        coreMetadataSources.push({ field: "company", ...(extended || extendedCreation ? { source: { part: extended?.part ?? extendedCreation!.part, ...(raw ? { elementIndex: raw.elementIndex } : {}), path: "Properties/Company" } } : {}), status: bound ? "bound" : insertable ? "insertable" : "unmapped", ...(!bound && !insertable ? { reason: "An eligible extended-properties part without compatibility processing is required." } : {}) });
-        if (bound && extended && raw && rootIdentity && property?.value.status === "scalar") metadataBindings.push({ field: "company", part: extended.part, elementIndex: raw.elementIndex, rootElementIndex: rootIdentity.elementIndex, namespace, local: "Company", baseline: property.value.value, extendedRootNamespace: namespace, ...((metadataLevel >= 13) && node?.kind === "element" && node.attributes.every(attribute => attribute.namespaceUri === "http://www.w3.org/2000/xmlns/") ? { removable: true as const } : {}) });
-        if (insertable && extended && rootIdentity) metadataBindings.push({ field: "company", part: extended.part, elementIndex: rootIdentity.elementIndex, rootElementIndex: rootIdentity.elementIndex, namespace, local: "Company", baseline: undefined, insert: true, extendedRootNamespace: namespace });
-        if (insertable && extendedCreation) metadataBindings.push({ field: "company", part: extendedCreation.part, elementIndex: 1, rootElementIndex: 1, namespace, local: "Company", baseline: undefined, insert: true, extendedRootNamespace: namespace, create: extendedCreation.create });
+        const direct = extended && rawRoot && rootIdentity && rawRoot.namespaceUri === namespace && rawRoot.local === "Properties" &&
+          rootIdentity.elementIndex === 1 && rootIdentity.parent === undefined && !context.reports.some(report => report.part === extended.part);
+        for (const [field, local] of extendedStrings(metadataLevel >= 19)) {
+          await checkpoint();
+          if (coreMetadataSources.length >= limits.maxReportFindings) throw new PptxImportError("import-limit-exceeded", "Metadata sources exceed maxReportFindings.", { part: extended?.part ?? "/" });
+          const property = extended?.properties.find(item => item.name === local);
+          const nodes = rawRoot?.children.filter(item => item.kind === "element" && item.namespaceUri === namespace && item.local === local) ?? [];
+          const node = nodes[0], raw = extended && node?.kind === "element" ? await context.sourceElement(extended.part, node) : undefined;
+          const part = extended?.part ?? extendedCreation?.part;
+          const identity = { field, namespace, local, extendedRootNamespace: namespace, rootElementIndex: 1 };
+          let status: ImportedCoreMetadataSource["status"] = "unmapped";
+          if (direct && raw && raw.parent === rawRoot && nodes.length === 1 && node?.kind === "element" &&
+              property?.value.status === "scalar" && projection.document.metadata[field] === property.value.value &&
+              node.children.every(child => child.kind === "text" || child.kind === "cdata") &&
+              node.children.map(child => child.kind === "text" || child.kind === "cdata" ? child.value : "").join("") === property.value.value) {
+            status = "bound";
+            const removable = metadataLevel >= 13 && node.attributes.every(attribute => attribute.namespaceUri === "http://www.w3.org/2000/xmlns/");
+            metadataBindings.push({ ...identity, part: extended.part, elementIndex: raw.elementIndex, baseline: property.value.value, ...(removable ? { removable: true } : {}) });
+          } else if (part && (metadataLevel >= 11 && direct || extendedCreation) && !property && nodes.length === 0) {
+            status = "insertable";
+            metadataBindings.push({ ...identity, part, elementIndex: 1, baseline: undefined, insert: true, ...(extendedCreation ? { create: extendedCreation.create } : {}) });
+          }
+          coreMetadataSources.push({ field, status,
+            ...(part ? { source: { part, ...(raw ? { elementIndex: raw.elementIndex } : {}), path: `Properties/${local}` } } : {}),
+            ...(status === "unmapped" ? { reason: "An eligible extended-properties part without compatibility processing is required." } : {}),
+          });
+        }
       }
       if (metadataLevel >= 6) {
         for (const [field, local, namespace] of coreDateProperties(metadataLevel >= 18)) {
@@ -353,7 +378,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     abort();
     return createSession(projection.document, projection.report, source, limits, {
       limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...mediaProjection,
-      ...(corePropertyProjection ? { corePropertyProjection } : {}),
+      ...properties,
       ...(sectionProjection === undefined ? {} : { sectionProjection }),
       ...(customDecimalProjection === undefined ? {} : { customDecimalProjection }),
     }, editState);

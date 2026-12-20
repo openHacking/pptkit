@@ -313,5 +313,7 @@ function presentationFormat(size: PresentationSize): string {
 }
 
 export function appPropertiesXml(slideCount: number, metadata: NormalizedPresentationMetadata, size: PresentationSize): string {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>PPTKit</Application>${metadata.company === undefined ? "" : `<Company>${escapeXml(metadata.company)}</Company>`}<Slides>${slideCount}</Slides><PresentationFormat>${presentationFormat(size)}</PresentationFormat></Properties>`;
+  const descriptive = ([["Template", metadata.templateName], ["Manager", metadata.manager]] as const)
+    .map(([name, value]) => value === undefined ? "" : `<${name}>${escapeXml(value).replace(/\r/g, "&#13;")}</${name}>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>PPTKit</Application>${descriptive}${metadata.company === undefined ? "" : `<Company>${escapeXml(metadata.company)}</Company>`}<Slides>${slideCount}</Slides><PresentationFormat>${presentationFormat(size)}</PresentationFormat></Properties>`;
 }

@@ -1,7 +1,7 @@
 import type { PresentationMetadataInput } from "../types/presentation.js";
 import { isCanonicalUtcDate } from "./custom-document-properties.js";
 
-const additionalStrings = ["category", "contentStatus", "identifier", "lastModifiedBy", "version"] as const;
+const additionalStrings = ["category", "contentStatus", "identifier", "lastModifiedBy", "version", "manager", "templateName"] as const;
 
 const dateFields = ["createdAt", "modifiedAt", "lastPrintedAt"] as const;
 const stringFields = ["title", "author", "company", "subject", "description", "language", ...additionalStrings] as const;

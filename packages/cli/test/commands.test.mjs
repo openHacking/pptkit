@@ -2481,3 +2481,62 @@ test("metadata v18 binds canonical timestamps, preserves unbound source text and
   assert.equal(after.get("inventory/core.data").toString(), f.core(raw + "<c:version>02.00</c:version><d:identifier>0007</d:identifier>"));
   assert.deepEqual(await readFile(path.join(data.directory, "source.pptx")), data.bytes);
 });
+
+for (const strict of [false, true]) test(`metadata v19 creates and updates descriptive properties with core values (strict=${strict})`, async t => {
+  const data = await fixture(t, encodeMetadata(metadataFixture(strict)));
+  const inspect = async (file, flag) => {
+    const result = await runCliAsync(["inspect", file, "--projection", "content", "--metadata-values", flag, "--json"], data.options);
+    assert.equal(result.exitCode, 0, result.output);
+    return decode(result).metadataEditCandidates;
+  };
+  const first = {
+    ...additionalValues, title: "Title", author: "Owner", subject: "Subject", description: "Description", language: "fr-FR",
+    keywords: "one", revision: 2, createdAt: "2023-11-30T00:00:00.000Z", modifiedAt: "2024-01-31T12:30:00.000Z",
+    manager: "Owner", templateName: "Test & Review.potx", company: "Company",
+  };
+  const rounds = [first, { manager: null, templateName: "", version: "02" }, { manager: "李", templateName: null, company: "Updated" }];
+  const expected = {};
+  let source = "source.pptx";
+  for (const [index, changes] of rounds.entries()) {
+    const meta = await inspect(source, "--metadata-descriptive");
+    assert.equal(meta.version, "pptkit-metadata-edits-v19");
+    assert.equal(meta.targets.length, 18);
+    const edits = Object.entries(changes).map(([field, replacement]) => {
+      const target = meta.targets.find(row => row.field === field);
+      assert.equal(target.expected, expected[field] ?? null);
+      if (replacement === null) assert.ok(meta.removableFields.includes(field));
+      return { ...target, replacement };
+    });
+    const out = "descriptive-" + index + ".pptx";
+    const args = ["save", source, out, "--mode", "edit", "--metadata-edits", "changes.json", "--json"];
+    const manifest = { version: meta.version, sourceSha256: meta.sourceSha256, edits };
+    const write = value => writeFile(path.join(data.directory, "changes.json"), JSON.stringify(value));
+    if (index === 1) {
+      const legacy = await inspect(source, "--metadata-additional");
+      assert.equal(legacy.targets.length, 16);
+      assert.ok(!legacy.targets.some(item => ["manager", "templateName"].includes(item.field)));
+      for (const invalid of [
+        { ...manifest, version: legacy.version },
+        { ...manifest, edits: [...edits, { field: "company", expected: "Stale", replacement: "Bad" }] },
+        { ...manifest, edits: [...edits, { field: "hyperlinkBase", expected: null, replacement: "https://example.invalid/" }] },
+        { ...manifest, edits: [{ ...edits[0], replacement: 123 }] },
+      ]) {
+        await write(invalid);
+        const failed = await runCliAsync(args, data.options);
+        assert.equal(failed.exitCode, 3, failed.output);
+        await assert.rejects(readFile(path.join(data.directory, out)), { code: "ENOENT" });
+      }
+    }
+    await write(manifest);
+    const dry = await runCliAsync([...args, "--dry-run"], data.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    await assert.rejects(readFile(path.join(data.directory, out)), { code: "ENOENT" });
+    const saved = await runCliAsync(args, data.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+    const reopened = await inspect(out, "--metadata-descriptive");
+    Object.assign(expected, changes);
+    assert.deepEqual(Object.fromEntries(reopened.targets.map(row => [row.field, row.expected])), expected);
+    source = out;
+  }
+});

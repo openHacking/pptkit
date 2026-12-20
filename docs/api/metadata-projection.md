@@ -10,7 +10,9 @@ This table describes Parser's current structure and content imports. Inspection 
 | Core `created`, `modified` | `createdAt`, `modifiedAt` | Valid explicitly zoned timestamps exactly representable in milliseconds and supported four-digit UTC year; converted to canonical UTC. Unzoned, unknown-offset, invalid or sub-millisecond values remain source-only. |
 | Core `category`, `contentStatus`, `identifier`, `lastModifiedBy`, `version` | Same-named optional strings with [additional-v1](core-metadata-save.md#additional-core-properties) | Source-only by default. Empty strings and lexical identifiers are preserved when selected. |
 | Core `lastPrinted` | `lastPrintedAt` with the same opt-in | Same precision and zone policy as created/modified. The original lexical value remains in inspection. |
-| Extended `Company` | `company` | Decoded scalar string, including empty. Other extended properties remain in inspection and are individually reported unsupported. |
+| Extended `Company` | `company` | Decoded scalar string, including empty. |
+| Extended `Manager`, `Template` | Optional `manager` and `templateName` with [descriptive-v1](core-metadata-save.md#manager-and-template-name) | Source-only by default. Template names have no loading behavior. |
+| Other extended properties | None | Remain in inspection and are individually reported unsupported. |
 | Named, unlinked custom `lpstr`, `lpwstr`, `bstr` | String custom property | Literal escape decoding must succeed; empty string values are allowed. |
 | Named, unlinked custom `bool` | Boolean custom property | Only exact source text `true`, `false`, `1` or `0` maps, even if inspection accepts surrounding whitespace. |
 | Named, unlinked custom integer variants | Integer custom property | Canonical integer text in both the original variant range and Core's int32 range; other valid source integers remain source-only. |

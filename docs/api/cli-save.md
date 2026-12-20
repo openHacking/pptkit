@@ -9,7 +9,7 @@ pptkit save source.pptx rebuilt.pptx --mode rebuild --dry-run --json
 pptkit save source.pptx rebuilt.pptx --mode rebuild --accept-rebuild "$reviewed_sha256" --json
 ```
 
-Rebuild regenerates the captured source using the [Parser rebuild profile](import-session.md#save-workflow). CLI enables the native section collection, [additional core properties](core-metadata-save.md#additional-core-properties), exact decimal custom properties, native page-number and date/time fields, and the bounded embedded PCM WAVE and MP4 projections. To review eligible omissions and diagnostics, run the first command and inspect `report.losses` and `report.diagnostics`. A ready plan with losses includes a lowercase `approvalSha256` in the JSON envelope and shows the corresponding option in human-readable output. Set `reviewed_sha256` to that value after reviewing the complete loss list. A ready plan with an empty loss list can be published by running the second command without `--accept-rebuild`.
+Rebuild regenerates the captured source using the [Parser rebuild profile](import-session.md#save-workflow). CLI enables the native section collection, [additional core properties](core-metadata-save.md#additional-core-properties), [manager and template name](#manager-and-template-name), exact decimal custom properties, native page-number and date/time fields, and the bounded embedded PCM WAVE and MP4 projections. To review eligible omissions and diagnostics, run the first command and inspect `report.losses` and `report.diagnostics`. A ready plan with losses includes a lowercase `approvalSha256` in the JSON envelope and shows the corresponding option in human-readable output. Set `reviewed_sha256` to that value after reviewing the complete loss list. A ready plan with an empty loss list can be published by running the second command without `--accept-rebuild`.
 
 Publishing prepares the current source again. The approval digest covers the captured source bytes, exact output bytes and complete ordered loss records, excluding the Parser's process-local loss IDs. The destination path is independent of the digest, so a failed create can be retried at a new path. After digest verification, CLI passes the current plan and its current loss IDs through the same create-only file adapter. Parser owns projection, candidate verification and publication guards. The rebuild command accepts no edit manifests and uses the captured local source and embedded resources.
 
@@ -323,6 +323,14 @@ JS
 pptkit save source.pptx approved.pptx --mode edit --metadata-edits edits.json --dry-run --json
 pptkit save source.pptx approved.pptx --mode edit --metadata-edits edits.json --json
 ```
+
+### Manager and template name
+
+```sh
+pptkit inspect source.pptx --projection content --metadata-values --metadata-descriptive --json
+```
+
+This selects `pptkit-metadata-edits-v19` and all eligible v18 targets plus `manager` and `templateName`. Use the [v18 workflow](#additional-core-properties) with `--metadata-descriptive` in place of `--metadata-additional`, keeping the returned manifest version and source digest. For example, use `{ manager: "Reviewer A", templateName: "QA.potx" }` as the replacement map. The limit is 18 distinct fields. A missing eligible target has `expected: null`. An empty string retains a property. A null replacement deletes a listed removable field. Template names do not load files or change slide designs.
 
 ### Picture replacement
 

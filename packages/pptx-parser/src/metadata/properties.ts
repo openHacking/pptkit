@@ -4,6 +4,16 @@ import { attribute, children, invalidStructure } from "../presentation/structure
 import { attributes, integerValue, noText, textValue, trimmed } from "./xml.js";
 import { scalar, uninterpreted, variant } from "./values.js";
 
+const company = [["company", "Company"]] as const;
+const descriptive = [...company, ["manager", "Manager"], ["templateName", "Template"]] as const;
+export function extendedStrings(includeDescriptive: boolean) {
+  return includeDescriptive ? descriptive : company;
+}
+
+export function isExtendedString(local: string, field?: string) {
+  return descriptive.some(([key, name]) => local === name && (field === undefined || field === key));
+}
+
 const STRINGS = new Set(["Template", "Manager", "Company", "PresentationFormat", "HyperlinkBase", "Application", "AppVersion"]);
 const INTEGERS = new Set(["Pages", "Words", "Characters", "Lines", "Paragraphs", "Slides", "Notes", "TotalTime", "HiddenSlides", "MMClips", "CharactersWithSpaces", "DocSecurity"]);
 const BOOLEANS = new Set(["ScaleCrop", "LinksUpToDate", "SharedDoc", "HyperlinksChanged"]);

@@ -14,6 +14,8 @@
 
 The optional [additional core properties](core-metadata-save.md#additional-core-properties) belong in `presentation.metadata`. For example, `"metadata": { "identifier": "0007", "version": "01.00", "lastPrintedAt": "2024-02-29T12:34:56.123Z" }` preserves both text labels and the explicit print time. To modify an existing file, use the [v18 edit workflow](cli-save.md#additional-core-properties).
 
+Set `presentation.metadata.manager` and `presentation.metadata.templateName` to strings to write [descriptive extended properties](cli-save.md#manager-and-template-name). The template name is a label and is never resolved as a file or URL.
+
 `presentation.metadata.customProperties` accepts the [typed custom-property authoring subset](core-metadata-save.md#authored-custom-properties). Unsupported XML characters and overlapping OOXML escape-like sequences reject `generate` and `validate --export` as `authoring-export-invalid` before publication.
 
 The envelope accepts only `version`, optional `presentation`, optional `assets`, optional `layouts`, and required `slides`. `presentation` maps to Core `PresentationInit`; slides, layouts and assets map to their Core input contracts. Top-level fields on those objects are checked against the current documented Core contracts. This is not a complete JSON Schema: nested fields follow Core/Exporter behavior, validation and warnings, and unknown nested properties may be ignored. Use their [authoring and validation documentation](core/presentation.md) when constructing input. Duplicate JSON object keys follow JavaScript JSON parsing (last value wins).

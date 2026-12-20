@@ -13,7 +13,7 @@ import { rasterMetadata } from "./image-metadata.js";
 import { validatePngReplacement } from "./validate-png-replacement.js";
 import { validateGifReplacement } from "./validate-gif-replacement.js";
 import { validateJpegReplacement } from "./validate-jpeg-replacement.js";
-import { projectStructure } from "./project-structure.js";
+import { projectStructure, type PropertyProjections } from "./project-structure.js";
 import { projectContent } from "./project-content.js";
 import { snapshot } from "./state.js";
 import { verifyPictureProjection } from "./verify-picture-projection.js";
@@ -25,7 +25,7 @@ export class PictureSourceUnsupportedError extends PptxImportError {
 }
 
 /** Private candidate builder. The session must still validate the complete mapped Core state. */
-export async function preparePictureCandidate(source: Uint8Array, binding: ImportedPictureSource, image: Uint8Array, mimeType: "image/png" | "image/jpeg" | "image/gif", options: PptxInspectionOptions, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, sectionProjection?: "collection-v1" | "collection-v2", corePropertyProjection?: "additional-v1"): Promise<{ bytes: Uint8Array; part: string; relationshipId: string }> {
+export async function preparePictureCandidate(source: Uint8Array, binding: ImportedPictureSource, image: Uint8Array, mimeType: "image/png" | "image/jpeg" | "image/gif", options: PptxInspectionOptions, limits: Required<PptxSessionLimits>, checkpoint: () => Promise<void>, sectionProjection?: "collection-v1" | "collection-v2", properties?: PropertyProjections): Promise<{ bytes: Uint8Array; part: string; relationshipId: string }> {
   if (!(source instanceof Uint8Array) || !(image instanceof Uint8Array) || !binding || !["image/png", "image/jpeg", "image/gif"].includes(mimeType)) throw new TypeError("Invalid picture candidate input.");
   const sourceView = byteViewInfo(source), imageView = byteViewInfo(image);
   if (sourceView.shared || imageView.shared) throw new TypeError("Picture candidate requires ordinary byte buffers.");
@@ -93,7 +93,7 @@ export async function preparePictureCandidate(source: Uint8Array, binding: Impor
   const media = verified.inspection.parts.find(item => item.name === part);
   if (!next || next.type !== `${context.r}/image` || next.targetPart !== part || next.targetMode !== "Internal" || media?.contentType !== mimeType) throw new PptxImportError("save-candidate-invalid", "Picture candidate relationship or media type is incorrect.", { part });
   const project = async (current: Awaited<ReturnType<typeof structureContext>>, inspectionOptions: PptxInspectionOptions) => {
-    const inspection = await readImportStructure(current), projection = await projectStructure(inspection, savedLimits.maxReportFindings, check, undefined, false, undefined, undefined, sectionProjection, undefined, corePropertyProjection), pictureSources: ImportedPictureSource[] = [];
+    const inspection = await readImportStructure(current), projection = await projectStructure(inspection, savedLimits.maxReportFindings, check, undefined, false, undefined, undefined, sectionProjection, undefined, properties), pictureSources: ImportedPictureSource[] = [];
     await projectContent(projection.document, projection.report, current, savedLimits, check, inspectionOptions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, false, false, false, false, false, false, false, false, false, false, pictureSources);
     return { document: snapshot(projection.document, savedLimits.maxSnapshotValues), pictureSources };
   };

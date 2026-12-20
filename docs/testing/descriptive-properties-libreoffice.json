@@ -1,0 +1,85 @@
+{
+  "producer": "LibreOffice 26.8.2.2 9dea406ab7695df6325b11b0e19fdca8db4b7276",
+  "records": [
+    {
+      "branch": "control",
+      "round": 0,
+      "fields": {
+        "Manager": "Reviewer A",
+        "Template": "Blue & Gold.potx",
+        "Company": "Studio A"
+      },
+      "sha256": "aa6007be980fb057e788bf52e04ab71c5688018228a25267305e7f9cc20f8d9c"
+    },
+    {
+      "branch": "control",
+      "round": 1,
+      "fields": {
+        "Manager": "Reviewer A",
+        "Template": "Blue & Gold.potx",
+        "Company": "Studio A"
+      },
+      "sha256": "4b7dec4cb3c19e17b62b8d94a76573d5a3e70a6140d102d20f299874f5c5908f"
+    },
+    {
+      "branch": "control",
+      "round": 2,
+      "fields": {
+        "Manager": "Reviewer A",
+        "Template": "Blue & Gold.potx",
+        "Company": "Studio A"
+      },
+      "sha256": "523459a590e55e7030a9ef9186f47e72cdf963ec464a2e6583b9818f13c38ddd"
+    },
+    {
+      "branch": "control",
+      "round": 3,
+      "fields": {
+        "Manager": "Reviewer A",
+        "Template": "Blue & Gold.potx",
+        "Company": "Studio A"
+      },
+      "sha256": "cc2f2386f0bffec30fbdd8f2540eaf8464d1cffea5b488e5dd10b3b5236a9c6e"
+    },
+    {
+      "branch": "edited",
+      "round": 0,
+      "fields": {
+        "Manager": "Reviewer B",
+        "Template": "Second.potx",
+        "Company": "Studio B"
+      },
+      "sha256": "a8b067c17722a0df412afaeea40b02a912538c834b44f265444c17b399bf015f"
+    },
+    {
+      "branch": "edited",
+      "round": 1,
+      "fields": {
+        "Manager": "Reviewer B",
+        "Template": "Second.potx",
+        "Company": "Studio B"
+      },
+      "sha256": "6d19b9045cefd2b1fa656a233871eabb86e70e204021ed98bdd8c8e2450c2ad1"
+    },
+    {
+      "branch": "edited",
+      "round": 2,
+      "fields": {
+        "Manager": "Reviewer B",
+        "Template": "Second.potx",
+        "Company": "Studio B"
+      },
+      "sha256": "14fc91744ea2bed3e03f470e08747432676627a94f6df5d5d73fc90b0781e3ad"
+    },
+    {
+      "branch": "edited",
+      "round": 3,
+      "fields": {
+        "Manager": "Reviewer B",
+        "Template": "Second.potx",
+        "Company": "Studio B"
+      },
+      "sha256": "a1e87c429300f88fbcb5171d02bb2d20129fd007a96ad52a807aed79ce18abc3"
+    }
+  ]
+}

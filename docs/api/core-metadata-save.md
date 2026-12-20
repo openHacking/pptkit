@@ -104,6 +104,38 @@ export async function markApproved(source: Uint8Array) {
 
 [Strict and Transitional tests](../../packages/pptx-parser/test/additional-core-properties.test.mjs) cover three reopens and source guards. [LibreOffice 26.8.2.2](../testing/additional-core-properties-libreoffice.md) retained all five strings in both samples but dropped print-time fractions on the first resave.
 
+## Manager and template name
+
+`manager` and `templateName` are optional metadata strings. Fresh export writes `Manager` and `Template` in the extended properties part. A template name is descriptive text. PPTKit does not open a template, apply its design or create a relationship.
+
+Both import projections accept `extendedPropertyProjection: "descriptive-v1"`. Without it, these values remain in inspection and `company` keeps its existing behavior. The read option alone gives no new edit permissions. In content mode, `metadataSaveProfile: "extended-descriptive-v19"` includes v18 and enables descriptive projection, direct value replacement, missing-field insertion, part creation and eligible removal. Inspect `coreMetadataSources` for each field's status. A mixed-content value or a part processed for markup compatibility cannot be directly edited.
+
+Pass an empty string to retain an empty property. Omit an eligible field from the replacement metadata to remove it. Spread the existing metadata to preserve unrelated values.
+
+<!-- doc-test: docs/examples/descriptive-properties.ts -->
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+export async function updateReviewProperties(bytes: Uint8Array, manager: string, templateName: string) {
+  const session = await importPptx(bytes, {
+    projection: "content",
+    metadataSaveProfile: "extended-descriptive-v19",
+  });
+  try {
+    const doc = session.document;
+    if (!doc.setMetadata) throw new Error("Metadata editing is unavailable.");
+    doc.setMetadata({ ...doc.metadata, manager, templateName });
+    const prepared = await session.prepareSave({ mode: "edit" });
+    if (prepared.status === "blocked") return prepared;
+    return await session.save(prepared.plan);
+  } finally {
+    session.dispose();
+  }
+}
+```
+
+[Parser tests](../../packages/pptx-parser/test/descriptive-properties.test.mjs) cover both dialects. [Impress 26.8.2.2](../testing/descriptive-properties-libreoffice.md) retained all three extended strings across three resaves in the original and edited samples. The [CLI v19 workflow](cli-save.md#manager-and-template-name) uses the same bindings.
+
 ## Authored custom properties
 
 `PresentationMetadataInput.customProperties` optionally contains an ordered array of `{ name, type, value }` records. Supported types are `string`, `boolean`, `integer` (signed 32-bit), `real` (finite JavaScript number) and `date` (a valid canonical UTC timestamp such as `2020-01-02T03:04:05.000Z`). Names are nonempty and unique with exact string comparison. The managed document validates and snapshots the array; `setMetadata` replaces the whole metadata object atomically. An absent array produces no custom-properties part; an empty array produces an empty part. Fresh PPTX export assigns sequential package property IDs and writes the corresponding typed values. These IDs are output identities, not stable Core identities.

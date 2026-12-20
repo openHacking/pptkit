@@ -79,6 +79,7 @@ Options:
   --metadata-revision-remove Request v16 revision removal (requires metadata-values)
   --metadata-default-remove  Request v17 defaulted metadata removal (requires metadata-values)
   --metadata-additional      Request v18 additional core properties (requires metadata-values)
+  --metadata-descriptive     Request v19 manager and template name (requires metadata-values)
   --custom-property-values  Include bound custom scalar values (inspect JSON only)
   --custom-property-currency Request exact currency values (v6; v8 with decimal) (requires custom-property-values)
   --custom-property-decimal Request exact decimal edits (v7; v8 with currency) (requires custom-property-values)

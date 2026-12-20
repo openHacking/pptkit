@@ -20,6 +20,7 @@ const profiles = [
   ["--metadata-revision-remove", "metadata-revision-remove-v16"],
   ["--metadata-default-remove", "metadata-default-remove-v17"],
   ["--metadata-additional", "core-properties-v18"],
+  ["--metadata-descriptive", "extended-descriptive-v19"],
 ] as const satisfies readonly (readonly [string, NonNullable<PptxImportOptions["metadataSaveProfile"]>])[];
 
 export const metadataProfiles = profiles.map(([flag, saveProfile], index) => ({

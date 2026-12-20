@@ -62,7 +62,7 @@ test('exact decimal custom properties are canonical, bounded and atomic',()=>{
 test("document property strings preserve absence, empty text and exact versions", () => {
   const printed = "2024-02-29T00:00:00.000Z";
   assert.throws(() => createPresentation({ metadata: { lastPrintedAt: "2024-02-29" } }), TypeError);
-  const input = { lastPrintedAt: printed, identifier: "009", category: "", contentStatus: "Draft", lastModifiedBy: "李", version: "1.00" };
+  const input = { manager: "Lee", templateName: "QA.potx", lastPrintedAt: printed, identifier: "009", category: "", contentStatus: "Draft", lastModifiedBy: "李", version: "1.00" };
   const deck = createPresentation({ metadata: input });
   for (const [key, value] of Object.entries(input)) {
     assert.equal(normalizePresentation(deck).metadata[key], value);

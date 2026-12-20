@@ -169,7 +169,7 @@ test("CLI rebuild retains additional core properties and blocks inexact print ti
   const { generatePptx } = await import("@pptkit/pptx-exporter");
   const doc = createPresentation({ metadata: {
     version: "01.00", identifier: "0007", category: "QA & Test", contentStatus: "Draft",
-    lastModifiedBy: "Reviewer", lastPrintedAt: "2024-02-29T12:34:56.123Z",
+    lastModifiedBy: "Reviewer", lastPrintedAt: "2024-02-29T12:34:56.123Z", manager: "Owner", templateName: "Review.potx",
   } });
   doc.addSlide();
   const { bytes } = await generatePptx(doc);

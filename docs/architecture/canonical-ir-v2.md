@@ -32,6 +32,8 @@ interface NormalizedPresentationMetadata {
   title: string;
   author: string;
   company?: string;
+  manager?: string;
+  templateName?: string;
   subject?: string;
   category?: string;
   contentStatus?: string;

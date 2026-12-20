@@ -79,3 +79,20 @@ test("core document properties use their declared namespaces and preserve lexica
   doc.setMetadata({ category: "a\u0000b" });
   await assert.rejects(core(), /XML 1.0/);
 });
+
+test("descriptive extended properties are optional text without template dependencies", async () => {
+  const deck = createPresentation({ metadata: { company: "Company" } });
+  deck.addSlide();
+  const parts = async () => readGeneratedZip((await generatePptx(deck)).bytes);
+  const before = await parts();
+  assert.doesNotMatch(before.get("docProps/app.xml").toString(), /<(Template|Manager)>/);
+  deck.setMetadata({ ...deck.metadata, templateName: "https://example.invalid/A&B.potx", manager: "李\r<QA>" });
+  const after = await parts();
+  assert.deepEqual([...after.keys()], [...before.keys()]);
+  for (const [name, value] of before) if (name !== "docProps/app.xml") assert.deepEqual(after.get(name), value, name);
+  const xml = after.get("docProps/app.xml").toString();
+  assert.ok(xml.includes("<Template>https://example.invalid/A&amp;B.potx</Template>"));
+  assert.ok(xml.includes("<Manager>李&#13;&lt;QA&gt;</Manager>"));
+  deck.setMetadata({ manager: "", templateName: "bad\0" });
+  await assert.rejects(parts(), /XML 1.0/);
+});
