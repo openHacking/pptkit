@@ -56,7 +56,8 @@ test("collection projection retains partial and out-of-order membership without 
   for (const [body, members, exportTier] of [
     [section([300]), [["source-slide-300"]], "unsupported"],
     [section([256]) + section([300]), [["source-slide-256"], ["source-slide-300"]], "unsupported"],
-    [section([256, 300]), [["source-slide-300", "source-slide-256"]], "editable"],
+    [section([256, 300]), [["source-slide-300", "source-slide-256"]], "fallback"],
+    [section([256, 300], 'name="Named"'), [["source-slide-300", "source-slide-256"]], "editable"],
   ]) {
     const fixture = withSections(structureFixture(), body);
     const projected = await open(fixture, "structure", { sectionProjection: "collection-v1" });

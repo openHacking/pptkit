@@ -182,10 +182,16 @@ export async function execute(args: readonly string[], options: CliExecutionOpti
           return { exitCode: prepared.status === "ready" ? 0 : 1, output: json ? boundedJson(result, limit) : boundedText(lines, limit) };
         }
         if (prepared.status !== "ready") { const diagnostic = prepared.report.diagnostics[0]; throw new CliError(diagnostic?.code ?? "save-blocked", diagnostic?.message ?? "Preservation plan was blocked.", 3, diagnostic?.source); }
+        // Never drop a compatibility warning just because the full change list is too large.
+        const diagnostics = prepared.plan.report.diagnostics;
+        const diagnosticLines = diagnostics.map(d => `Diagnostic: ${JSON.stringify(d)}`);
+        const fallbackOutput = json
+          ? boundedJson(diagnostics.length ? { ...fallback, report: { ...fallback.report, diagnostics } } : fallback, limit)
+          : boundedText([...fallbackText, ...diagnosticLines], limit);
         const result = await writePptxFile(session, prepared.plan, destination, { mode: "create", ...(signal ? { signal } : {}) });
-        const report = { status: result.status, assurance: result.report.assurance, directorySynced: result.directorySynced, warnings: result.warnings, changes: result.report.changes };
-        try { return { exitCode: 0, output: json ? boundedJson({ ...base, report }, limit) : boundedText([`PPTKit save committed: ${displayPath}`, `Assurance: ${result.report.assurance}`, ...editText, `Directory synced: ${result.directorySynced}`, ...result.warnings.map(w => `Warning: ${JSON.stringify(w)}`)], limit) }; }
-        catch { return { exitCode: 0, output: json ? boundedJson(fallback, limit) : boundedText(fallbackText, limit) }; }
+        const report = { status: result.status, assurance: result.report.assurance, directorySynced: result.directorySynced, warnings: result.warnings, ...(diagnostics.length ? { diagnostics } : {}), changes: result.report.changes };
+        try { return { exitCode: 0, output: json ? boundedJson({ ...base, report }, limit) : boundedText([`PPTKit save committed: ${displayPath}`, `Assurance: ${result.report.assurance}`, ...editText, ...diagnosticLines, `Directory synced: ${result.directorySynced}`, ...result.warnings.map(w => `Warning: ${JSON.stringify(w)}`)], limit) }; }
+        catch { return { exitCode: 0, output: fallbackOutput }; }
       } finally { session.dispose(); }
     }
     let capabilities: ImportCapabilityReport | undefined;

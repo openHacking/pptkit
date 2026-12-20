@@ -119,3 +119,64 @@ test('three native PowerPoint save and reopen rounds keep the section identity a
     } finally { session.dispose(); }
   }
 });
+
+test('PowerPoint section name edge cases retain identities and distinguish repair from clean opens', async () => {
+  const root = 'tests/fixtures/section-name-edges';
+  const hashes = JSON.parse(await readFile(join(root, 'sha256.json'), 'utf8'));
+  const script = fileURLToPath(new URL('./research/inspect-authored-sections.py', import.meta.url));
+  const seed = await readFile('tests/fixtures/authored-native-sections-powerpoint.pptx');
+  const ids = ['{FAB7F38F-4347-8A71-BA1E-92B419C6FFB6}', '{904FEFB3-D01C-82AE-B51E-1AEA66183C25}', '{C2F00318-F053-800A-9AE1-DFF72F376939}'];
+  const localized = ['无标题节', '无标题节', 'Conclusion'];
+  for (const [kind, initial] of Object.entries({
+    duplicate: Array(3).fill('同名 & Test'), empty: ['', '', 'Conclusion'],
+    absent: [null, null, 'Conclusion'], fresh: ['', '', 'Conclusion'],
+  })) {
+    const names = [0, 1, 2, 3].map(i => `${kind}-${i}.pptx`);
+    const files = names.map(name => join(root, name));
+    const inspected = JSON.parse(execFileSync('python3', [script, ...files], { encoding: 'utf8' }));
+    const bytes = await Promise.all(files.map(path => readFile(path)));
+    for (const [index, input] of bytes.entries()) {
+      assert.equal(createHash('sha256').update(input).digest('hex'), hashes[names[index]]);
+      const expected = index === 0 || kind === 'duplicate' ? initial : localized;
+      assert.deepEqual(inspected[index], ids.map((id, i) => ({ id, name: expected[i], slides: [[256], [], [257]][i] })));
+      const session = await importPptx(input, options);
+      try {
+        assert.deepEqual(session.document.sections.map(s => s.name ?? null), expected);
+        const noop = await session.prepareSave({ mode: 'no-op' });
+        assert.equal(noop.status, 'ready');
+        assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), input);
+      } finally { session.dispose(); }
+      if (index === 0 || (kind === 'fresh' && index === 1)) continue;
+      const before = readGeneratedZip(bytes[index - 1]), after = readGeneratedZip(input);
+      assert.deepEqual([...before.keys()].sort(), [...after.keys()].sort());
+      const main = 'ppt/presentation.xml';
+      for (const [part, payload] of before) {
+        if (part === 'docProps/core.xml') continue;
+        if (part === main && index === 1 && kind !== 'duplicate') {
+          const old = kind === 'absent' ? '<p14:section  id=' : '<p14:section name="" id=';
+          assert.equal(after.get(main).toString(), payload.toString().replaceAll(old, '<p14:section name="无标题节" id='));
+        } else assert.deepEqual(after.get(part), payload, part);
+      }
+    }
+    if (kind === 'fresh') {
+      const { createPresentation } = await import('../packages/core/dist/index.js');
+      const { generatePptx } = await import('../packages/pptx-exporter/dist/index.js');
+      const { createFixture } = await import('../tests/fixtures/presentations.mjs');
+      const deck = createFixture('text', createPresentation), [a, b] = deck.slides;
+      deck.setSections([{ id: 'intro', slideIds: [a.id] }, { id: 'empty', name: '', slideIds: [] }, { id: 'end', name: 'Conclusion', slideIds: [b.id] }]);
+      const result = await generatePptx(deck);
+      assert.deepEqual(result.warnings.map(w => w.code), ['section-name-materialized', 'section-name-empty']);
+      assert.deepEqual(Buffer.from(result.bytes), bytes[0]);
+    } else {
+      const session = await importPptx(seed, options);
+      try {
+        session.document.setSections(session.document.sections.map(({ id, slideIds }, i) => ({ id, slideIds, name: initial[i] ?? undefined })));
+        const edit = await session.prepareSave({ mode: 'edit' });
+        assert.equal(edit.status, 'ready');
+        assert.deepEqual(edit.plan.report.diagnostics.map(d => [d.code, d.source.sourceObjectId]),
+          kind === 'duplicate' ? [] : ids.slice(0, 2).map(id => [`save-section-name-${kind}`, id]));
+        assert.deepEqual(readGeneratedZip((await session.save(edit.plan)).bytes), readGeneratedZip(bytes[0]));
+      } finally { session.dispose(); }
+    }
+  }
+});

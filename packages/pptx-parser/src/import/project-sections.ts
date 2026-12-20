@@ -26,8 +26,10 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
       ...(section.id !== undefined ? { sourceObjectId: section.id } : {}),
     };
     for (const operation of ["create", "import", "edit", "preview", "export", "no-op-save", "edit-save"] as const) {
-      const tier = operation === "no-op-save" ? "preserved" : collectionProjection && (["create", "import", "edit"].includes(operation) || (operation === "export" && exportable)) ? "editable" : "unsupported";
+      const materialized = collectionProjection && exportable && operation === "export" && section.name === undefined;
+      const tier = materialized ? "fallback" : operation === "no-op-save" ? "preserved" : collectionProjection && (["create", "import", "edit"].includes(operation) || (operation === "export" && exportable)) ? "editable" : "unsupported";
       finding("section.native-collection", operation, tier, source,
+        materialized ? "Fresh export writes an absent section name as an empty attribute to avoid a PowerPoint repair prompt." :
         collectionProjection ? operation === "export" && !exportable ? "Fresh native export requires complete contiguous section membership in presentation order." : "Ordered section names and members map to independent Core identities; source GUIDs and nested extensions remain source-only, and source-preserving structural section edits are unsupported." : "Native section identity, ordered collection, empty entries and nested extensions remain in the source report/original bytes. Core slide section strings represent labels only.");
     }
     if (sectionNames) {

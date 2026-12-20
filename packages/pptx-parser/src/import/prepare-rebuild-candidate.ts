@@ -92,7 +92,8 @@ export async function prepareRebuildCandidate(
         const expected = timelineLosses[stageIndex++];
         if (!expected || warning.slideId !== expected.slideId || warning.path !== expected.documentPath ||
           warning.stageId !== expected.stageId || warning.elementId !== expected.elementId) return undefined;
-      } else if (options.audioProjection && warning.code === "audio-playback-unverified" ||
+      } else if (warning.code === "section-name-materialized" || warning.code === "section-name-empty" ||
+        options.audioProjection && warning.code === "audio-playback-unverified" ||
         options.videoProjection && warning.code === "video-playback-unverified" ||
         // Both the reference and direct formatting remain subject to source and candidate verification.
         warning.code === "native-table-preset-direct-formatting" && warning.slideId !== undefined &&
@@ -189,6 +190,7 @@ export async function prepareRebuildCandidate(
         return blocked("An omitted source part has relationships or incomplete original relationship coverage.");
       }
     }
+    const sectionLosses: Omit<SaveLoss, "id">[] = [];
     let identities: PptxRebuildIdentity[] | undefined;
     if (editedBaseline || timelineLosses.length || staticState.sections?.length) {
       const reopened = await project(bytes, true), removedKeys = new Set(removed.map(asciiKey));
@@ -200,6 +202,16 @@ export async function prepareRebuildCandidate(
       const originalGuids = new Set(sourceSectionGuids.values());
       for (const [index, section] of expectedSections.entries()) {
         await checkpoint();
+        if (section.name === undefined) {
+          if (nativeSections[index]!.name !== "") return blocked("An unnamed section did not reopen with an empty name.", nativeLocation);
+          if (sectionLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Section name losses exceed maxSaveChanges.");
+          sectionLosses.push({
+            feature: "rebuild.section-name-materialized", documentPath: `sections.${index}.name`,
+            reason: "Omitting a native section name can trigger PowerPoint repair.",
+            impact: "The rebuilt section has an explicit empty name instead of an absent attribute.",
+            alternative: "Assign a nonempty section name before rebuilding.",
+          });
+        }
         const guid = nativeSections[index]!.id, original = sourceSectionGuids.get(section.id);
         if (guid === undefined || (original === undefined ? originalGuids.has(guid) : guid !== original)) {
           return blocked("The reopened native section GUID differs from its expected binding.", {
@@ -207,7 +219,10 @@ export async function prepareRebuildCandidate(
           });
         }
       }
-      identities = await verifyRebuildIdentities(staticState, snapshot(reopened.document, limits.maxSnapshotValues), limits, checkpoint);
+      const expectedState = sectionLosses.length ? {
+        ...staticState, sections: expectedSections.map(section => section.name === undefined ? { ...section, name: "" } : section),
+      } : staticState;
+      identities = await verifyRebuildIdentities(expectedState, snapshot(reopened.document, limits.maxSnapshotValues), limits, checkpoint);
       if (!identities) {
         return blocked("The reopened candidate does not reproduce the requested Core state.");
       }
@@ -216,7 +231,7 @@ export async function prepareRebuildCandidate(
       feature: "rebuild.isolated-part", source: { part },
       reason: "The source part has no original OPC relationships and no counterpart in the rebuilt package.",
       impact: "The part payload will be omitted.",
-    })).concat(xmlLosses, timelineLosses);
+    })).concat(xmlLosses, timelineLosses, sectionLosses);
     if (source.length === bytes.length && source.length > limits.maxSaveValidationWork - validationWork) {
       throw new PptxImportError("save-limit-exceeded", "Rebuild byte comparison exceeds maxSaveValidationWork.");
     }
@@ -238,7 +253,7 @@ export async function prepareRebuildCandidate(
     }));
     return { bytes, diagnostics, losses: losses.map((loss, index) => ({
       ...loss,
-      key: JSON.stringify(loss.documentPath !== undefined
+      key: JSON.stringify(loss.feature === "rebuild.section-name-materialized" ? ["rebuild", loss.feature, loss.documentPath] : loss.documentPath !== undefined
         ? ["rebuild", loss.feature, "document", loss.slideId, loss.stageId ?? null]
         : ["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
       id: `rebuild-${nonce}-${index + 1}`,

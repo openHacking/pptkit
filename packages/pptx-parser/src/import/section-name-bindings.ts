@@ -1,7 +1,7 @@
 import { SECTION_NS, isSectionExtension } from "../presentation/sections.js";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
-import type { PptxSourceLocation } from "../types/import.js";
+import type { ImportDiagnostic, PptxSourceLocation } from "../types/import.js";
 import type { PptxInspection } from "../types/structure.js";
 
 export interface SectionNameBinding {
@@ -40,4 +40,16 @@ export async function bindSectionNames(
     } });
   }
   return bindings;
+}
+
+/** Keep literal attribute edits distinct from the behavior of native applications. */
+export function sectionNameWarnings(edits: readonly { binding: SectionNameBinding; value?: string }[] = []): ImportDiagnostic[] {
+  return edits.flatMap(({ binding, value }) => value ? [] : [{
+    severity: "warning" as const,
+    source: binding.source,
+    code: value === undefined ? "save-section-name-absent" : "save-section-name-empty",
+    message: value === undefined
+      ? "Removing the section name can trigger PowerPoint repair. Use a nonempty name for reliable display."
+      : "PowerPoint may replace an empty section name with a localized title on save.",
+  }]);
 }

@@ -918,7 +918,11 @@ test("rebuild retains native section GUIDs through reordering, membership edits 
     const prepared = await session.prepareSave({ mode: "rebuild" });
     assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
     const { losses, rebuildIdentities } = prepared.plan.report;
-    assert.deepEqual(losses.map(loss => loss.feature), ["rebuild.package-serialization"]);
+    assert.deepEqual(losses.map(loss => loss.feature), ["rebuild.section-name-materialized", "rebuild.package-serialization"]);
+    assert.equal(losses[0].documentPath, "sections.3.name");
+    assert.equal(prepared.plan.report.diagnostics.at(-1).code, "rebuild-section-name-materialized");
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: [losses[1].id] }), { code: "save-loss-consent-mismatch" });
+    assert.equal(session.document.sections[3].name, undefined);
     assert.deepEqual(rebuildIdentities.filter(item => item.kind === "section"), [
       { kind: "section", requestedId: closing.id, outputId: "source-section-1" },
       { kind: "section", requestedId: opening.id, outputId: "source-section-3" },
@@ -927,7 +931,7 @@ test("rebuild retains native section GUIDs through reordering, membership edits 
     const output = await session.save(prepared.plan, { acceptLossIds: losses.map(loss => loss.id) });
     const native = (await inspectPptx(output.bytes)).sectionList.sections;
     assert.deepEqual(native.map(section => [section.name, section.slides.map(slide => slide.id)]), [
-      ["Renamed", [256]], ["Empty", []], ["Repeated", [257, 258]], [undefined, [259]],
+      ["Renamed", [256]], ["Empty", []], ["Repeated", [257, 258]], ["", [259]],
     ]);
     assert.deepEqual(native.slice(0, 3).map(section => section.id), [guids[2], guids[1], guids[0]]);
     assert.ok(native[3].id && !guids.includes(native[3].id));
@@ -1108,5 +1112,27 @@ test("rebuild cannot omit an ordinary part together with its source relationship
     assert.equal(prepared.status, "blocked");
     assert.equal(prepared.report.diagnostics.at(-1).source.part, "/orphan/_rels/vendor.xml.rels");
     assert.deepEqual(prepared.report.losses, []);
+  } finally { session.dispose(); }
+});
+
+test("rebuilding unnamed sections accounts for each absent name without charging explicit empty names", async () => {
+  const { source } = await rebuildSectionFixture();
+  const session = await importPptx(source, rebuildSectionOptions);
+  try {
+    session.document.setSections(session.document.sections.map(({ id, slideIds }, index) => ({ id, slideIds, ...(index === 1 ? { name: "" } : {}) })));
+    const plan = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(plan.status, "ready");
+    const losses = plan.plan.report.losses;
+    assert.deepEqual(losses.filter(l => l.feature === "rebuild.section-name-materialized").map(l => l.documentPath), ["sections.0.name", "sections.2.name"]);
+    assert.equal(new Set(losses.map(l => l.key)).size, losses.length);
+    const output = await session.save(plan.plan, { acceptLossIds: losses.map(l => l.id) });
+    const reopened = await importPptx(output.bytes, rebuildSectionOptions);
+    try {
+      assert.deepEqual(reopened.document.sections.map(s => s.name), ["", "", ""]);
+      const next = await reopened.prepareSave({ mode: "rebuild" });
+      assert.equal(next.status, "ready");
+      assert.deepEqual(next.plan.report.losses, []);
+      assert.deepEqual(next.plan.report.diagnostics.filter(d => d.code !== "rebuild-source-observation").map(d => d.code), Array(3).fill("rebuild-section-name-empty"));
+    } finally { reopened.dispose(); }
   } finally { session.dispose(); }
 });

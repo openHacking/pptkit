@@ -132,7 +132,7 @@ function nativeSectionsXml(layout: LayoutResult, sectionGuids: ReadonlyMap<strin
   const sections = layout.sections.map(section => {
     const guid = sectionGuids.get(section.id);
     if (guid === undefined) throw new Error("No native GUID was planned for a layout section");
-    const name = section.name === undefined ? "" : ` name="${escapeXml(section.name).replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;")}"`;
+    const name = ` name="${escapeXml(section.name ?? "").replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;")}"`;
     const members = section.slideIds.map(id => `<p14:sldId id="${numbers.get(id)}"/>`).join("");
     return `<p14:section id="${guid}"${name}><p14:sldIdLst>${members}</p14:sldIdLst></p14:section>`;
   }).join("");

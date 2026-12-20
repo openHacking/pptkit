@@ -882,6 +882,8 @@ async function checkInstalledSectionNames(consumer, invoke) {
     const next = `sections-${index}.pptx`;
     const saved = invoke(["save", file, next, "--mode", "edit", "--section-name-edits", "sections.json", "--json"]);
     assert.equal(saved.status, 0, saved.stdout + saved.stderr);
+    assert.deepEqual(JSON.parse(saved.stdout).report.diagnostics?.map(item => item.code) ?? [],
+      [[], ["save-section-name-empty"], ["save-section-name-absent"]][index]);
     const before = readGeneratedZip(await readFile(path.join(consumer, file)));
     const after = readGeneratedZip(await readFile(path.join(consumer, next)));
     assert.deepEqual([...after.keys()], [...before.keys()]);

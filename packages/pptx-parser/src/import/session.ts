@@ -1,4 +1,5 @@
 import { PresentationValidationError, type NormalizedPresentation, type ManagedPresentationDocument } from "@pptkit/core";
+import { sectionNameWarnings } from "./section-name-bindings.js";
 import { PptxImportError, type ImportedPictureSource, type ImportedPresentation, type ImportDiagnostic, type ImportReport, type PptxSaveMode, type PptxSavePlan, type PptxSavePreparation, type PptxSaveReport, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
 import { equalState, freezeReport, notSerializable, snapshot } from "./state.js";
 import { analyzeTextEdits, type FirstSlideNumberBinding, type SlideVisibilityBinding, type CoreMetadataBinding, type CustomPropertyBinding, type CustomPropertyInsertionSource, type TextEditGuard } from "./analyze-text-edits.js";
@@ -398,7 +399,7 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           abort(signal);
           if ("diagnostics" in prepared) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes: analysis.changes, diagnostics: prepared.diagnostics } });
           bytes = prepared.bytes;
-          saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes: analysis.changes, diagnostics: [] });
+          saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes: analysis.changes, diagnostics: sectionNameWarnings(analysis.sectionNames) });
           }
         } else {
           bytes = new Uint8Array(size);

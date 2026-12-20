@@ -556,9 +556,10 @@
 | [x] | IMP-03.5.4 显式分节集合导入 | 显式 `collection-v1` 将空节、重名及成员映射到独立 Core 身份，并报告源 GUID 对应关系；默认投影保持兼容。部分或交错归属可编辑，fresh 导出能力按实际覆盖报告；no-op 精确保留，结构源保存仍开放。 | IMP-03.5.3 |
 | [x] | IMP-03.5.5 分节投影与其他源编辑共存 | 分节投影可与兼容的现有源保存配置同时使用，候选重导入核验集合；三轮混合文字/元数据/显隐与三轮图片/起始页码覆盖空节、未知嵌套扩展、陈旧计划与结构变更阻止，Node/浏览器混合保存字节一致。分节结构源写回仍属 IMP-09.3.1。 | IMP-03.5.4 |
 | [x] | IMP-03.5.6 原生分节改名行为取证 | [PowerPoint 16.104 样本](../testing/authored-native-sections.md#native-rename-observation)完成改名、保存、重开；独立 ZIP/XML 检查主文稿仅名称属性变化、GUID/归属不变，另列应用重写的属性/视图部件。实测重导入同时改变旧页标签，Core 直接改名则不改变标签，该差异必须纳入源写回设计。 | IMP-03.5.5 |
-| [ ] | IMP-03.5.7 分节名称保留保存 | 基于源身份和完整候选验证支持名称修改，明确旧页标签与独立集合的协调方式；保留 GUID、成员、未知扩展和无关源部件。覆盖缺名、空名、重名、无成员、冲突、陈旧计划及三轮 Node/浏览器/原生重开，结构更改仍单独阻止。[显式名称保存](../api/section-name-save.md)已通过双方言三轮 Node/浏览器验证及[具名 PowerPoint 三轮另存重开](../testing/authored-native-sections.md#three-source-save-and-powerpoint-reopen-rounds)。缺名/空名/重名仅有自动化验证；继承的 IMP-07 仍未完成。 | IMP-03.5.6, IMP-07 |
+| [ ] | IMP-03.5.7 分节名称保留保存 | 基于源身份和完整候选验证支持名称修改，明确旧页标签与独立集合的协调方式；保留 GUID、成员、未知扩展和无关源部件。覆盖缺名、空名、重名、无成员、冲突、陈旧计划及三轮 Node/浏览器/原生重开，结构更改仍单独阻止。[显式名称保存](../api/section-name-save.md)已通过双方言三轮 Node/浏览器验证及[具名 PowerPoint 三轮另存重开](../testing/authored-native-sections.md#three-source-save-and-powerpoint-reopen-rounds)。[PowerPoint 实测](../testing/authored-native-sections.md#empty-absent-and-repeated-names)重名保留，空名本地化，缺名触发修复；继承的 IMP-07 仍未完成。 | IMP-03.5.6, IMP-07 |
 | [x] | IMP-03.5.7.1 集合与旧标签的独立投影 | `collection-v2` 仅投影分节集合和来源，不生成旧页标签，源保存候选按相同模式重导入；默认和 v1 保持兼容。两种方言、三轮 fresh/混合源保存及 Node/浏览器覆盖；名称源写回与原生验收仍由父项跟踪。 | IMP-03.5.6 |
-| [x] | IMP-03.5.7.2 CLI 分节名称保留保存 | [清单与预演](../api/cli-save.md#native-section-names)按源摘要、GUID 和原名批量插入、替换或移除名称，可同批修改文本。双方言各三轮及 PowerPoint 样本的安装包重开见[执行记录](execution-record.md#cli-native-section-names)。原生应用对空名和缺名的处理仍由父项跟踪。 | IMP-03.5.7.1 |
+| [x] | IMP-03.5.7.2 CLI 分节名称保留保存 | [清单与预演](../api/cli-save.md#native-section-names)按源摘要、GUID 和原名批量插入、替换或移除名称，可同批修改文本。双方言各三轮及 PowerPoint 样本的安装包重开见[执行记录](execution-record.md#cli-native-section-names)。原生应用结果见下一项。 | IMP-03.5.7.1 |
+| [x] | IMP-03.5.7.3 分节名称的原生兼容性 | [四组三轮 PowerPoint 重开](../testing/authored-native-sections.md#empty-absent-and-repeated-names)保留缺名修复反例。新建导出补空属性，重建按项确认损失，源编辑警告修复或本地化风险。[执行记录](execution-record.md#native-section-name-compatibility) | IMP-03.5.7.2 |
 
 ### 文档属性与自定义值 — IMP-03.4
 

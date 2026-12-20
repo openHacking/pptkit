@@ -2,11 +2,15 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Native section name compatibility
+
+IMP-03.5.7.3 follows the [four native runs](../testing/authored-native-sections.md#empty-absent-and-repeated-names). The failed original and the repaired copy remain separate. The [registered test](../../scripts/section-name-save-parity.test.mjs) compares identities and payloads, regenerates inputs and checks byte-exact no-op saves. [Rebuild tests](../../packages/pptx-parser/test/rebuild.test.mjs) require explicit consent, separate loss keys for multiple missing names and no repeated loss after reopen. [CLI tests](../../packages/cli/test/commands.test.mjs) check that output truncation cannot hide the warning or publish a file when the warning will not fit. No localized default text is hardcoded in production. IMP-07 and wider application evidence remain open.
+
 ## CLI native section names
 
 IMP-03.5.7.2 adds [GUID-bound CLI edits](../api/cli-save.md#native-section-names). [Command tests](../../packages/cli/test/commands.test.mjs) exercise four failure modes. Reversed batches with duplicate names still select by GUID. Missing and empty names remain distinct. Unbound targets, stale manifests and malformed names prevent publication alongside valid text edits. Three rounds in each dialect verify all section identities and members, untouched ZIP payloads, unrelated extensions and matching dry-run reports across text versions 1–3.
 
-The [installed executable](../../scripts/installed-packages.test.mjs) uses the PowerPoint-produced presentation, renames its empty section to a bilingual string, sets an empty name and removes the attribute. Each reopen checks GUIDs and names. Each payload comparison permits only the expected attribute change in `ppt/presentation.xml`. This tests CLI output against a retained file. Native UI verification for the additional edge cases and IMP-07 remain open.
+The [installed executable](../../scripts/installed-packages.test.mjs) uses the PowerPoint-produced presentation, renames its empty section to a bilingual string, sets an empty name and removes the attribute. Each reopen checks GUIDs and names. Each payload comparison permits only the expected attribute change in `ppt/presentation.xml`. This tests CLI output against a retained file. Subsequent native results are recorded above. IMP-07 remains open.
 
 ## Part title inventory
 

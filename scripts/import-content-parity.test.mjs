@@ -136,7 +136,11 @@ test("authored native sections preserve names, empty sections and numeric slide 
   deck.setSections([{ id: "first", name: "same &\n", slideIds: ["a", "b"] }, { id: "empty", slideIds: [] }, { id: "blank", name: "", slideIds: [] }, { id: "last", name: "same &\n", slideIds: ["c"] }]);
   const output = await generatePptx(deck);
   const parsed = await inspectPptx(output.bytes);
-  assert.deepEqual(parsed.sectionList.sections.map(s => [s.name, s.slides.map(slide => slide.id)]), [["same &\n", [256, 257]], [undefined, []], ["", []], ["same &\n", [258]]]);
+  assert.deepEqual(parsed.sectionList.sections.map(s => [s.name, s.slides.map(slide => slide.id)]), [["same &\n", [256, 257]], ["", []], ["", []], ["same &\n", [258]]]);
+  assert.deepEqual(output.warnings.map(w => [w.code, w.path]), [
+    ["section-name-materialized", "sections.1.name"], ["section-name-empty", "sections.2.name"],
+  ]);
+  assert.equal(deck.sections[1].name, undefined);
   const guids = parsed.sectionList.sections.map(s => s.id);
   assert.equal(new Set(guids).size, 4);
   const xml = readGeneratedZip(output.bytes).get("ppt/presentation.xml").toString();

@@ -2595,6 +2595,9 @@ for (const strict of [false, true]) test(`native section names and text preserve
     const saved = await runCliAsync(args, f.options);
     assert.equal(saved.exitCode, 0, saved.output);
     assert.equal(decode(saved).edit.sectionNameEdits, true);
+    assert.deepEqual(decode(saved).report.diagnostics, decode(dry).report.diagnostics);
+    assert.deepEqual(decode(saved).report.diagnostics.map(d => d.code), names.flatMap(name =>
+      name === null ? ["save-section-name-absent"] : name === "" ? ["save-section-name-empty"] : []));
     assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
     const before = readGeneratedZip(bytes);
     bytes = await readFile(path.join(f.directory, next));
@@ -2653,4 +2656,22 @@ test("native section name candidates reject ambiguous report identities", () => 
   const session = { document: { sections: [{ id: "s" }] }, report: { findings: [finding], sectionSources: [{ id: "s", source }] } };
   for (const changes of [{ findings: [finding, finding] }, { sectionSources: [] }, { sectionSources: [{ id: "s", source: { ...source, part: "/other" } }] }])
     assert.throws(() => sectionNameCandidates({ ...session, report: { ...session.report, ...changes } }, "hash"), { code: "section-name-candidates-inconsistent" });
+});
+
+test("section name repair warnings survive bounded reports or stop publication", async t => {
+  const f = await fixture(t, encodeStructure(withSections(contentFixture())));
+  const c = decode(await runCliAsync(["inspect", "source.pptx", ...sectionFlags], f.options)).sectionNameEditCandidates;
+  const edits = [{ ...c.targets[0], replacement: "X".repeat(8192) }, { ...c.targets[1], replacement: null }];
+  await writeFile(path.join(f.directory, "sections.json"), JSON.stringify(editManifest(c, edits)));
+  const args = ["save", "source.pptx", "bounded.pptx", "--mode", "edit", "--section-name-edits", "sections.json"];
+  const limited = await runCliAsync([...args, "--json", "--max-output-bytes", "700"], f.options);
+  assert.equal(limited.exitCode, 4, limited.output);
+  await assert.rejects(readFile(path.join(f.directory, "bounded.pptx")), { code: "ENOENT" });
+  const human = await runCliAsync([...args, "--dry-run"], f.options);
+  assert.match(human.output, /save-section-name-absent/);
+  const saved = await runCliAsync([...args, "--json", "--max-output-bytes", "2048"], f.options);
+  assert.equal(saved.exitCode, 0, saved.output);
+  const { report } = decode(saved);
+  assert.equal(report.detailsTruncated, true);
+  assert.equal(report.diagnostics[0].code, "save-section-name-absent");
 });

@@ -246,6 +246,8 @@ pptkit save source.pptx edited.pptx --mode edit --section-name-edits sections.js
 pptkit save source.pptx edited.pptx --mode edit --section-name-edits sections.json --json
 ```
 
+**PowerPoint compatibility.** Use a nonempty string to avoid repair or localized replacement. The [native experiment](../testing/authored-native-sections.md#empty-absent-and-repeated-names) triggered repair after removal. Dry runs and committed reports expose [section name diagnostics](section-name-save.md). If the output limit cannot accommodate the warnings even without detailed changes, publication stops.
+
 In either field, `null` means the name attribute is absent and `""` means an explicit empty name. Repeated names are allowed. Copy GUIDs exactly, including braces and letter case. The UTF-8 manifest accepts 1–10,000 distinct targets. A stale digest or baseline, unknown key, duplicate target or unbound section rejects the batch. Inspect again after each save.
 
 Only `--text-edits` (v1–v3) may accompany this manifest. Both must match the same captured source. The CLI validates the entire candidate before publication. This operation leaves GUIDs, member slides, section order and legacy slide labels unchanged.

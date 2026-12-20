@@ -78,6 +78,12 @@ export async function generatePptxWith(
   }
   const warnings: ExportWarning[] = [
     ...timelineWarnings,
+    ...(normalized.sections ?? []).flatMap((section, index) => section.name ? [] : [{
+      code: section.name === undefined ? "section-name-materialized" : "section-name-empty",
+      message: (section.name === undefined ? "An absent section name was exported as an explicit empty string to avoid a PowerPoint repair prompt. " : "") +
+        "PowerPoint may replace an empty name with a localized title on save.",
+      path: `sections.${index}.name`,
+    }]),
     ...normalized.slides.flatMap((slide, index) => slide.readingOrder?.length ? [{ code: "reading-order-not-exported", message: "PPTX does not retain authored independent reading order.", slideId: slide.id, path: `slides.${index}.readingOrder` }] : []),
     ...chartHoleWarnings(document),
     ...backgroundGradientWarnings(document),
