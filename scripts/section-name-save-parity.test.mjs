@@ -16,10 +16,11 @@ import { withSections } from '../packages/pptx-parser/test/sections-fixture.mjs'
 const options = { projection: 'content', sectionProjection: 'collection-v2', sectionNameSaveProfile: 'attribute-v1' };
 const save = async (open, bytes, rounds, options) => {
   const result = [];
-  for (const name of rounds) {
+  for (const [index, name] of rounds.entries()) {
     const session = await open(new Uint8Array(bytes), options);
     try {
       session.document.setSections(session.document.sections.map((section, index) => index === 1 ? { ...section, name } : section));
+      if (options.firstSlideNumberSaveProfile) session.document.setFirstSlideNumber([0, 9999, undefined][index]);
       const prepared = await session.prepareSave({ mode: 'edit' });
       if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared.report));
       bytes = Array.from((await session.save(prepared.plan)).bytes);
@@ -51,8 +52,9 @@ async function sectionPage(t) {
 test('Node, browser ESM and browser global agree across three section name edits and reopens', async t => {
   const page = await sectionPage(t);
   const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${save})`);
-  for (const strict of [false, true]) {
-    const args = { bytes: Array.from(encodeStructure(withSections(structureFixture(strict)))), rounds: ['', undefined, '同名 <&🙂'], options };
+  const mixed = { ...options, sectionNameSaveProfile: 'mixed-v2', firstSlideNumberSaveProfile: 'attribute-v2' };
+  for (const strict of [false, true]) for (const profile of [options, mixed]) {
+    const args = { bytes: Array.from(encodeStructure(withSections(structureFixture(strict)))), rounds: ['', undefined, '同名 <&🙂'], options: profile };
     const expected = await save(importPptx, args.bytes, args.rounds, args.options);
     for (const global of [false, true]) {
       const actual = await page.evaluate(async ({ args, global, runner }) => {

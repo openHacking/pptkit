@@ -3,7 +3,7 @@ import { CliError } from "./arguments.js";
 import { checkAbort } from "./read-file.js";
 
 const version = "pptkit-section-name-edits-v1";
-export const sectionNameOptions = { sectionProjection: "collection-v2", sectionNameSaveProfile: "attribute-v1" } as const;
+export const sectionNameOptions = { sectionProjection: "collection-v2", sectionNameSaveProfile: "mixed-v2" } as const;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const name = (value: unknown): value is string | null => value === null || typeof value === "string";
 const inconsistent = () => new CliError("section-name-candidates-inconsistent", "Section source identity is missing or ambiguous.", 3);

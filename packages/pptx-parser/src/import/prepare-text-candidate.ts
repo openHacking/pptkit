@@ -245,6 +245,13 @@ export async function prepareTextCandidate(
       if (replacementBytes > limits.maxPreparedOutputBytes) throw new PptxImportError('save-limit-exceeded', 'Prepared XML payloads exceed maxPreparedOutputBytes.');
       if (existing) existing.bytes = changed; else { const replacement = { name: inventory.entryName, bytes: changed }; replacements.push(replacement); replacementByName.set(replacement.name, replacement); }
     }
+    const numberBinding = analysis.firstSlideNumber;
+    const numberRequest = numberBinding ? {
+      elementIndex: numberBinding.elementIndex, elementNamespace: numberBinding.namespace, elementLocal: "presentation",
+      attributeNamespace: "", attributeLocal: "firstSlideNum",
+      ...(numberBinding.expected !== undefined ? { expected: numberBinding.expected } : {}),
+      ...(numberBinding.value !== undefined ? { replacement: String(numberBinding.value) } : {}),
+    } : undefined;
     if (sectionPart) {
       const inventory = partByName.get(sectionPart), payload = inventory && original.payloads!.get(inventory.entryName);
       if (!inventory || !payload || replacementByName.has(inventory.entryName)) throw new PptxImportError("save-candidate-invalid", "Bound section source part is unavailable or overlaps another edit.", { part: sectionPart });
@@ -252,6 +259,11 @@ export async function prepareTextCandidate(
         elementIndex: binding.source.elementIndex, elementNamespace: SECTION_NS, elementLocal: "section", attributeNamespace: "", attributeLocal: "name",
         ...(binding.baseline !== undefined ? { expected: binding.baseline } : {}), ...(value !== undefined ? { replacement: value } : {}),
       }));
+      // Both attributes use offsets from the same original presentation XML.
+      if (numberRequest) {
+        if (numberBinding?.part !== sectionPart) throw new PptxImportError("save-candidate-invalid", "Presentation bindings disagree on the main part.");
+        requests.push(numberRequest);
+      }
       descriptionValidationBytes += payload.length;
       if (descriptionValidationBytes >= limits.maxSaveValidationBytes || descriptionValidationWork >= limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Section name verification exceeds the shared validation budget.");
       try {
@@ -264,12 +276,11 @@ export async function prepareTextCandidate(
         if (cause instanceof XmlSourceEditError && cause.code === "xml-edit-unsupported") return { diagnostics: [{ code: "save-section-name-candidate-unsupported", severity: "error", source: { part: sectionPart }, message: cause.message }] };
         throw cause;
       }
-    }
-    if (analysis.firstSlideNumber) {
-      if (analysis.parts.has(analysis.firstSlideNumber.part)) return { diagnostics: [{ code: "save-text-candidate-unsupported", severity: "error", source: { part: analysis.firstSlideNumber.part }, message: "Text and presentation attribute edits sharing one source part are not supported." }] };
-      const binding = analysis.firstSlideNumber, inventory = partByName.get(binding.part), payload = inventory && original.payloads!.get(inventory.entryName);
+    } else if (numberBinding && numberRequest) {
+      if (analysis.parts.has(numberBinding.part)) return { diagnostics: [{ code: "save-text-candidate-unsupported", severity: "error", source: { part: numberBinding.part }, message: "Text and presentation attribute edits sharing one source part are not supported." }] };
+      const binding = numberBinding, inventory = partByName.get(binding.part), payload = inventory && original.payloads!.get(inventory.entryName);
       if (!inventory || !payload) throw new PptxImportError("save-candidate-invalid", "Bound presentation part is unavailable.", { part: binding.part });
-      const changed = await editXmlNumericAttribute(payload, { elementIndex: binding.elementIndex, elementNamespace: binding.namespace, elementLocal: "presentation", attributeNamespace: "", attributeLocal: "firstSlideNum", ...(binding.expected !== undefined ? { expected: binding.expected } : {}), ...(binding.value !== undefined ? { replacement: String(binding.value) } : {}) }, { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: binding.part, maxOutputBytes: limits.maxPreparedOutputBytes });
+      const changed = await editXmlNumericAttribute(payload, numberRequest, { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: binding.part, maxOutputBytes: limits.maxPreparedOutputBytes });
       replacementBytes += changed.length;
       if (replacementBytes > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Prepared XML payloads exceed maxPreparedOutputBytes.");
       replacements.push({ name: inventory.entryName, bytes: changed });

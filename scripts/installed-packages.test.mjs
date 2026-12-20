@@ -887,6 +887,14 @@ async function checkInstalledSectionNames(consumer, invoke) {
   for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
     const { version, sourceSha256, targets } = candidates;
     await writeFile(path.join(consumer, "sections.json"), JSON.stringify({ version, sourceSha256, edits: [{ ...targets[1], replacement }] }));
+    if (index === 0) {
+      const mixed = invoke(["save", file, "mixed-sections.pptx", "--mode", "edit", "--section-name-edits", "sections.json", "--first-slide-number", "17", "--json"]);
+      assert.equal(mixed.status, 0, mixed.stdout + mixed.stderr);
+      assert.equal(JSON.parse(mixed.stdout).report.changes.length, 2);
+      const xml = readGeneratedZip(await readFile(path.join(consumer, "mixed-sections.pptx"))).get("ppt/presentation.xml").toString();
+      assert.match(xml, /firstSlideNum="17"/);
+      assert.match(xml, /name="R&amp;D 研发"/);
+    }
     const next = `sections-${index}.pptx`;
     const saved = invoke(["save", file, next, "--mode", "edit", "--section-name-edits", "sections.json", "--json"]);
     assert.equal(saved.status, 0, saved.stdout + saved.stderr);

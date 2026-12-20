@@ -2,6 +2,12 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Mixed section edits
+
+IMP-03.5.7.5 adds [mixed-v2](../api/section-name-save.md#mixed-edits). [Parser tests](../../packages/pptx-parser/test/section-name-save.test.mjs) check exact main XML after inserting, replacing and clearing the number, unchanged unrelated payloads, stale plans, shared change limits and profile compatibility. Strict and Transitional inputs each go through three edits and reopens.
+
+[CLI tests](../../packages/cli/test/commands.test.mjs) combine five edit types, reject a stale companion digest before publication and compare dry-run and committed changes. [Browser parity](../../scripts/section-name-save-parity.test.mjs) compares Node, ESM and global output for name and number edits. The [installed CLI](../../scripts/installed-packages.test.mjs) exercises both attributes on a PowerPoint-authored input. Native application reopening of mixed output remains unverified.
+
 ## Legacy section rebuild
 
 IMP-03.5.7.4 adds a [verified migration](../api/import-session.md#native-section-member-labels) for reproducible collection-only imports. [Parser tests](../../packages/pptx-parser/test/rebuild.test.mjs) verify five boundaries. The public XML comparison still detects the change. Explicit empty strings incur no missing-name loss. GUIDs follow sections through reordering. Unmodeled XML, absent GUIDs, reordered raw members and unrelated package changes still block rebuild. Failed validation releases the plan reservation for exact no-op output.

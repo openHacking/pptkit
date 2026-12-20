@@ -51,7 +51,6 @@ export const DEFAULT_SESSION_LIMITS: Readonly<Required<PptxSessionLimits>> = Obj
 export function captureImportOptions(options: PptxImportOptions) {
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("importPptx requires explicit projection: structure or content.");
   const { sectionProjection, sectionNameSaveProfile } = options;
-  if (sectionNameSaveProfile !== undefined && (sectionNameSaveProfile !== "attribute-v1" || options.projection !== "content" || sectionProjection !== "collection-v2" || [options.descriptionEditSaveProfile, options.drawingNameSaveProfile, options.decorativeSaveProfile, options.slideVisibilitySaveProfile, options.metadataSaveProfile, options.customPropertySaveProfile, options.firstSlideNumberSaveProfile, options.chartEditSaveProfile, options.pictureEditSaveProfile, options.masterArtwork, options.diagramPreview, options.mediaPreview, options.audioProjection, options.videoProjection, options.customDecimalProjection, options.customCurrencyProjection].some(value => value !== undefined))) throw new TypeError("Section name preservation requires collection-v2 content projection and may be combined only with text-run saves.");
   if (sectionProjection !== undefined && sectionProjection !== "collection-v1" && sectionProjection !== "collection-v2") throw new TypeError("sectionProjection requires collection-v1 or collection-v2.");
   const mode = options.projection;
   if (mode !== "structure" && mode !== "content") throw new TypeError("importPptx requires explicit projection: structure or content.");
@@ -154,6 +153,19 @@ export function captureImportOptions(options: PptxImportOptions) {
   const tableCellFillSaveProfile = options.tableCellFillSaveProfile;
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
     throw new TypeError("Table cell fill preservation requires solid-rgb-v1 with text-runs-v3 content projection.");
+  }
+  if (sectionNameSaveProfile !== undefined) {
+    const incompatible = [descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, customPropertySaveProfile, chartEditSaveProfile,
+      pictureEditSaveProfile, masterArtwork, diagramPreview, mediaPreview, audioProjection, videoProjection, customDecimalProjection, customCurrencyProjection];
+    if (mode !== "content" || sectionProjection !== "collection-v2" || incompatible.some(value => value !== undefined))
+      throw new TypeError("Section name preservation requires compatible collection-v2 content projection.");
+    if (sectionNameSaveProfile === "attribute-v1") {
+      if ([slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile].some(value => value !== undefined))
+        throw new TypeError("Section name attribute-v1 may be combined only with text-run saves.");
+    } else if (sectionNameSaveProfile !== "mixed-v2" || firstSlideNumberSaveProfile === "existing-v1" ||
+      [tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile].some(value => value !== undefined)) {
+      throw new TypeError("Section name mixed-v2 supports text runs, visibility, metadata and attribute-v2 numbering.");
+    }
   }
   const captured = snapshotOptions(options);
   const diagramLimits = captureDiagramLimits(options.diagramLimits);

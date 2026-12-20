@@ -519,7 +519,7 @@ export interface PptxSessionLimits {
 }
 export interface PptxImportOptions extends PptxInspectionOptions {
   /** Admit source-bound section name changes in collection-v2 content sessions. */
-  sectionNameSaveProfile?: "attribute-v1";
+  sectionNameSaveProfile?: "attribute-v1" | "mixed-v2";
   /** Opt in to an independently identified Core section collection. */
   sectionProjection?: "collection-v1" | "collection-v2";
   /** Exact currency projection; exact-save-v3 combines with exact decimal structural saves. */

@@ -2557,7 +2557,7 @@ test("part titles require explicit JSON inspection and share the output limit", 
     assert.equal((await runCliAsync([...args, "--part-titles"], data.options)).exitCode, 2);
 });
 
-import { section, SECTION_IDS, withSections } from "../../pptx-parser/test/sections-fixture.mjs";
+import { mixedSectionBytes, section, SECTION_IDS, withSections } from "../../pptx-parser/test/sections-fixture.mjs";
 import { sectionNameCandidates } from "../dist/commands/section-name-edits.js";
 
 const sectionFlags = ["--projection", "content", "--section-name-values", "--json"];
@@ -2642,9 +2642,9 @@ test("native section name manifests reject stale, unbound and malformed requests
     assert.equal(decode(result).error.code, code);
     await assert.rejects(readFile(path.join(f.directory, "bad.pptx")), { code: "ENOENT" });
   }
-  for (const invalid of [["inspect", "missing", "--section-name-values", "--json"], ["inspect", "missing", ...sectionFlags, "--visibility-values"],
+  for (const invalid of [["inspect", "missing", "--section-name-values", "--json"], ["inspect", "missing", ...sectionFlags, "--name-values"],
     ["save", "a", "b", "--mode", "no-op", "--section-name-edits", "file"],
-    ["save", "a", "b", "--mode", "edit", "--section-name-edits", "file", "--metadata-edits", "other"]])
+    ["save", "a", "b", "--mode", "edit", "--section-name-edits", "file", "--custom-property-edits", "other"]])
     assert.equal((await runCliAsync(invalid)).exitCode, 2);
   const empty = await fixture(t);
   assert.deepEqual(decode(await runCliAsync(["inspect", "source.pptx", ...sectionFlags], empty.options)).sectionNameEditCandidates.targets, []);
@@ -2674,4 +2674,47 @@ test("section name repair warnings survive bounded reports or stop publication",
   const { report } = decode(saved);
   assert.equal(report.detailsTruncated, true);
   assert.equal(report.diagnostics[0].code, "save-section-name-absent");
+});
+
+test("mixed section manifests validate every digest before publishing all five edit types", async t => {
+  const f = await fixture(t, mixedSectionBytes());
+  const inspect = async file => {
+    const result = await runCliAsync(["inspect", file, ...sectionFlags, "--visibility-values", "--metadata-values", "--text-values", "--edit-save-profile", "text-runs-v3"], f.options);
+    assert.equal(result.exitCode, 0, result.output);
+    return decode(result);
+  };
+  const source = await inspect("source.pptx");
+  const args = ["save", "source.pptx", "mixed.pptx", "--mode", "edit", "--first-slide-number", "0", "--json"];
+  for (const [flag, candidates, replacement] of [
+    ["section-name", source.sectionNameEditCandidates, "New"],
+    ["visibility", source.visibilityEditCandidates, false],
+    ["text", source.textEditCandidates, "Updated"],
+    ["metadata", source.metadataEditCandidates, "Title"],
+  ]) {
+    const target = flag === "metadata" ? candidates.targets.find(item => item.field === "title") : candidates.targets[0];
+    const manifest = editManifest(candidates, [{ ...target, replacement }]);
+    args.push(`--${flag}-edits`, flag + ".json");
+    const file = path.join(f.directory, flag + ".json");
+    if (flag === "metadata") {
+      await writeFile(file, JSON.stringify({ ...manifest, sourceSha256: "0".repeat(64) }));
+      const stale = await runCliAsync(args, f.options);
+      assert.equal(stale.exitCode, 3, stale.output);
+      assert.equal(decode(stale).error.code, "metadata-edits-source-mismatch");
+      await assert.rejects(readFile(path.join(f.directory, "mixed.pptx")), { code: "ENOENT" });
+    }
+    await writeFile(file, JSON.stringify(manifest));
+  }
+  const dry = await runCliAsync([...args, "--dry-run"], f.options);
+  assert.equal(dry.exitCode, 0, dry.output);
+  assert.equal(decode(dry).report.changes.length, 5);
+  await assert.rejects(readFile(path.join(f.directory, "mixed.pptx")), { code: "ENOENT" });
+  const result = await runCliAsync(args, f.options);
+  assert.equal(result.exitCode, 0, result.output);
+  assert.deepEqual(decode(result).report.changes, decode(dry).report.changes);
+  const reopened = await inspect("mixed.pptx");
+  assert.equal(reopened.sectionNameEditCandidates.targets[0].expected, "New");
+  assert.equal(reopened.visibilityEditCandidates.targets[0].expected, false);
+  assert.equal(reopened.textEditCandidates.targets[0].expected, "Updated");
+  assert.equal(reopened.metadataEditCandidates.targets.find(t => t.field === "title").expected, "Title");
+  assert.equal((await inspectPptx(await readFile(path.join(f.directory, "mixed.pptx")))).firstSlideNumber, 0);
 });

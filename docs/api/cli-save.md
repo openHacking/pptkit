@@ -252,7 +252,7 @@ pptkit save source.pptx edited.pptx --mode edit --section-name-edits sections.js
 
 In either field, `null` means the name attribute is absent and `""` means an explicit empty name. Repeated names are allowed. Copy GUIDs exactly, including braces and letter case. The UTF-8 manifest accepts 1–10,000 distinct targets. A stale digest or baseline, unknown key, duplicate target or unbound section rejects the batch. Inspect again after each save.
 
-Only `--text-edits` (v1–v3) may accompany this manifest. Both must match the same captured source. The CLI validates the entire candidate before publication. This operation leaves GUIDs, member slides, section order and legacy slide labels unchanged.
+You can add `--text-edits` (v1–v3), `--visibility-edits`, `--metadata-edits` and `--first-slide-number` (0–9999 or `clear`) in one save. For example, add `--first-slide-number 17` to both commands above to start numbering at 17 while renaming sections. All manifests must match the same captured source. The CLI validates the entire candidate before publication. This operation leaves GUIDs, member slides, section order and legacy slide labels unchanged.
 
 ## Other preservation edits
 

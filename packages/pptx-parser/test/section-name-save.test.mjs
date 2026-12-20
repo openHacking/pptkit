@@ -3,7 +3,7 @@ import test from 'node:test';
 import { importPptx, inspectPptx } from '../dist/index.js';
 import { readGeneratedZip } from '../../../tests/support/read-generated-zip.mjs';
 import { contentFixture } from './content-fixture.mjs';
-import { section, SECTION_IDS, withSections } from './sections-fixture.mjs';
+import { mixedSectionBytes, section, SECTION_IDS, withSections } from './sections-fixture.mjs';
 import { encodeStructure, structureFixture } from './structure-fixture.mjs';
 
 const options = { projection: 'content', sectionProjection: 'collection-v2', sectionNameSaveProfile: 'attribute-v1' };
@@ -127,6 +127,70 @@ test('section profile is opt-in and applies the package guard before changing by
       rename(session.document, original);
       const plan = await session.prepareSave({ mode: 'no-op' }); assert.equal(plan.status, 'ready');
       assert.ok(Buffer.from((await session.save(plan.plan)).bytes).equals(bytes));
+    } finally { session.dispose(); }
+  }
+});
+
+const mixed = { ...options, sectionNameSaveProfile: 'mixed-v2', firstSlideNumberSaveProfile: 'attribute-v2',
+  metadataSaveProfile: 'extended-descriptive-v19', slideVisibilitySaveProfile: 'attribute-v1', editSaveProfile: 'text-runs-v3' };
+
+for (const strict of [false, true]) test(`mixed section edits share the main XML and preserve unrelated bytes (strict=${strict})`, async () => {
+  let bytes = mixedSectionBytes(strict);
+  for (const [round, number] of [0, 9999, undefined].entries()) {
+    const session = await importPptx(bytes, mixed);
+    const name = `R&${round}`, title = `Title ${round}`, manager = `Manager ${round}`, hidden = round === 1;
+    try {
+      const doc = session.document, slide = doc.slides[0], element = structuredClone(slide.elements[0]);
+      const prior = doc.sections[0].name;
+      rename(doc, [name, 'Empty', 'Closing']);
+      doc.setFirstSlideNumber(number);
+      doc.setMetadata({ ...doc.metadata, title, manager });
+      slide.setHidden(hidden);
+      element.content[0].runs[0].text = title;
+      slide.replaceElement(element.id, element);
+      const plan = await session.prepareSave({ mode: 'edit' });
+      assert.equal(plan.status, 'ready', JSON.stringify(plan.report));
+      assert.equal(plan.plan.report.changes.length, 6);
+      const before = readGeneratedZip(bytes);
+      bytes = Buffer.from((await session.save(plan.plan)).bytes);
+      const after = readGeneratedZip(bytes);
+      assert.deepEqual([...after.keys()], [...before.keys()]);
+      assert.deepEqual([...before.keys()].filter(k => !before.get(k).equals(after.get(k))).sort(),
+        [payload, 'deck/z.xml', 'inventory/core.data', 'inventory/extended.data']);
+      const renamed = before.get(payload).toString().replace(prior.replace('&', '&amp;'), name.replace('&', '&amp;'));
+      const expected = round === 0 ? renamed.replace('>', ' firstSlideNum="0">') :
+        renamed.replace(/firstSlideNum="\d+"/, number === undefined ? '' : `firstSlideNum="${number}"`);
+      assert.equal(after.get(payload).toString(), expected);
+    } finally { session.dispose(); }
+    const reopened = await importPptx(bytes, mixed);
+    try {
+      const doc = reopened.document;
+      assert.deepEqual([doc.sections[0].name, doc.firstSlideNumber, doc.metadata.title, doc.metadata.manager,
+        doc.slides[0].hidden, doc.slides[0].elements[0].content[0].runs[0].text], [name, number, title, manager, hidden, title]);
+      const noop = await reopened.prepareSave({ mode: 'no-op' });
+      assert.deepEqual(Buffer.from((await reopened.save(noop.plan)).bytes), bytes);
+    } finally { reopened.dispose(); }
+  }
+});
+
+test('mixed section saves share limits and reject stale or unsupported edits atomically', async () => {
+  const bytes = mixedSectionBytes();
+  for (const other of [{ firstSlideNumberSaveProfile: 'existing-v1' }, { tableCellFillSaveProfile: 'solid-rgb-v1' }, { customPropertySaveProfile: 'scalar-v1' }])
+    await assert.rejects(importPptx(bytes, { ...mixed, ...other }), TypeError);
+  for (const maxSaveChanges of [1, 2]) {
+    const session = await importPptx(bytes, { ...mixed, sessionLimits: { maxSaveChanges } });
+    try {
+      rename(session.document, ['New', 'Empty', 'Closing']);
+      session.document.setFirstSlideNumber(4);
+      if (maxSaveChanges === 1) {
+        await assert.rejects(session.prepareSave({ mode: 'edit' }), e => e.code === 'save-limit-exceeded');
+        continue;
+      }
+      const prepared = await session.prepareSave({ mode: 'edit' });
+      assert.equal(prepared.status, 'ready');
+      session.document.setFirstSlideNumber(10000);
+      await assert.rejects(session.save(prepared.plan), e => e.code === 'save-snapshot-stale');
+      assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
     } finally { session.dispose(); }
   }
 });
