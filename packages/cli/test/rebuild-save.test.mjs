@@ -187,3 +187,18 @@ test("CLI rebuild retains additional core properties and blocks inexact print ti
   assert.equal(readReport(await unsafe.run("--dry-run"), 1).status, "blocked");
   await assert.rejects(readFile(unsafe.destination), { code: "ENOENT" });
 });
+
+test("CLI legacy section repair binds reviewed names to the exact old file", async t => {
+  const file = name => readFile(new URL(`../../../tests/fixtures/legacy-section-rebuild/${name}.pptx`, import.meta.url));
+  const source = await file("legacy"), f = await setup(t, source);
+  const review = readReport(await f.run("--dry-run"), 0);
+  assert.deepEqual(review.report.losses.slice(0, 2).map(l => [l.feature, l.source.sourceObjectId]),
+    (await inspectPptx(source)).sectionList.sections.slice(0, 2).map(s => ["rebuild.section-name-materialized", s.id]));
+  assert.equal(readReport(await f.run(), 3).error.code, "rebuild-approval-required");
+  assert.equal(readReport(await f.run("--accept-rebuild", "0".repeat(64)), 3).error.code, "rebuild-approval-mismatch");
+  assert.deepEqual(await readdir(f.cwd), ["source.pptx"]);
+  const published = readReport(await f.run("--accept-rebuild", review.approvalSha256), 0);
+  assert.equal(published.report.status, "committed");
+  assert.deepEqual(await readFile(f.destination), await file("repaired"));
+  assert.deepEqual(await readFile(f.source), source);
+});

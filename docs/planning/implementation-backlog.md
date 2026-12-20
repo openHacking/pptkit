@@ -200,6 +200,8 @@ The opt-in native text profile now emits only selected eligible layout defaults.
 
 [CLI section name manifests](../api/cli-save.md#native-section-names) add discovery, dry runs and batch updates by source GUID, including atomic text-run changes. [PowerPoint 16.104](../testing/authored-native-sections.md#empty-absent-and-repeated-names) requested repair for missing names and localized empty names. Fresh export now supplies an explicit empty attribute with a warning. Rebuild requires consent for the substitution.
 
+[Legacy section rebuild](../testing/authored-native-sections.md#rebuilding-an-older-pptkit-file) repairs omitted names in reproducible PPTKit packages after per-section consent. The retained old file prompted for PowerPoint repair, while the verified CLI copy opened directly through three native resaves.
+
 The [Strict and Transitional admission matrix](../api/presentation-dialects.md) completes IMP-02.3.1. Parser locates mixed-dialect structural relationship roles and direct effective PresentationML children. Both dialects have import, exact no-op and fresh Transitional export controls.
 
 The [presentation file-kind policy](../api/presentation-file-kinds.md) completes IMP-02.3.3. The import path checks the effective main root and applies the declared file-kind policy before it walks the slide structure. Boundary tests cover both dialects, misleading filenames, conflicting declarations and ordinary Transitional fresh output.

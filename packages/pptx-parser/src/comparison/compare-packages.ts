@@ -4,7 +4,7 @@ import { PackageInspectionError } from "../types/archive.js";
 import type { OpcPartInfo, OpcRelationshipInfo } from "../types/opc.js";
 import type { OpcComparisonLimits, OpcComparisonOptions, OpcPackageComparison, OpcPackageDifference } from "../types/comparison.js";
 import { xmlTokens, type XmlTokenOmissions } from "./xml-tokens.js";
-import type { XmlDocument } from "../xml/read-xml.js";
+import type { XmlAttribute, XmlDocument } from "../xml/read-xml.js";
 
 export const DEFAULT_COMPARISON_LIMITS: Readonly<OpcComparisonLimits> = Object.freeze({
   maxTotalExpandedBytes: 128 * 1024 * 1024,
@@ -25,9 +25,13 @@ export type SourceXmlOmissionPolicy = (part: string, document: XmlDocument, work
   accept(): void;
 } | undefined>;
 
+/** Optional regenerated-side attributes only. Source losses use the separate source policy. */
+export type GeneratedAttributePolicy = (part: string, document: XmlDocument, work: (units: number) => Promise<void>) =>
+  Promise<ReadonlySet<XmlAttribute> | undefined>;
+
 /** Internal comparison with a save policy. Public comparison always checks the complete source. */
 export async function comparePackagesWithXmlOmissions(
-  beforeInput: Uint8Array, afterInput: Uint8Array, options: OpcComparisonOptions, omissions?: SourceXmlOmissionPolicy,
+  beforeInput: Uint8Array, afterInput: Uint8Array, options: OpcComparisonOptions, omissions?: SourceXmlOmissionPolicy, generatedAttributes?: GeneratedAttributePolicy,
 ): Promise<OpcPackageComparison> {
   const inspectionOptions = snapshotOptions(options);
   const profile = options.profile ?? "opc-payload-v1";
@@ -74,8 +78,8 @@ export async function comparePackagesWithXmlOmissions(
     [TYPES, { entryName: "[Content_Types].xml", contentType: "application/xml" }],
     ...source.inspection.parts.map((part) => [part.name, part] as const),
   ]);
-  const firstXmlDifference = async (left: XmlDocument, right: XmlDocument, omit?: XmlTokenOmissions) => {
-    const a = xmlTokens(left, omit), b = xmlTokens(right);
+  const firstXmlDifference = async (left: XmlDocument, right: XmlDocument, omit?: XmlTokenOmissions, generated?: ReadonlySet<XmlAttribute>) => {
+    const a = xmlTokens(left, omit), b = xmlTokens(right, generated ? { elements: new Map(), attributes: generated } : undefined);
     while (true) {
       const x = a.next(), y = b.next();
       await work((x.value?.value.length ?? 0) + (y.value?.value.length ?? 0) + 1);
@@ -96,12 +100,13 @@ export async function comparePackagesWithXmlOmissions(
       const path = await firstXmlDifference(leftXml, rightXml);
       if (path !== undefined) {
         const proposed = await omissions?.(name, leftXml, work);
-        if (!proposed) {
+        const generated = proposed ? undefined : await generatedAttributes?.(name, rightXml, work);
+        if (!proposed && !generated) {
           add({ code: "xml-changed", part: name, path });
           continue;
         }
-        const retainedDifference = await firstXmlDifference(leftXml, rightXml, proposed.omit);
-        if (retainedDifference === undefined) proposed.accept();
+        const retainedDifference = await firstXmlDifference(leftXml, rightXml, proposed?.omit, generated);
+        if (retainedDifference === undefined) proposed?.accept();
         else add({ code: "xml-changed", part: name, path: retainedDifference });
       }
     } else {

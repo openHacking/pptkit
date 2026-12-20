@@ -384,6 +384,14 @@ test("packed packages work in an isolated npm consumer through every declared en
     const metadataReopen = invoke(["inspect", "cli-metadata.pptx", "--projection", "content", "--metadata-values", "--json"]); assert.equal(metadataReopen.status, 0, metadataReopen.stderr); assert.equal(JSON.parse(metadataReopen.stdout).metadataEditCandidates.targets.find(item => item.field === "title").expected, "Installed metadata");
     await checkInstalledMetadataEdits(consumer, invoke);
     await checkInstalledSectionNames(consumer, invoke);
+    const legacyRoot = path.join(repoRoot, "tests/fixtures/legacy-section-rebuild");
+    await cp(path.join(legacyRoot, "legacy.pptx"), path.join(consumer, "legacy.pptx"));
+    const repair = ["save", "legacy.pptx", "repaired.pptx", "--mode", "rebuild", "--json"];
+    const previewRepair = invoke([...repair, "--dry-run"]);
+    assert.equal(previewRepair.status, 0, previewRepair.stderr);
+    const publishRepair = invoke([...repair, "--accept-rebuild", JSON.parse(previewRepair.stdout).approvalSha256]);
+    assert.equal(publishRepair.status, 0, publishRepair.stderr);
+    assert.deepEqual(await readFile(path.join(consumer, "repaired.pptx")), await readFile(path.join(legacyRoot, "repaired.pptx")));
     const descriptionInspection = invoke(["inspect", "cli-generated.pptx", "--projection", "content", "--description-values", "--name-values", "--json"]);
     assert.equal(descriptionInspection.status, 0, descriptionInspection.stderr); const description = JSON.parse(descriptionInspection.stdout).descriptionEditCandidates;
     assert.equal(description.targets.length, 1); await writeFile(path.join(consumer, "cli-description.json"), JSON.stringify({ version: description.version, sourceSha256: description.sourceSha256, edits: [{ ...description.targets[0], replacement: "Installed alt" }] }));

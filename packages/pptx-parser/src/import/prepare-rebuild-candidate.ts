@@ -6,13 +6,14 @@ import { snapshotOptions } from "../opc/read-package.js";
 import { asciiKey } from "../opc/names.js";
 import { structureContext } from "../presentation/structure-context.js";
 import { PackageInspectionError } from "../types/archive.js";
-import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxImportOptions, type PptxRebuildIdentity, type PptxSessionLimits, type SaveLoss } from "../types/import.js";
+import { PptxImportError, type ImportDiagnostic, type ImportReport, type PptxImportOptions, type PptxRebuildIdentity, type PptxSessionLimits, type PptxSourceLocation, type SaveLoss } from "../types/import.js";
 import type { OpcInspectionOptions } from "../types/opc.js";
 import { readImportStructure } from "./read-import-structure.js";
 import { projectContent, type MediaProjectionOptions } from "./project-content.js";
 import { projectExactDecimals } from "./project-custom-properties.js";
 import { projectStructure, type PropertyProjections } from "./project-structure.js";
 import { chartXmlOmissions } from "./rebuild-chart-xml-losses.js";
+import { materializedSectionNames } from "./rebuild-section-names.js";
 import { slideXmlOmissions } from "./rebuild-slide-xml-losses.js";
 import { rebuildTimelineLosses, type AuthoredTimelineLoss } from "./rebuild-timeline-losses.js";
 import { equalState, snapshot } from "./state.js";
@@ -20,6 +21,15 @@ import { verifyRebuildIdentities } from "./verify-rebuild-identities.js";
 
 type PreparedRebuild = { bytes: Uint8Array; losses: SaveLoss[]; diagnostics: ImportDiagnostic[]; identities?: PptxRebuildIdentity[] } | { diagnostic: ImportDiagnostic };
 export type RebuildProjectionOptions = MediaProjectionOptions & PropertyProjections & Pick<PptxImportOptions, "sectionProjection" | "customDecimalProjection">;
+
+function rebuildLossKey(loss: Omit<SaveLoss, "id">): string {
+  if (loss.feature === "rebuild.section-name-materialized") {
+    return JSON.stringify(["rebuild", loss.feature, loss.source?.sourceObjectId ?? loss.documentPath]);
+  }
+  return JSON.stringify(loss.documentPath !== undefined
+    ? ["rebuild", loss.feature, "document", loss.slideId, loss.stageId ?? null]
+    : ["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]);
+}
 
 /** Verify source reproducibility and, for edits, the reopened Core state. */
 export async function prepareRebuildCandidate(
@@ -40,10 +50,10 @@ export async function prepareRebuildCandidate(
     if (options.signal?.aborted) throw new PptxImportError("operation-aborted", "Rebuild projection was aborted.");
     if (++steps % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
   };
-  const sourceSectionGuids = new Map<string, string>();
+  const sourceSections = new Map<string, PptxSourceLocation>();
   for (const { id, source } of report.sectionSources ?? []) {
     await checkpoint();
-    if (source.sourceObjectId !== undefined) sourceSectionGuids.set(id, source.sourceObjectId);
+    if (source.sourceObjectId !== undefined) sourceSections.set(id, source);
   }
   const generate = async (projection: PresentationDocument, state: NormalizedPresentation, timelineLosses: readonly AuthoredTimelineLoss[] = []) => {
     const pending = state.slides.map(slide => slide.elements);
@@ -61,7 +71,7 @@ export async function prepareRebuildCandidate(
     const sectionGuidOverrides: { sectionId: string; guid: string }[] = [];
     for (const section of state.sections ?? []) {
       await checkpoint();
-      const guid = sourceSectionGuids.get(section.id);
+      const guid = sourceSections.get(section.id)?.sourceObjectId;
       if (guid !== undefined) sectionGuidOverrides.push({ sectionId: section.id, guid });
     }
     let result: Awaited<ReturnType<typeof generatePptx>>;
@@ -157,6 +167,7 @@ export async function prepareRebuildCandidate(
       ...(options.videoProjection ? report.videoSources ?? [] : []),
     ]);
     const omitChartXml = chartXmlOmissions(report.inspection, recordXmlLoss);
+    const generatedNames = options.sectionProjection === "collection-v2" ? materializedSectionNames(report.inspection) : undefined;
     const comparison = await comparePackagesWithXmlOmissions(source, sourceCandidate, {
       ...options,
       profile: "opc-xml-v1",
@@ -165,7 +176,7 @@ export async function prepareRebuildCandidate(
         maxTotalExpandedBytes: remainingBytes(),
         maxWorkUnits: remainingWork(),
       },
-    }, async (part, document, work) => await omitSlideXml(part, document, work) ?? await omitChartXml(part, document, work));
+    }, async (part, document, work) => await omitSlideXml(part, document, work) ?? await omitChartXml(part, document, work), generatedNames);
     if (comparison.truncated) throw new PptxImportError("save-limit-exceeded", "Rebuild comparison exceeds maxSaveChanges.");
     const changed = comparison.differences.find(difference => difference.code !== "part-removed");
     if (changed) return blocked("A retained package part or relationship differs from the source projection.", {
@@ -199,20 +210,22 @@ export async function prepareRebuildCandidate(
       const expectedSections = staticState.sections ?? [];
       const nativeLocation = { part: reopened.inspection.mainPart, path: "presentation/extLst/ext/sectionLst" };
       if (nativeSections.length !== expectedSections.length) return blocked("The reopened native section count differs from the requested collection.", nativeLocation);
-      const originalGuids = new Set(sourceSectionGuids.values());
+      const originalGuids = new Set(Array.from(sourceSections.values(), item => item.sourceObjectId));
       for (const [index, section] of expectedSections.entries()) {
         await checkpoint();
         if (section.name === undefined) {
           if (nativeSections[index]!.name !== "") return blocked("An unnamed section did not reopen with an empty name.", nativeLocation);
           if (sectionLosses.length >= limits.maxSaveChanges) throw new PptxImportError("save-limit-exceeded", "Section name losses exceed maxSaveChanges.");
+          const origin = sourceSections.get(section.id);
           sectionLosses.push({
+            ...(origin ? { source: origin } : {}),
             feature: "rebuild.section-name-materialized", documentPath: `sections.${index}.name`,
             reason: "Omitting a native section name can trigger PowerPoint repair.",
             impact: "The rebuilt section has an explicit empty name instead of an absent attribute.",
             alternative: "Assign a nonempty section name before rebuilding.",
           });
         }
-        const guid = nativeSections[index]!.id, original = sourceSectionGuids.get(section.id);
+        const guid = nativeSections[index]!.id, original = sourceSections.get(section.id)?.sourceObjectId;
         if (guid === undefined || (original === undefined ? originalGuids.has(guid) : guid !== original)) {
           return blocked("The reopened native section GUID differs from its expected binding.", {
             ...nativeLocation, path: `${nativeLocation.path}/section[${index + 1}]`,
@@ -253,9 +266,7 @@ export async function prepareRebuildCandidate(
     }));
     return { bytes, diagnostics, losses: losses.map((loss, index) => ({
       ...loss,
-      key: JSON.stringify(loss.feature === "rebuild.section-name-materialized" ? ["rebuild", loss.feature, loss.documentPath] : loss.documentPath !== undefined
-        ? ["rebuild", loss.feature, "document", loss.slideId, loss.stageId ?? null]
-        : ["rebuild", loss.feature, loss.source?.part ?? "/", loss.source?.sourceObjectId ?? null, loss.source?.path ?? null]),
+      key: rebuildLossKey(loss),
       id: `rebuild-${nonce}-${index + 1}`,
     })), ...(identities?.length ? { identities } : {}) };
   } catch (cause) {

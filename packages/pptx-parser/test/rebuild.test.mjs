@@ -1136,3 +1136,129 @@ test("rebuilding unnamed sections accounts for each absent name without charging
     } finally { reopened.dispose(); }
   } finally { session.dispose(); }
 });
+
+const legacySectionFile = name => readFile(new URL(`../../../tests/fixtures/legacy-section-rebuild/${name}.pptx`, import.meta.url));
+
+test("legacy section repair verifies the exact two missing attributes and requires per-section consent", async () => {
+  const source = await legacySectionFile("legacy"), expected = await legacySectionFile("repaired");
+  const main = "ppt/presentation.xml", before = readGeneratedZip(source), after = readGeneratedZip(expected);
+  assert.deepEqual([...before.keys()], [...after.keys()]);
+  for (const [key, bytes] of before) {
+    if (key !== main) assert.deepEqual(after.get(key), bytes);
+    else assert.equal(after.get(key).toString(), bytes.toString().replaceAll(/(<p14:section id="[^"]+")>/g, '$1 name="">'));
+  }
+  const comparison = await compareOpcPackages(source, expected, { profile: "opc-xml-v1" });
+  assert.deepEqual(comparison.differences.map(d => [d.part, d.code]), [["/" + main, "xml-changed"]]);
+  const legacy = await inspectPptx(source);
+  const session = await importPptx(source, rebuildSectionOptions);
+  try {
+    const noop = await session.prepareSave({ mode: "no-op" });
+    assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), source);
+    noop.plan.dispose();
+    const prepared = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.report?.diagnostics.at(-1)));
+    const { losses } = prepared.plan.report;
+    assert.deepEqual(losses.map(l => l.feature), ["rebuild.section-name-materialized", "rebuild.section-name-materialized", "rebuild.package-serialization"]);
+    assert.deepEqual(losses.slice(0, 2).map(l => [l.source, l.documentPath]),
+      session.report.sectionSources.slice(0, 2).map(({ source }, index) => [source, `sections.${index}.name`]));
+    assert.deepEqual(losses.slice(0, 2).map(l => l.source.sourceObjectId), legacy.sectionList.sections.slice(0, 2).map(s => s.id));
+    await assert.rejects(session.save(prepared.plan, { acceptLossIds: losses.slice(1).map(l => l.id) }), { code: "save-loss-consent-mismatch" });
+    const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(l => l.id) });
+    assert.deepEqual(Buffer.from(saved.bytes), expected);
+    assert.deepEqual(session.document.sections.map(s => s.name), [undefined, undefined, "Repeated"]);
+    const reopened = await importPptx(saved.bytes, rebuildSectionOptions);
+    try {
+      const repeat = await reopened.prepareSave({ mode: "rebuild" });
+      assert.equal(repeat.status, "ready");
+      assert.deepEqual(repeat.plan.report.losses, []);
+      assert.deepEqual((await reopened.save(repeat.plan)).bytes, saved.bytes);
+    } finally { reopened.dispose(); }
+  } finally { session.dispose(); }
+});
+
+test("legacy section repair keeps the original GUID binding after reordering and explicit renaming", async () => {
+  const session = await importPptx(await legacySectionFile("legacy"), rebuildSectionOptions);
+  try {
+    const [first, empty, last] = session.document.sections;
+    const initial = await session.prepareSave({ mode: "rebuild" });
+    const originalKey = initial.plan.report.losses[1].key;
+    initial.plan.dispose();
+    session.document.setSections([empty, { ...first, name: "Opening" }, last]);
+    const edit = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(edit.status, "ready", JSON.stringify(edit.report?.diagnostics.at(-1)));
+    const { losses } = edit.plan.report;
+    assert.deepEqual(losses.map(l => l.feature), ["rebuild.section-name-materialized", "rebuild.package-serialization"]);
+    assert.deepEqual(losses[0].source, session.report.sectionSources[1].source);
+    assert.equal(losses[0].key, originalKey);
+    assert.equal(losses[0].documentPath, "sections.0.name");
+    const saved = await session.save(edit.plan, { acceptLossIds: losses.map(l => l.id) });
+    const inspected = await inspectPptx(saved.bytes);
+    assert.deepEqual(inspected.sectionList.sections.map(s => s.name), ["", "Opening", "Repeated"]);
+    assert.deepEqual(inspected.sectionList.sections.map(s => s.id), [1, 0, 2].map(i => session.report.sectionSources[i].source.sourceObjectId));
+    session.document.setSections([{ ...empty, name: "Empty" }, { ...first, name: "Opening" }, last]);
+    await assert.rejects(session.save(edit.plan, { acceptLossIds: losses.map(l => l.id) }), { code: "save-snapshot-stale" });
+    const named = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(named.status, "ready");
+    assert.deepEqual(named.plan.report.losses.map(l => l.feature), ["rebuild.package-serialization"]);
+  } finally { session.dispose(); }
+});
+
+test("legacy section repair never masks extra XML, unbound identities or incompatible projection", async () => {
+  const source = await legacySectionFile("legacy");
+  const parts = readGeneratedZip(source), main = "ppt/presentation.xml", types = parts.get("[Content_Types].xml");
+  parts.delete("[Content_Types].xml");
+  const xml = parts.get(main).toString();
+  for (const [input, options] of [
+    [xml, { projection: "content", sectionProjection: "collection-v1" }],
+    [xml, { projection: "content" }],
+    [xml.replace(/<p14:section id="[^"]+">/, "<p14:section>"), rebuildSectionOptions],
+    [xml.replace("</p14:section>", '<p14:extLst><p:ext uri="urn:extra"><x:state xmlns:x="urn:x" name=""/></p:ext></p14:extLst></p14:section>'), rebuildSectionOptions],
+    [xml.replace("</p14:sectionLst>", "<!--unmodeled--></p14:sectionLst>"), rebuildSectionOptions],
+    [xml.replace("</p:extLst>", '<p:ext uri="urn:extra"><x:state xmlns:x="urn:x"/></p:ext></p:extLst>'), rebuildSectionOptions],
+    [xml.replace('<p14:sldId id="257"/><p14:sldId id="258"/>', '<p14:sldId id="258"/><p14:sldId id="257"/>'), rebuildSectionOptions],
+  ]) {
+    if (options === rebuildSectionOptions) assert.notEqual(input, xml);
+    const bytes = pack({ ...Object.fromEntries(parts), [main]: input }, types);
+    const session = await importPptx(bytes, options);
+    try {
+      const blocked = await session.prepareSave({ mode: "rebuild" });
+      assert.equal(blocked.status, "blocked");
+      assert.deepEqual(blocked.report.losses, []);
+      const noop = await session.prepareSave({ mode: "no-op" });
+      assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), Buffer.from(bytes));
+    } finally { session.dispose(); }
+  }
+});
+
+test("legacy section repair distinguishes existing empty names and retains package guards", async () => {
+  const parts = readGeneratedZip(await legacySectionFile("legacy"));
+  const types = parts.get("[Content_Types].xml"), main = "ppt/presentation.xml";
+  parts.delete("[Content_Types].xml");
+  const xml = parts.get(main).toString().replace(/(<p14:section id="[^"]+")>/, '$1 name="">');
+  const source = pack({ ...Object.fromEntries(parts), [main]: xml }, types);
+  const session = await importPptx(source, rebuildSectionOptions);
+  try {
+    const plan = await session.prepareSave({ mode: "rebuild" });
+    assert.equal(plan.status, "ready");
+    assert.deepEqual(plan.plan.report.losses.filter(l => l.feature === "rebuild.section-name-materialized").map(l => l.documentPath), ["sections.1.name"]);
+    const result = await session.save(plan.plan, { acceptLossIds: plan.plan.report.losses.map(l => l.id) });
+    assert.deepEqual(Buffer.from(result.bytes), await legacySectionFile("repaired"));
+  } finally { session.dispose(); }
+
+  const foreign = await readFile(new URL("../../../tests/fixtures/section-name-edges/absent-0.pptx", import.meta.url));
+  const guarded = await importPptx(foreign, rebuildSectionOptions);
+  try {
+    const plan = await guarded.prepareSave({ mode: "rebuild" });
+    assert.equal(plan.status, "blocked");
+    assert.equal(plan.report.diagnostics.at(-1).source.part, "/[Content_Types].xml");
+    assert.deepEqual(plan.report.losses, []);
+  } finally { guarded.dispose(); }
+
+  const bounded = await importPptx(source, { ...rebuildSectionOptions, sessionLimits: { maxSaveValidationWork: 1, maxLivePlans: 1 } });
+  try {
+    await assert.rejects(bounded.prepareSave({ mode: "rebuild" }), { code: "save-limit-exceeded" });
+    const noop = await bounded.prepareSave({ mode: "no-op" });
+    assert.equal(noop.status, "ready");
+    assert.deepEqual(Buffer.from((await bounded.save(noop.plan)).bytes), Buffer.from(source));
+  } finally { bounded.dispose(); }
+});

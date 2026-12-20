@@ -2,6 +2,12 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Legacy section rebuild
+
+IMP-03.5.7.4 adds a [verified migration](../api/import-session.md#native-section-member-labels) for reproducible collection-only imports. [Parser tests](../../packages/pptx-parser/test/rebuild.test.mjs) verify five boundaries. The public XML comparison still detects the change. Explicit empty strings incur no missing-name loss. GUIDs follow sections through reordering. Unmodeled XML, absent GUIDs, reordered raw members and unrelated package changes still block rebuild. Failed validation releases the plan reservation for exact no-op output.
+
+[CLI tests](../../packages/cli/test/rebuild-save.test.mjs) check missing and incorrect approval, source retention and exact output. [Installed package tests](../../scripts/installed-packages.test.mjs) repeat publication. [Native evidence](../testing/authored-native-sections.md#rebuilding-an-older-pptkit-file) records the original repair prompt and three successive reopens of the rebuilt file. Broader IMP-07 preservation remains open.
+
 ## Native section name compatibility
 
 IMP-03.5.7.3 follows the [four native runs](../testing/authored-native-sections.md#empty-absent-and-repeated-names). The failed original and the repaired copy remain separate. The [registered test](../../scripts/section-name-save-parity.test.mjs) compares identities and payloads, regenerates inputs and checks byte-exact no-op saves. [Rebuild tests](../../packages/pptx-parser/test/rebuild.test.mjs) require explicit consent, separate loss keys for multiple missing names and no repeated loss after reopen. [CLI tests](../../packages/cli/test/commands.test.mjs) check that output truncation cannot hide the warning or publish a file when the warning will not fit. No localized default text is hardcoded in production. IMP-07 and wider application evidence remain open.

@@ -29,7 +29,7 @@ const save = async (open, bytes, rounds, options) => {
   return result;
 };
 
-test('Node, browser ESM and browser global agree across three section name edits and reopens', async t => {
+async function sectionPage(t) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -45,6 +45,11 @@ test('Node, browser ESM and browser global agree across three section name edits
   });
   await page.goto('https://section.test/');
   for (const name of ['core', 'pptx-parser']) await page.addScriptTag({ content: modules[`/${name}/global.js`] });
+  return page;
+}
+
+test('Node, browser ESM and browser global agree across three section name edits and reopens', async t => {
+  const page = await sectionPage(t);
   const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${save})`);
   for (const strict of [false, true]) {
     const args = { bytes: Array.from(encodeStructure(withSections(structureFixture(strict)))), rounds: ['', undefined, '同名 <&🙂'], options };
@@ -178,5 +183,46 @@ test('PowerPoint section name edge cases retain identities and distinguish repai
         assert.deepEqual(readGeneratedZip((await session.save(edit.plan)).bytes), readGeneratedZip(bytes[0]));
       } finally { session.dispose(); }
     }
+  }
+});
+
+test('legacy section repair matches CLI output, browser rebuilds and three native reopens', async t => {
+  const paths = ['legacy', 'repaired', 'office-1', 'office-2', 'office-3'].map(name => `tests/fixtures/legacy-section-rebuild/${name}.pptx`);
+  const bytes = await Promise.all(paths.map(path => readFile(path)));
+  assert.deepEqual(bytes.map(input => createHash('sha256').update(input).digest('hex')), [
+    '68b44c32e12d1619604ec1f5aa556ad3a79e61d9a7743c922ebc72a6cd2323be',
+    '38745c3b1ec684e9ab029193666b9b0810a3176b8e1325f17c327f098c71b215',
+    '21115c6f35efd664683b62a1ce2911e42cd22890cbe0eac6cdbd6bf70333a8c6',
+    'f3ab89cd1bb12caa3963e99af1ebd5ce80113e6e7711da3df89fa4ccdef6e452',
+    'f3a50e47fae20dbc92282bff1a082e81f0a4cbc5007eec94b10391273c8b57af',
+  ]);
+  const script = fileURLToPath(new URL('./research/inspect-authored-sections.py', import.meta.url));
+  const inspected = JSON.parse(execFileSync('python3', [script, ...paths], { encoding: 'utf8' }));
+  const ids = ['{11111111-2222-4333-8444-555555555551}', '{11111111-2222-4333-8444-555555555552}', '{11111111-2222-4333-8444-555555555553}'];
+  for (const [i, input] of bytes.entries()) {
+    const name = i === 0 ? null : i === 1 ? '' : '无标题节';
+    assert.deepEqual(inspected[i], ids.map((id, j) => ({ id, name: j === 2 ? 'Repeated' : name, slides: [[256], [], [257, 258]][j] })));
+    const session = await importPptx(input, { projection: 'content', sectionProjection: 'collection-v2' });
+    try {
+      assert.deepEqual(session.document.sections.map(s => s.name ?? null), [name, name, 'Repeated']);
+      const noop = await session.prepareSave({ mode: 'no-op' });
+      assert.deepEqual(Buffer.from((await session.save(noop.plan)).bytes), input);
+    } finally { session.dispose(); }
+  }
+  const page = await sectionPage(t);
+  for (const global of [false, true]) {
+    const result = await page.evaluate(async ({ global, input }) => {
+      const api = global ? PPTKit : await import('/pptx-parser/index.js');
+      const session = await api.importPptx(new Uint8Array(input), { projection: 'content', sectionProjection: 'collection-v2' });
+      try {
+        const prepared = await session.prepareSave({ mode: 'rebuild' });
+        if (prepared.status !== 'ready') throw Error(JSON.stringify(prepared.report.diagnostics.at(-1)));
+        const losses = prepared.plan.report.losses;
+        const saved = await session.save(prepared.plan, { acceptLossIds: losses.map(l => l.id) });
+        return { bytes: Array.from(saved.bytes), guids: losses.filter(l => l.feature === 'rebuild.section-name-materialized').map(l => l.source.sourceObjectId) };
+      } finally { session.dispose(); }
+    }, { global, input: Array.from(bytes[0]) });
+    assert.deepEqual(result.guids, ids.slice(0, 2));
+    assert.deepEqual(Buffer.from(result.bytes), bytes[1]);
   }
 });

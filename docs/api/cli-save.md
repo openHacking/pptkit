@@ -13,6 +13,8 @@ Rebuild regenerates the captured source using the [Parser rebuild profile](impor
 
 Publishing prepares the current source again. The approval digest covers the captured source bytes, exact output bytes and complete ordered loss records, excluding the Parser's process-local loss IDs. The destination path is independent of the digest, so a failed create can be retried at a new path. After digest verification, CLI passes the current plan and its current loss IDs through the same create-only file adapter. Parser owns projection, candidate verification and publication guards. The rebuild command accepts no edit manifests and uses the captured local source and embedded resources.
 
+For [older PPTKit files with missing section names](../testing/authored-native-sections.md#rebuilding-an-older-pptkit-file), inspect each `rebuild.section-name-materialized` loss before approving. The CLI writes an explicit empty name. PowerPoint may localize it on save. To choose a stable display name or retain unrelated source markup, use [native section name edits](#native-section-names) on eligible GUID-bound targets. A blocked rebuild grants no edit permission.
+
 Dry run returns 0 for a ready plan and 1 for a blocked plan. Publishing with a blocked plan or missing, stale or surplus approval returns 3. Missing and mismatched approval use `rebuild-approval-required` and `rebuild-approval-mismatch`. Invalid option syntax returns 2, resource limits return 4 and cancellation returns 130. A successful publish reports `semantic-rebuild` assurance and the accepted losses. If the report exceeds the output bound after publication, the committed summary retains the loss count. Native application verification is outside this command's scope.
 
 ## Table margins and dimensions
