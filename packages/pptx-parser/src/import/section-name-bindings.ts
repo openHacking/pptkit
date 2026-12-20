@@ -1,19 +1,19 @@
 import { SECTION_NS, isSectionExtension } from "../presentation/sections.js";
 import type { structureContext } from "../presentation/structure-context.js";
 import { attribute, children } from "../presentation/structure-xml.js";
-import type { ImportDiagnostic, PptxSourceLocation } from "../types/import.js";
+import type { ImportDiagnostic, PptxImportOptions, PptxSourceLocation } from "../types/import.js";
 import type { PptxInspection } from "../types/structure.js";
 
 export interface SectionNameBinding {
   readonly index: number;
   readonly baseline?: string;
-  readonly members?: { readonly removable?: boolean; readonly listIndex: number; readonly ids: readonly string[] };
+  readonly members?: { readonly split?: boolean; readonly removable?: boolean; readonly listIndex: number; readonly ids: readonly string[] };
   readonly source: PptxSourceLocation & { readonly part: string; readonly elementIndex: number; readonly sourceObjectId: string };
 }
 
 /** Only bind sections whose effective ancestry is also direct in the raw source. */
 export async function bindSectionNames(
-  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>, boundaries = false, merge = false,
+  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>, profile?: PptxImportOptions["sectionSaveProfile"],
 ): Promise<SectionNameBinding[]> {
   const collection = inspection.sectionList;
   if (!collection) return [];
@@ -40,7 +40,8 @@ export async function bindSectionNames(
       path: `presentation/extLst/ext[@uri="${collection.extensionUri}"]/sectionLst/section[${index + 1}]/@name`,
     } });
   }
-  if (!boundaries || bindings.length !== collection.sections.length || children(rawSections.node).length !== bindings.length) return bindings;
+  const merge = profile === "merge-v2" || profile === "split-v3";
+  if (!profile || bindings.length !== collection.sections.length || children(rawSections.node).length !== bindings.length) return bindings;
 
   // Transferred raw references must keep their namespace in the destination list.
   const bound: SectionNameBinding[] = [];
@@ -70,7 +71,7 @@ export async function bindSectionNames(
       raw.node.children.every(n => n.kind === "element" || (n.kind === "text" && !/[^ \t\r\n]/.test(n.value))) &&
       raw.node.attributes.every(a => a.namespaceUri === "http://www.w3.org/2000/xmlns/" || (!a.namespaceUri && (a.local === "id" || a.local === "name"))) &&
       list.node.attributes.every(a => a.namespaceUri === "http://www.w3.org/2000/xmlns/");
-    bound.push({ ...binding, members: { listIndex: list.elementIndex, ids, ...(merge ? { removable } : {}) } });
+    bound.push({ ...binding, members: { listIndex: list.elementIndex, ids, ...(merge ? { removable } : {}), ...(profile === "split-v3" ? { split: true } : {}) } });
   }
   return position === inspection.slides.length ? bound : bindings;
 }

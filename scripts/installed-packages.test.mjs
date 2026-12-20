@@ -958,6 +958,15 @@ async function checkInstalledSectionNames(consumer, invoke) {
   assert.equal(merged.status, 0, merged.stdout + merged.stderr);
   assert.deepEqual(inspectBoundaries("merged.pptx", true).targets, [{ sectionGuid: ids[1], expected: [256, 257] }]);
   assert.deepEqual(await readFile(path.join(consumer, "merged.pptx")), await readFile(path.join(repoRoot, "tests/fixtures/section-impress/merge1-0.pptx")));
+  const split = invoke(["inspect", "merged.pptx", "--projection", "content", "--section-boundary-values", "--section-additions", "--json"]);
+  assert.equal(split.status, 0, split.stdout + split.stderr);
+  assert.equal(JSON.parse(split.stdout).sectionBoundaryEditCandidates.canInsert, true);
+  const splitRoot = path.join(repoRoot, "tests/fixtures/section-splits");
+  await cp(path.join(splitRoot, "plan-1.json"), path.join(consumer, "split.json"));
+  const saveSplit = invoke(["save", "merged.pptx", "split.pptx", "--mode", "edit", "--section-boundary-edits", "split.json", "--json"]);
+  assert.equal(saveSplit.status, 0, saveSplit.stdout + saveSplit.stderr);
+  assert.deepEqual(await readFile(path.join(consumer, "split.pptx")), await readFile(path.join(splitRoot, "edit-1.pptx")));
+  assert.deepEqual(inspectBoundaries("split.pptx").targets.map(s => s.expected), [[256], [257]]);
   assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", "Empty", "Conclusion"]);
   for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
     const { version, sourceSha256, targets } = candidates;

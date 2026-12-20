@@ -1,4 +1,4 @@
-import { analyzeSectionBoundaries, type SectionBoundaryEdit } from "./analyze-section-boundaries.js";
+import { analyzeSectionBoundaries, type SectionInsertion, type SectionBoundaryEdit } from "./analyze-section-boundaries.js";
 import type { SectionNameBinding } from "./section-name-bindings.js";
 import type { CustomDocumentProperty, NormalizedElement, NormalizedPresentation, NormalizedTextParagraph } from "@pptkit/core";
 import type { XmlTextEdit } from "../preservation/xml-text-source.js";
@@ -34,6 +34,7 @@ export interface TextEditAnalysis {
   readonly chartLabels?: readonly ChartLabelEditProposal[];
   /** Internal candidate only; no public profile authorizes order changes yet. */
   readonly chartOrders?: readonly ChartSeriesOrderProposal[];
+  readonly sectionAdditions?: readonly SectionInsertion[];
   readonly sectionSurvivors?: readonly SectionNameBinding[];
   readonly sectionBoundaries?: readonly SectionBoundaryEdit[];
   readonly sectionNames?: readonly { readonly binding: SectionNameBinding; readonly value?: string }[];
@@ -194,7 +195,7 @@ export async function analyzeTextEdits(
     sectionPaths.set(`${path}/name`, binding);
   }
   const sectionNames: NonNullable<TextEditAnalysis["sectionNames"]>[number][] = [];
-  const { aligned, sectionSurvivors, sectionBoundaries } = await analyzeSectionBoundaries(
+  const { aligned, sectionSurvivors, sectionBoundaries, sectionAdditions } = await analyzeSectionBoundaries(
     baseline, candidate, sectionBindings, maxChanges, charge, changes, diagnostics);
   let firstSlideNumber: TextEditAnalysis["firstSlideNumber"];
   const values: { left: unknown; right: unknown; path: string; owner?: { slideId: string; elementId?: string } }[] = [{ left: baseline, right: aligned, path: "" }];
@@ -398,7 +399,7 @@ export async function analyzeTextEdits(
       if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
     }
   }
-  const sectionPart = sectionNames[0]?.binding.source.part ?? sectionBoundaries[0]?.binding.source.part;
+  const sectionPart = sectionNames[0]?.binding.source.part ?? sectionBoundaries[0]?.binding.source.part ?? sectionAdditions[0]?.anchor.source.part;
   if (sectionPart) for (const guard of [...(visibilityGuardIndex.get(undefined) ?? []), ...(visibilityGuardIndex.get(sectionPart) ?? [])]) {
     await charge(1);
     if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
@@ -441,5 +442,5 @@ export async function analyzeTextEdits(
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
   const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-color" || binding.field.kind === "border-width" && binding.field.segmentOf);
-  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionSurvivors ? { sectionSurvivors } : {}), ...(sectionBoundaries.length ? { sectionBoundaries } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionSurvivors ? { sectionSurvivors } : {}), ...(sectionAdditions.length ? { sectionAdditions } : {}), ...(sectionBoundaries.length || sectionAdditions.length ? { sectionBoundaries } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

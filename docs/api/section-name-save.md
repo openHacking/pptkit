@@ -116,3 +116,36 @@ Keep at least one section, retain the relative order of surviving sections and p
 An editable `section.native-removal` finding identifies a plain wrapper with a direct list. A section containing unknown attributes, comments, processing instructions or nested extensions cannot be removed. A surviving section may retain its extensions. A candidate XML attribute or direct text containing a deleted GUID blocks the entire save, including matches in unrelated content and inactive compatibility branches. This conservative check recognizes dashed and compact GUIDs, case variants and single percent escapes. Binary parts other than declared PNG, JPEG, GIF, BMP or TIFF images also block removal. Application-specific encodings of references are outside the verified scope.
 
 The report counts each removal once and each changed surviving list once. A removal records `sectionRemoval.slideIds`, the optional original name, the original section path and its GUID. Other changes also use original section indices. On reimport the document-local IDs reflect new ordinals. Use the GUID in `report.sectionSources` to match a survivor across files.
+
+## Splitting sections
+
+Use `sectionSaveProfile: "split-v3"` to insert named sections into an existing writable partition. It includes merge-v2. This example moves all but the first slide of the first section into a new section.
+
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+const session = await importPptx(bytes, {
+  projection: "content",
+  sectionProjection: "collection-v2",
+  sectionSaveProfile: "split-v3",
+});
+try {
+  const [first, ...rest] = session.document.sections ?? [];
+  if (!first || first.slideIds.length < 2) throw new Error("Need two slides in the first section.");
+  session.document.setSections([
+    { ...first, slideIds: first.slideIds.slice(0, 1) },
+    { id: "closing", name: "R&D 中文", slideIds: first.slideIds.slice(1) },
+    ...rest,
+  ]);
+  const prepared = await session.prepareSave({ mode: "edit" });
+  if (prepared.status !== "ready") throw new Error(JSON.stringify(prepared.report));
+  const saved = await session.save(prepared.plan);
+  // Retain saved.bytes and reimport before the next edit.
+} finally {
+  session.dispose();
+}
+```
+
+Choose a unique new Core ID and a nonempty XML-compatible name. Duplicate names and empty member arrays are allowed. Keep at least one original section, preserve the relative order of survivors and include every original slide exactly once in presentation order. A `section.native-addition` finding indicates structural eligibility. Preparation rejects [derived GUIDs](pptx-exporter.md) that collide with original or new identities. The same conservative reference and opaque-part checks as for removals also guard new identities.
+
+Each insertion contributes one `sectionAddition` with the requested ID, derived GUID, name, ordered Core slide IDs and zero-based final index. Its path uses that final index. Changes to original sections still use their original indices, so paths alone can be ambiguous. Match identities by GUID after reimport. See [CLI v3](cli-save.md#splitting-sections).

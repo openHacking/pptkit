@@ -200,7 +200,7 @@
 | TODO | 子任务 | 交付与验收 | 额外依赖 |
 | --- | --- | --- | --- |
 | [ ] | IMP-03.4 文档属性 | [属性检查](../api/pptx-inspection.md#document-metadata-profile)已实现 core/extended/custom 的结构与标量读取；结构投影映射受 Core 类型约束的字段、聚合关键词和安全整数 revision。[混合语言关键词](../api/metadata-projection.md#structured-keywords)可显式映射，越界 revision 和复杂属性值仍不映射到 Core；[其余核心属性](../api/core-metadata-save.md#additional-core-properties)可显式投影和保存；复杂自定义值与其余扩展属性的完整保存仍待完成。继续验证缺省属性、重复身份、错误类型及 Strict/Transitional 样本；未知复杂值明确标记，不能扁平化后声称无损。 | IMP-02.3 |
-| [ ] | IMP-03.5 分节与演示文稿扩展 | [原生分节检查](../api/pptx-inspection.md#native-sections-and-presentation-extensions)已读取身份/页归属和未知扩展描述；[显式集合投影](../api/import-session.md#native-section-member-labels)映射独立 Core 身份及归属，默认仍仅映射页标签。[ADR 0067](../architecture/decisions/0067-native-section-authoring.md)定义作者集合和 fresh 原生输出；[PowerPoint 具名样本](../testing/authored-native-sections.md)已验证空节和保存重开。[分节边界写回](../api/section-name-save.md#moving-section-boundaries)已支持固定页序调整归属。支持[合并分节](../api/section-name-save.md#merging-sections)。新增、排序和 PowerPoint 重开待验证。 | IMP-03.2, IMP-07 |
+| [ ] | IMP-03.5 分节与演示文稿扩展 | [原生分节检查](../api/pptx-inspection.md#native-sections-and-presentation-extensions)已读取身份/页归属和未知扩展描述；[显式集合投影](../api/import-session.md#native-section-member-labels)映射独立 Core 身份及归属，默认仍仅映射页标签。[ADR 0067](../architecture/decisions/0067-native-section-authoring.md)定义作者集合和 fresh 原生输出；[PowerPoint 具名样本](../testing/authored-native-sections.md)已验证空节和保存重开。[分节边界写回](../api/section-name-save.md#moving-section-boundaries)已支持固定页序调整归属。支持[合并分节](../api/section-name-save.md#merging-sections)。已有分节可[新增与拆分](../api/section-name-save.md#splitting-sections)。首次创建、重排和 PowerPoint 重开仍待完成。 | IMP-03.2, IMP-07 |
 | [ ] | IMP-03.6 Core 导入与会话接线 | [显式结构投影](../api/import-session.md)已映射尺寸、部分元数据/聚合关键词/安全 revision、页序/隐藏状态及原生成员名称标签；显式内容投影另有直接备注正文，源身份与未知内容留在报告。原生分节集合、备注页/继承/完整元数据语义仍待完成。将已识别骨架及元数据映射到经验证的 Core 文档，源身份及未映射字段留在 Parser 会话；明确空演示文稿、无效尺寸和未知字段的处理。公开 Node/浏览器消费者覆盖修改、释放与重复导入，检查器返回结果不等同于可编辑文档。 | IMP-01.4, IMP-03.4, IMP-03.5 |
 | [ ] | IMP-07.3 保留状态的生命周期 | 区分可达共享资源、未知关系引用与真正孤立资源；复制/删除后的闭包重算有来源记录。多会话隔离、dispose、取消和预算释放均有验证，清理不能误删未知对象仍引用的资产。 | IMP-07.1, IMP-01.4 |
 | [ ] | IMP-09.5 保存计划并发与原子性 | 计划生成后继续编辑、同时准备多个计划、取消提交与失败重试分别定义结果；过期计划不可覆盖新状态，失败不部分提交。字节输出与 Node 文件替换分层验收，浏览器不引入文件系统依赖。 | IMP-09.1, IMP-01.4 |
@@ -565,6 +565,7 @@
 | [x] | IMP-03.5.8 固定页序的分节边界源保存 | [boundaries-v1](../api/section-name-save.md#moving-section-boundaries) 移动原始页引用，保留 GUID、空节、页序和未知扩展。支持同批改名、页码、显隐、文本及元数据。[三轮验证](execution-record.md#section-boundary-saves)覆盖双方言、浏览器和 PowerPoint 来源文件。原生应用重开与页重排仍开放。 | IMP-03.5.7.5 |
 | [x] | IMP-03.5.8.1 CLI 分节边界批量保存 | [独立清单](../api/cli-save.md#native-section-boundaries)按 GUID 和原始数字页 ID 校验源摘要、旧归属与完整页序。支持预演、混合保存和重开检查。[执行记录](execution-record.md#cli-section-boundaries) | IMP-03.5.8 |
 | [x] | IMP-03.5.9 固定页序的分节合并 | [merge-v2](../api/section-name-save.md#merging-sections) 与 [CLI v2](../api/cli-save.md#merging-sections) 支持删除空节及重新分配全部成员，保护未知扩展和残留引用。[七组三轮 Impress 验证](../testing/authored-native-sections.md#section-boundaries-and-merges-in-impress)保留身份及归属。PowerPoint 重开待验证。 | IMP-03.5.8.1 |
+| [x] | IMP-03.5.10 固定页序的新增与拆分分节 | [split-v3](../api/section-name-save.md#splitting-sections) 与 [CLI v3](../api/cli-save.md#splitting-sections) 支持插入空节、拆分和同批合并，至少保留一个原节。[三轮 Impress 另存](../testing/authored-native-sections.md#splitting-sections-in-impress)保留 GUID、名称与归属。 | IMP-03.5.9 |
 
 ### 文档属性与自定义值 — IMP-03.4
 

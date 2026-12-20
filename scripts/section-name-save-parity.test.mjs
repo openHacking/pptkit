@@ -394,3 +394,58 @@ test('native section boundary and merge samples agree across Node, Chromium and 
     }
   }
 });
+
+test('section splits reproduce three interleaved Impress rounds across Node, browser ESM and global builds', async t => {
+  execFileSync('python3', ['scripts/research/verify-section-splits.py']);
+  const dir = 'tests/fixtures/section-splits';
+  const paths = ['tests/fixtures/section-impress/merge1-0.pptx'];
+  const hashes = JSON.parse(await readFile(join(dir, 'sha256.json')));
+  for (let i = 1; i <= 3; i++) for (const stage of ['edit', 'office']) {
+    const name = `${stage}-${i}.pptx`, path = join(dir, name);
+    assert.equal(createHash('sha256').update(await readFile(path)).digest('hex'), hashes[name]);
+    paths.push(path);
+  }
+  const inspected = JSON.parse(execFileSync('python3', ['scripts/research/inspect-authored-sections.py', ...paths], { encoding: 'utf8' }));
+  const inputs = await Promise.all(paths.map(p => readFile(p)));
+  const replay = async (open, input, round) => {
+    const session = await open(new Uint8Array(input), { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'split-v3' });
+    try {
+      const doc = session.document, [first, second, , last] = doc.sections;
+      const [a, b] = doc.slides;
+      if (round === 1) doc.setSections([{ ...first, slideIds: [a.id] }, { id: 'closing', name: 'R&D 中文', slideIds: [b.id] }]);
+      if (round === 2) doc.setSections([{ id: 'intro', name: 'Opening', slideIds: [] }, first, { id: 'gap', name: 'R&D 中文', slideIds: [] }, second]);
+      if (round === 3) doc.setSections([first, { id: 'middle', name: 'Middle', slideIds: [a.id] }, last]);
+      const plan = await session.prepareSave({ mode: 'edit' });
+      if (plan.status !== 'ready') throw Error(JSON.stringify(plan.report));
+      return { bytes: [...(await session.save(plan.plan)).bytes], changes: plan.plan.report.changes };
+    } finally { session.dispose(); }
+  };
+  const page = await sectionPage(t);
+  const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${replay})`);
+  const expected = [
+    [['Empty', [256]], ['R&D 中文', [257]]],
+    [['Opening', []], ['Empty', [256]], ['R&D 中文', []], ['R&D 中文', [257]]],
+    [['Opening', []], ['Middle', [256]], ['R&D 中文', [257]]],
+  ];
+  for (let round = 1; round <= 3; round++) {
+    const n = round * 2, input = [...inputs[n - 2]];
+    const node = await replay(importPptx, input, round);
+    assert.deepEqual(Buffer.from(node.bytes), inputs[n - 1]);
+    for (const global of [false, true]) {
+      const actual = await page.evaluate(async ({ runner, input, round, global }) => {
+        const open = global ? PPTKit.importPptx : (await import('/pptx-parser/index.js')).importPptx;
+        return runner(open, input, round);
+      }, { runner, input, round, global });
+      assert.deepEqual(actual, node);
+    }
+    assert.deepEqual(inspected[n], inspected[n - 1]);
+    assert.deepEqual(inspected[n].map(s => [s.name, s.slides]), expected[round - 1]);
+    for (const { sectionAddition: added } of node.changes) if (added) assert.equal(inspected[n][added.index].id, added.guid);
+    const reopened = await importPptx(inputs[n], { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'split-v3' });
+    try {
+      assert.deepEqual(reopened.report.sectionSources.map(s => s.source.sourceObjectId), inspected[n].map(s => s.id));
+      const noop = await reopened.prepareSave({ mode: 'no-op' });
+      assert.deepEqual(Buffer.from((await reopened.save(noop.plan)).bytes), inputs[n]);
+    } finally { reopened.dispose(); }
+  }
+});

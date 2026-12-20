@@ -269,6 +269,18 @@ Copy the returned version `pptkit-section-boundary-edits-v2` and digest into the
 
 For the preceding sample, switch the version to v2 and change the first replacement from `[]` to `null`. Keep the second replacement as `[256]`. This merges the first section into the second. Use the same `--section-boundary-edits` dry run and save commands. Never rename and remove the same GUID together. At least one section must survive. References or opaque content can still block preparation even when the section was listed as removable.
 
+## Splitting sections
+
+Start with the [two-slide source](../../tests/fixtures/section-impress/merge1-0.pptx) as `source.pptx` and the [matching plan](../../tests/fixtures/section-splits/plan-1.json) as `plan.json`. This moves slide 257 into a new trailing section.
+
+```sh
+pptkit inspect source.pptx --projection content --section-boundary-values --section-additions --json
+pptkit save source.pptx edited.pptx --mode edit --section-boundary-edits plan.json --dry-run --json
+pptkit save source.pptx edited.pptx --mode edit --section-boundary-edits plan.json --json
+```
+
+Use the returned `pptkit-section-boundary-edits-v3` version and digest when `canInsert` is true. Supply the v2 `edits` array (possibly empty) and a nonempty `additions` array. Each addition supplies a unique zero-based final `index`, a new Core `id`, a nonempty `name` and ordered numeric source `slideIds`. The combined limit is 10,000 entries. The [empty-section plan](../../tests/fixtures/section-splits/plan-2.json) shows how final indices work independently of array order. The [mixed plan](../../tests/fixtures/section-splits/plan-3.json) removes two sections and inserts one. Each plan needs its own exact input. See the [Impress sequence](../testing/authored-native-sections.md#splitting-sections-in-impress) and [SDK constraints](section-name-save.md#splitting-sections).
+
 ## Native section names
 
 Use the [section name preservation profile](section-name-save.md) to rename existing native sections, including sections with no slides. First inspect the captured source.

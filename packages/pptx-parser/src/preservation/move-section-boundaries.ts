@@ -1,3 +1,4 @@
+import { escapeAttribute } from "./replace-xml-relationship-id.js";
 import { SECTION_NS } from "../presentation/sections.js";
 import type { XmlInspectionOptions } from "../types/xml.js";
 import { captureXmlTextSource, encodeXmlSource, XmlSourceEditError } from "./xml-text-source.js";
@@ -16,6 +17,7 @@ function conflict(): never {
 
 /** Attribute changes may precede this pass. They keep every raw element index stable. */
 export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly SectionBoundary[],
+  additions: readonly { sectionIndex: number; listIndex: number; append: boolean; guid: string; name: string; slideIds: readonly string[] }[],
   options: XmlInspectionOptions & { maxOutputBytes: number }, checkpoint: () => Promise<void>): Promise<Uint8Array> {
   const xml = await captureXmlTextSource(bytes, options);
   try {
@@ -23,7 +25,7 @@ export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly S
     const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
     let size = bytes.length;
     const references = new Map<string, string>();
-    const patches: { start: number; end: number; index: number; edit: SectionBoundary; expand?: string }[] = [];
+    const patches: { start: number; end: number; index: number; edit: Pick<SectionBoundary, "before" | "after">; expand?: string; open?: string; close?: string }[] = [];
     for (const edit of edits) {
       const { listIndex, sectionIndex, before } = edit;
       const list = xml.elements[listIndex - 1];
@@ -55,12 +57,29 @@ export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly S
         }
       }
     }
+    for (const item of additions) {
+      await checkpoint();
+      const section = xml.elements[item.sectionIndex - 1], list = xml.elements[item.listIndex - 1];
+      if (section?.namespaceUri !== SECTION_NS || section.local !== "section" || list?.parentElementIndex !== item.sectionIndex ||
+          list.namespaceUri !== SECTION_NS || list.local !== "sldIdLst") conflict();
+      // A prefix declared on the old list need not be in scope at its sibling.
+      const prefix = list.name.slice(0, -"sldIdLst".length);
+      const ns = prefix ? "xmlns:" + prefix.slice(0, -1) : "xmlns";
+      const open = `<${prefix}section ${ns}="${SECTION_NS}" id="${item.guid}" name="${escapeAttribute(item.name)}"><${list.name}>`;
+      const close = `</${list.name}></${prefix}section>`;
+      size += encoding === "utf-8" ? new TextEncoder().encode(open + close).length : (open.length + close.length) * 2;
+      if (size > options.maxOutputBytes) throw new XmlSourceEditError("xml-edit-limit-exceeded", "Section insertion exceeds maxOutputBytes.");
+      const start = item.append ? section.outerEnd : section.outerStart;
+      patches.push({ start, end: start, index: 0, edit: { before: [], after: item.slideIds }, open, close });
+    }
+    if (additions.length) patches.sort((a, b) => a.start - b.start || a.end - b.end);
     let cursor = 0;
     const chunks: string[] = [];
-    for (const { start, end, index, edit, expand } of patches) {
+    for (const { start, end, index, edit, expand, open, close } of patches) {
       await checkpoint();
       if (start < cursor) conflict();
       chunks.push(text.slice(cursor, start));
+      if (open) chunks.push(open);
       if (expand) {
         const extra = `</${expand}>`;
         size += encoding === "utf-8" ? new TextEncoder().encode(extra).length - 1 : (extra.length - 1) * 2;
@@ -76,6 +95,7 @@ export async function moveSectionBoundaries(bytes: Uint8Array, edits: readonly S
         references.delete(id);
       }
       if (expand) chunks.push(`</${expand}>`);
+      if (close) chunks.push(close);
       cursor = end;
     }
     if (references.size) conflict();

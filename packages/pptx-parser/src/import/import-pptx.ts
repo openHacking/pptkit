@@ -159,8 +159,8 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
     throw new TypeError("Table cell fill preservation requires solid-rgb-v1 with text-runs-v3 content projection.");
   }
-  if (sectionSaveProfile !== undefined && ((sectionSaveProfile !== "boundaries-v1" && sectionSaveProfile !== "merge-v2") || sectionNameSaveProfile !== undefined))
-    throw new TypeError("Use boundaries-v1 or merge-v2 without a separate sectionNameSaveProfile.");
+  if (sectionSaveProfile !== undefined && ((sectionSaveProfile !== "boundaries-v1" && sectionSaveProfile !== "merge-v2" && sectionSaveProfile !== "split-v3") || sectionNameSaveProfile !== undefined))
+    throw new TypeError("Use boundaries-v1, merge-v2 or split-v3 without a separate sectionNameSaveProfile.");
   if (sectionNameSaveProfile !== undefined || sectionSaveProfile) {
     const incompatible = [descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, customPropertySaveProfile, chartEditSaveProfile,
       pictureEditSaveProfile, masterArtwork, diagramPreview, mediaPreview, audioProjection, videoProjection, customDecimalProjection, customCurrencyProjection];
@@ -201,7 +201,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const currency = customCurrencyProjection ? await projectCurrencies(context, checkpoint) : undefined;
     const currencyValues = currency?.values;
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
-    const sectionNames = sectionNameSaveProfile || sectionSaveProfile ? await bindSectionNames(context, inspection, checkpoint, !!sectionSaveProfile, sectionSaveProfile === "merge-v2") : undefined;
+    const sectionNames = sectionNameSaveProfile || sectionSaveProfile ? await bindSectionNames(context, inspection, checkpoint, sectionSaveProfile) : undefined;
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames, properties);
     const uniformColors = tableCellBorderColorSaveProfile === "perimeter-rgb-v3";
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile

@@ -2982,3 +2982,66 @@ test('CLI section merges distinguish empty lists from removals and reproduce the
   assert.deepEqual(empty.targets.map(s => s.expected), [[], [256], [257]]);
   assert.equal((await runCliAsync(['inspect', 'source.pptx', ...sectionFlags, '--section-removals'], f.options)).exitCode, 2);
 });
+
+test('CLI section splits replay three Impress inputs with dry runs and exact saved packages', async t => {
+  const root = new URL('../../../tests/fixtures/section-splits/', import.meta.url);
+  const flags = [...boundaryFlags, '--section-additions'];
+  for (let round = 1; round <= 3; round++) {
+    const bytes = await readFile(new URL(round === 1 ? '../section-impress/merge1-0.pptx' : `office-${round - 1}.pptx`, root));
+    const f = await fixture(t, bytes);
+    const inspect = async file => {
+      const result = await runCliAsync(['inspect', file, ...flags], f.options);
+      assert.equal(result.exitCode, 0, result.output);
+      return decode(result).sectionBoundaryEditCandidates;
+    };
+    const candidates = await inspect('source.pptx');
+    assert.equal(candidates.version, 'pptkit-section-boundary-edits-v3');
+    assert.equal(candidates.canInsert, true);
+    const manifest = JSON.parse(await readFile(new URL(`plan-${round}.json`, root)));
+    assert.equal(candidates.sourceSha256, manifest.sourceSha256);
+    await writeFile(path.join(f.directory, 'split.json'), JSON.stringify(manifest));
+    const args = ['save', 'source.pptx', 'split.pptx', '--mode', 'edit', '--section-boundary-edits', 'split.json', '--json'];
+    const dry = await runCliAsync([...args, '--dry-run'], f.options);
+    assert.equal(dry.exitCode, 0, dry.output);
+    await assert.rejects(readFile(path.join(f.directory, 'split.pptx')), { code: 'ENOENT' });
+    const saved = await runCliAsync(args, f.options);
+    assert.equal(saved.exitCode, 0, saved.output);
+    const changes = decode(saved).report.changes;
+    assert.deepEqual(changes, decode(dry).report.changes);
+    const additions = changes.flatMap(c => c.sectionAddition ?? []);
+    assert.equal(additions.length, manifest.additions.length);
+    assert.deepEqual(await readFile(path.join(f.directory, 'split.pptx')), await readFile(new URL(`edit-${round}.pptx`, root)));
+    const reopened = await inspect('split.pptx');
+    for (const added of additions) {
+      const input = manifest.additions.find(item => item.id === added.id);
+      assert.equal(input.index, added.index);
+      assert.deepEqual(reopened.targets[added.index], { sectionGuid: added.guid, expected: input.slideIds });
+    }
+  }
+});
+
+test('CLI section additions reject unsupported versions, conflicts, stale inputs and missing assignments', async t => {
+  const f = await fixture(t, mixedSectionBytes());
+  const c = decode(await runCliAsync(['inspect', 'source.pptx', ...boundaryFlags, '--section-additions'], f.options)).sectionBoundaryEditCandidates;
+  const input = { index: 0, id: 'first', name: 'First', slideIds: [] };
+  const plan = { ...editManifest(c, []), additions: [input] };
+  const args = ['save', 'source.pptx', 'blocked.pptx', '--mode', 'edit', '--section-boundary-edits', 'split.json', '--json'];
+  for (const [update, reason] of [
+    [{ version: 'pptkit-section-boundary-edits-v2' }, 'invalid'], [{ sourceSha256: '0'.repeat(64) }, 'source-mismatch'],
+    [{ additions: [] }, 'invalid'], [{ additions: [input, { ...input, index: 1 }] }, 'invalid'],
+    [{ additions: [input, { ...input, id: 'second' }] }, 'invalid'],
+    ...[{ index: -1 }, { index: 1.5 }, { name: '' }, { slideIds: ['256'] }, { id: '' }, { guid: 'injected' }]
+      .map(fields => [{ additions: [{ ...input, ...fields }] }, 'invalid']),
+    [{ additions: [{ ...input, index: 4 }] }, 'addition'], [{ additions: [{ ...input, id: 'source-section-1' }] }, 'addition'],
+    [{ additions: [{ ...input, slideIds: [300] }] }, 'order'],
+    [{ edits: c.targets.map(target => ({ ...target, replacement: null })) }, 'removal'],
+  ]) {
+    await writeFile(path.join(f.directory, 'split.json'), JSON.stringify({ ...plan, ...update }));
+    const result = await runCliAsync(args, f.options);
+    assert.equal(result.exitCode, 3, result.output);
+    assert.equal(decode(result).error.code, 'section-boundary-edits-' + reason);
+    await assert.rejects(readFile(path.join(f.directory, 'blocked.pptx')), { code: 'ENOENT' });
+  }
+  for (const flags of [sectionFlags, [...boundaryFlags, '--section-removals']])
+    assert.equal((await runCliAsync(['inspect', 'source.pptx', ...flags, '--section-additions'], f.options)).exitCode, 2);
+});

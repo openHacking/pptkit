@@ -30,7 +30,7 @@ export async function editXmlTextAttribute(input: Uint8Array, request: OptionalA
   return replaceXmlAttribute(input, request, options, "text-optional");
 }
 
-function validXmlCharacters(value: string): boolean {
+export function validXmlCharacters(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0)!;
     if (code !== 9 && code !== 10 && code !== 13 && (code < 32 || code >= 0xD800 && code <= 0xDFFF || code === 0xFFFE || code === 0xFFFF)) return false;
@@ -38,7 +38,7 @@ function validXmlCharacters(value: string): boolean {
   return true;
 }
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;').replaceAll('\t', '&#x9;').replaceAll('\n', '&#xA;').replaceAll('\r', '&#xD;');
 }
 

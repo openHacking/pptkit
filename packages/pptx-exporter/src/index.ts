@@ -1,3 +1,4 @@
+export { deriveSectionGuid } from "./generation/section-guids.js";
 export { orientJpegCrop } from "./assets/orient-jpeg-crop.js";
 export { inspectJpegExifOrientation } from "./assets/inspect-jpeg-exif.js";
 export { inspectJpegIcc } from "./assets/inspect-jpeg-icc.js";

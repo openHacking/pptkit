@@ -83,3 +83,15 @@ The [independent verifier](../../scripts/research/verify-section-impress.py) che
 python3 scripts/research/verify-section-impress.py
 python3 scripts/research/verify-section-impress.py --soffice /path/to/soffice
 ```
+
+## Splitting sections in Impress
+
+LibreOfficeDev 26.8.0.0.alpha0 (2c87e51eeaa2b413ff4ae097b2705eea1995d8e5) saved each [CLI v3](../api/cli-save.md#splitting-sections) output with the Impress Office Open XML filter in a fresh headless profile. Each next plan binds to the preceding retained Impress file. All three resaves retained names, GUIDs, empty lists and ordered numeric membership. PowerPoint reopening of these edits remains unverified.
+
+| Input | Plan | PPTKit | Impress | Result |
+| --- | --- | --- | --- | --- |
+| [Seed](../../tests/fixtures/section-impress/merge1-0.pptx) | [Split](../../tests/fixtures/section-splits/plan-1.json) | [Edit 1](../../tests/fixtures/section-splits/edit-1.pptx) | [Save 1](../../tests/fixtures/section-splits/office-1.pptx) | Slide 256 stays in Empty and 257 moves to R&D 中文. |
+| Save 1 | [Insert](../../tests/fixtures/section-splits/plan-2.json) | [Edit 2](../../tests/fixtures/section-splits/edit-2.pptx) | [Save 2](../../tests/fixtures/section-splits/office-2.pptx) | Empty Opening and a second R&D 中文 appear at indices 0 and 2. |
+| Save 2 | [Replace](../../tests/fixtures/section-splits/plan-3.json) | [Edit 3](../../tests/fixtures/section-splits/edit-3.pptx) | [Save 3](../../tests/fixtures/section-splits/office-3.pptx) | Middle takes slide 256 from the removed pair. Opening and the final R&D 中文 survive. |
+
+Run `python3 scripts/research/verify-section-splits.py` for [hashes](../../tests/fixtures/section-splits/sha256.json), ZIP payloads and independent XML checks. Append `--soffice /path/to/soffice` to resave each retained edit independently. Fresh Impress files may have different ZIP hashes. [CLI tests](../../packages/cli/test/commands.test.mjs) replay the bound manifests and [browser parity](../../scripts/section-name-save-parity.test.mjs) exercises the SDK.

@@ -259,3 +259,95 @@ test('opaque binary parts prevent a section removal with unverifiable references
     assert.ok(plan.report.diagnostics.some(d => d.code === 'save-section-reference-unknown'), JSON.stringify(plan.report));
   } finally { session.dispose(); }
 });
+
+const split = { ...options, sectionSaveProfile: 'split-v3' };
+for (const strict of [false, true]) test(`insert sections at both ends and between original siblings without rewriting their extensions, strict=${strict}`, async () => {
+  const f = fixture(strict), original = f.parts[part], input = encodeStructure(f);
+  const session = await importPptx(input, split);
+  try {
+    assert.ok(session.report.findings.some(f => f.feature === 'section.native-addition' && f.tier === 'editable'));
+    const doc = session.document, [a, b, c] = doc.sections;
+    const name = '同名 😀 & <"\'>\r\n\t';
+    doc.setSections([{ id: 'start', name, slideIds: [ids[0]] }, { ...a, slideIds: [] },
+      { id: 'gap-a', name: 'Same', slideIds: [] }, { id: 'gap-b', name: 'Same', slideIds: [] },
+      b, { ...c, slideIds: [], name: 'Finish' }, { id: 'end', name, slideIds: [ids[1]] }]);
+    const prepared = await session.prepareSave({ mode: 'edit' });
+    assert.equal(prepared.status, 'ready', JSON.stringify(prepared.report));
+    const additions = prepared.plan.report.changes.flatMap(c => c.sectionAddition ?? []);
+    assert.deepEqual(additions.map(a => a.index), [0, 2, 3, 6]);
+    const bytes = (await session.save(prepared.plan)).bytes;
+    const inspected = (await inspectPptx(bytes)).sectionList.sections;
+    assert.deepEqual(inspected.map(s => s.id), [additions[0].guid, SECTION_IDS[0], additions[1].guid, additions[2].guid, SECTION_IDS[1], SECTION_IDS[2], additions[3].guid]);
+    assert.deepEqual(inspected.map(s => s.name), doc.sections.map(s => s.name));
+    const after = readGeneratedZip(bytes);
+    const main = after.get(part).toString();
+    assert.ok(main.includes(extension));
+    assert.ok(main.includes("<s:sldId id='300'/>"));
+    assert.ok(main.includes('<s:sldId id="256"></s:sldId>'));
+    assert.equal(main.slice(0, main.indexOf('<s:sectionLst>')), original.slice(0, original.indexOf('<s:sectionLst>')));
+    for (const [key, value] of readGeneratedZip(input)) if (key !== part) assert.deepEqual(after.get(key), value);
+    const reopened = await importPptx(bytes, split);
+    try {
+      assert.deepEqual(reopened.document.sections.map(s => s.slideIds), doc.sections.map(s => s.slideIds));
+      assert.ok(reopened.report.findings.some(f => f.feature === 'section.native-addition'));
+    } finally { reopened.dispose(); }
+    doc.setSections([a, b, c]);
+    await assert.rejects(session.save(prepared.plan), e => e.code === 'save-snapshot-stale');
+  } finally { session.dispose(); }
+});
+
+test('split sections require a safe partition, stable GUIDs and explicit authority', async () => {
+  const added = { id: 'closing', name: 'New', slideIds: [] };
+  const guid = '{DD1EA3E6-7628-8984-9C20-80C6C64ECD13}';
+  for (const [profile, rewrite, expected] of [
+    [merge, xml => xml, 'save-edit-unsupported'],
+    [split, xml => xml.replace(SECTION_IDS[0], guid), 'save-edit-unsupported'],
+    [split, xml => xml.replace('Opening', guid.toLowerCase()), 'save-section-guid-conflict'],
+  ]) {
+    const f = withSections(structureFixture());
+    f.parts[part] = rewrite(f.parts[part]);
+    const session = await importPptx(encodeStructure(f), profile);
+    try {
+      session.document.setSections([...session.document.sections, added]);
+      const result = await session.prepareSave({ mode: 'edit' });
+      assert.equal(result.status, 'blocked');
+      assert.ok(result.report.diagnostics.some(d => d.code === expected), JSON.stringify(result.report));
+    } finally { session.dispose(); }
+  }
+  const bytes = encodeStructure(withSections(structureFixture()));
+  const session = await importPptx(bytes, split);
+  try {
+    const doc = session.document, [a, b, c] = doc.sections;
+    for (const sections of [
+      [a, b, c, { ...added, name: undefined }], [a, b, c, { ...added, name: '' }], [a, b, c, { ...added, name: '\u0000' }],
+      [{ ...added, slideIds: ids }], [b, a, added, c], [added, b, c], [{ ...a, slideIds: [] }, b, c, { ...added, slideIds: [ids[0]] }],
+    ]) {
+      doc.setSections(sections);
+      assert.equal((await session.prepareSave({ mode: 'edit' })).status, 'blocked');
+    }
+  } finally { session.dispose(); }
+  const limited = await importPptx(bytes, { ...split, sessionLimits: { maxSaveChanges: 1 } });
+  try {
+    limited.document.setSections([...limited.document.sections, added, { ...added, id: 'two' }]);
+    await assert.rejects(limited.prepareSave({ mode: 'edit' }), e => e.code === 'save-limit-exceeded');
+  } finally { limited.dispose(); }
+});
+
+test('new section wrappers bind a list-local namespace and retain UTF-16 byte order', async () => {
+  const f = withSections(structureFixture());
+  const ns = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
+  const xml = f.parts[part].replaceAll('<s:sldIdLst>', `<m:sldIdLst xmlns:m="${ns}">`).replaceAll('</s:sldIdLst>', '</m:sldIdLst>').replaceAll('<s:sldId ', '<m:sldId ');
+  f.parts[part] = Buffer.from('\uFEFF' + xml, 'utf16le').swap16();
+  const session = await importPptx(encodeStructure(f), split);
+  try {
+    const doc = session.document, [a, b, c] = doc.sections;
+    doc.setSections([a, { id: 'new', name: '🍀', slideIds: c.slideIds }, b, { ...c, slideIds: [] }]);
+    const prepared = await session.prepareSave({ mode: 'edit' });
+    assert.equal(prepared.status, 'ready', JSON.stringify(prepared.report));
+    const bytes = (await session.save(prepared.plan)).bytes;
+    const main = readGeneratedZip(bytes).get(part).swap16().toString('utf16le');
+    assert.ok(main.startsWith('\uFEFF'));
+    assert.ok(main.includes(`<m:section xmlns:m="${ns}"`));
+    assert.deepEqual((await inspectPptx(bytes)).sectionList.sections[1].slides.map(s => s.id), [256]);
+  } finally { session.dispose(); }
+});

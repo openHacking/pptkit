@@ -3,7 +3,9 @@ import type { GeneratePptxOptions } from "../types/export.js";
 
 const guidPattern = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/u;
 
-function derivedSectionGuid(sectionId: string): string {
+/** Stable native identity for a Core section without a source override. */
+export function deriveSectionGuid(sectionId: string): string {
+  if (typeof sectionId !== "string" || !sectionId || sectionId.length > 1024) throw new TypeError("Invalid section ID.");
   let first = 0xcbf29ce484222325n;
   let second = 0x84222325cbf29ce4n;
   const mask = 0xffffffffffffffffn;
@@ -38,7 +40,7 @@ export function planSectionGuids(sections: readonly PresentationSection[] = [], 
   }
   const guids = new Map<string, string>(), used = new Set<string>();
   for (const { id } of sections) {
-    const guid = captured.get(id) ?? derivedSectionGuid(id);
+    const guid = captured.get(id) ?? deriveSectionGuid(id);
     if (used.has(guid)) throw new Error("Native section GUID collision");
     used.add(guid);
     guids.set(id, guid);

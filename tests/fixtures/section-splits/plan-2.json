@@ -1,0 +1,19 @@
+{
+  "version": "pptkit-section-boundary-edits-v3",
+  "sourceSha256": "848a006f4c566f1674ca18f5a5984f3cdfc75efeaf366e81d85edd0ff3037f77",
+  "edits": [],
+  "additions": [
+    {
+      "index": 2,
+      "id": "gap",
+      "name": "R&D 中文",
+      "slideIds": []
+    },
+    {
+      "index": 0,
+      "id": "intro",
+      "name": "Opening",
+      "slideIds": []
+    }
+  ]
+}

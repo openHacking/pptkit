@@ -2,6 +2,10 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Native section splits
+
+IMP-03.5.10 adds [split-v3](../api/section-name-save.md#splitting-sections) and [CLI v3](../api/cli-save.md#splitting-sections). [Parser tests](../../packages/pptx-parser/test/section-boundaries.test.mjs) check source identity, ordering, collisions and mixed operations. [Three Impress resaves](../testing/authored-native-sections.md#splitting-sections-in-impress) retained names, GUIDs and membership through a split, two empty insertions and a combined merge and insertion. PowerPoint reopening remains unverified.
+
 ## Native section merges
 
 IMP-03.5.9 adds [merge-v2](../api/section-name-save.md#merging-sections) and [CLI v2](../api/cli-save.md#merging-sections). [Parser tests](../../packages/pptx-parser/test/section-boundaries.test.mjs) cover three merges in both dialects, removal of empty sections, mixed renames, UTF-16, stale plans, limits, opaque parts, unknown wrapper markup, residual GUID references and order violations. [CLI tests](../../packages/cli/test/commands.test.mjs) distinguish empty lists from explicit removal, reject conflicting names and reproduce all three merge inputs. [Installed consumers](../../scripts/installed-packages.test.mjs) check the surviving GUID after reopening. [Impress evidence](../testing/authored-native-sections.md#section-boundaries-and-merges-in-impress) covers a control, three boundary moves and three merges. PowerPoint reopening remains unverified.

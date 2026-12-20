@@ -1,0 +1,28 @@
+{
+  "version": "pptkit-section-boundary-edits-v3",
+  "sourceSha256": "e8c2233e5b89357eee76f11e677d69ccfe1a1c9eb590c91f2347f05d95f598b4",
+  "edits": [
+    {
+      "sectionGuid": "{904FEFB3-D01C-82AE-B51E-1AEA66183C25}",
+      "expected": [
+        256
+      ],
+      "replacement": null
+    },
+    {
+      "sectionGuid": "{D4F05718-FAB6-82EF-ACE8-47F7399F49C8}",
+      "expected": [],
+      "replacement": null
+    }
+  ],
+  "additions": [
+    {
+      "index": 1,
+      "id": "middle",
+      "name": "Middle",
+      "slideIds": [
+        256
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "version": "pptkit-section-boundary-edits-v3",
+  "sourceSha256": "110b44ebf91e8edfe1951c360b287bcf15f679f0806eb156842315db38a4c873",
+  "edits": [
+    {
+      "sectionGuid": "{904FEFB3-D01C-82AE-B51E-1AEA66183C25}",
+      "expected": [
+        256,
+        257
+      ],
+      "replacement": [
+        256
+      ]
+    }
+  ],
+  "additions": [
+    {
+      "index": 1,
+      "id": "closing",
+      "name": "R&D 中文",
+      "slideIds": [
+        257
+      ]
+    }
+  ]
+}

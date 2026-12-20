@@ -95,7 +95,7 @@ export async function prepareTextCandidate(
       orderClosureBytes += graph.expandedBytes; orderClosureWork += graph.workUnits + graph.relationships.length + 1;
       if (orderClosureBytes > limits.maxSaveValidationBytes || orderClosureWork > limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Chart order relationship scans exceed the shared validation budget.");
     }
-    const sectionPart = analysis.sectionNames?.[0]?.binding.source.part ?? analysis.sectionBoundaries?.[0]?.binding.source.part;
+    const sectionPart = analysis.sectionNames?.[0]?.binding.source.part ?? analysis.sectionBoundaries?.[0]?.binding.source.part ?? analysis.sectionAdditions?.[0]?.anchor.source.part;
     const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.tableScalars ?? []).map(item => item.binding.source.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
     await checkpoint();
     if (closure.findings.length) return { diagnostics: closure.findings.map(finding => ({
@@ -121,7 +121,7 @@ export async function prepareTextCandidate(
           message: "Table scalar edits require complete source relationship coverage and one raw presentation slide owner." }] };
       }
     }
-    const original = await readOpcSource(source, options, false, true);
+    const original = await readOpcSource(source, options, !!analysis.sectionAdditions, true);
     const partByName = new Map(original.inspection.parts.map(part => [part.name, part]));
     const replacements: { name: string; bytes: Uint8Array }[] = [];
     const replacementByName = new Map<string, { name: string; bytes: Uint8Array }>();
@@ -289,6 +289,8 @@ export async function prepareTextCandidate(
           changed.bytes = await moveSectionBoundaries(changed.bytes, analysis.sectionBoundaries.map(({ binding, after, remove }) => ({
             ...(remove ? { remove } : {}),
             sectionIndex: binding.source.elementIndex, listIndex: binding.members!.listIndex, before: binding.members!.ids, after,
+          })), (analysis.sectionAdditions ?? []).map(({ anchor, append, section }) => ({
+            sectionIndex: anchor.source.elementIndex, listIndex: anchor.members!.listIndex, append, ...section,
           })), xmlOptions, checkpoint);
         }
         replacementBytes += changed.bytes.length;
@@ -460,18 +462,25 @@ export async function prepareTextCandidate(
     const currency = currencySave ? await projectCurrencies(context, checkpoint) : undefined;
     const decimal = decimalSave ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
     if (sectionPart) {
-      const rebound = new Map((await bindSectionNames(context, inspection, checkpoint, !!analysis.sectionBoundaries)).map(binding => [binding.index, binding]));
+      const rebound = new Map((await bindSectionNames(context, inspection, checkpoint, analysis.sectionBoundaries ? "boundaries-v1" : undefined)).map(binding => [binding.index, binding]));
       await verifySections(analysis, rebound, checkpoint);
       if (analysis.sectionSurvivors) {
         const deleted = analysis.sectionBoundaries!.filter(edit => edit.remove).map(edit => edit.binding.source.sourceObjectId);
-        const issue = await findSectionReference(deleted, context.rawXml, context.partInventory, checkpoint, bytes => {
+        const charge = (bytes: number) => {
           descriptionValidationBytes += bytes;
           descriptionValidationWork += bytes * 3;
           if (descriptionValidationBytes + chart.validationBytes + compared.before.expandedBytes + compared.after.expandedBytes > limits.maxSaveValidationBytes ||
               descriptionValidationWork + chart.validationWork + compared.workUnits > limits.maxSaveValidationWork)
             throw new PptxImportError("save-limit-exceeded", "Section reference inspection exceeds the shared validation budget.");
-        });
-        if (issue) return { diagnostics: [issue] };
+        };
+        if (deleted.length) {
+          const issue = await findSectionReference(deleted, context.rawXml, context.partInventory, checkpoint, charge);
+          if (issue) return { diagnostics: [issue] };
+        }
+        if (analysis.sectionAdditions) {
+          const issue = await findSectionReference(analysis.sectionAdditions.map(a => a.section.guid), original.xml, original.inspection.parts, checkpoint, charge, true);
+          if (issue) return { diagnostics: [issue] };
+        }
       }
     }
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection, undefined, properties);

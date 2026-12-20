@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 
 import { createPresentation } from "@pptkit/core";
-import { generatePptx } from "../dist/index.js";
+import { deriveSectionGuid, generatePptx } from "../dist/index.js";
 import { generatePptx as generateNodePptx, writePptx } from "../dist/node.js";
 
 function readZipEntries(input) {
@@ -419,4 +419,14 @@ test('aggregate keyword export is explicit, escaped and isolated from subsequent
   await assert.rejects(generatePptx(doc, { keywordMode: 'silent' }), TypeError);
   const plain = createPresentation({ metadata: { keywords: ['alpha', 'beta'] } });
   assert.deepEqual(await generatePptx(plain, { keywordMode: 'aggregate' }), await generatePptx(plain));
+});
+
+test("section GUID derivation agrees with fresh export", async () => {
+  for (const id of [null, 42, "", "a".repeat(1025)]) assert.throws(() => deriveSectionGuid(id), TypeError);
+  const doc = createPresentation();
+  const slide = doc.addSlide();
+  doc.setSections([{ id: "closing", name: "Closing", slideIds: [slide.id] }]);
+  const main = readZipEntries((await generatePptx(doc)).bytes).get("ppt/presentation.xml").toString();
+  assert.equal(deriveSectionGuid("closing"), "{DD1EA3E6-7628-8984-9C20-80C6C64ECD13}");
+  assert.ok(main.includes(deriveSectionGuid("closing")));
 });
