@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 import { createPresentation } from '../packages/core/dist/index.js';
 import { generatePptx } from '../packages/pptx-exporter/dist/index.js';
-import { assessPptxCurrencyText, assessPptxCurrencyNumber, importPptx, inspectPptxOpaqueCustomProperties } from '../packages/pptx-parser/dist/index.js';
+import { assessPptxCurrencyText, assessPptxCurrencyNumber, importPptx, inspectPptxPartTitles, inspectPptxOpaqueCustomProperties } from '../packages/pptx-parser/dist/index.js';
 import { metadataFixture, encodeMetadata, custom } from '../packages/pptx-parser/test/metadata-fixture.mjs';
 import { shape, body } from '../packages/pptx-parser/test/content-fixture.mjs';
 
@@ -410,6 +410,8 @@ test('custom property authoring and import agree across Node, browser ESM and gl
   mixedCurrency.parts['deck/z.xml'] = mixedCurrency.p('sld', `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name="Root"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shape({ id: '2', txBox: true, text: body() })}</p:spTree></p:cSld>`, `xmlns:a="${mixedCurrency.A}" show="0"`);
   const mixedCurrencyInput = [...encodeMetadata(mixedCurrency)], expectedMixedCurrency = await exerciseMixedCurrency({ importPptx }, mixedCurrencyInput);
   const currencyInput = [...await readFile('tests/fixtures/custom-currency-source.pptx')];
+  const titleInput = [...await readFile('tests/fixtures/authored-native-sections-powerpoint.pptx')];
+  const expectedTitles = await inspectPptxPartTitles(new Uint8Array(titleInput));
   const expectedOpaque = await inspectPptxOpaqueCustomProperties(new Uint8Array(currencyInput));
   const expectedCurrencySave = await exerciseCurrencySave({ importPptx }, currencyInput);
   const nodeCurrencySession = await importPptx(new Uint8Array(currencyInput), { projection: 'content', customCurrencyProjection: 'exact-v1' });
@@ -476,6 +478,11 @@ test('custom property authoring and import agree across Node, browser ESM and gl
       try { return session.document.metadata.customProperties; } finally { session.dispose(); }
     }, { format, input: currencyInput });
     assert.deepEqual(actualCurrencyProjection, expectedCurrencyProjection);
+    const actualTitles = await page.evaluate(async ({ format, input }) => {
+      const api = format === 'global' ? PPTKit : await import('@pptkit/pptx-parser');
+      return api.inspectPptxPartTitles(new Uint8Array(input));
+    }, { format, input: titleInput });
+    assert.deepEqual(actualTitles, expectedTitles);
     const actualOpaque = await page.evaluate(async ({ format, input }) => {
       const api = format === 'global' ? PPTKit : await import('@pptkit/pptx-parser');
       return api.inspectPptxOpaqueCustomProperties(new Uint8Array(input));

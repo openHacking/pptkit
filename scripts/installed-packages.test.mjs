@@ -824,6 +824,12 @@ test("packed packages work in an isolated npm consumer through every declared en
 });
 
 async function checkInstalledMetadataEdits(consumer, invoke) {
+  await cp(path.join(repoRoot, "tests/fixtures/authored-native-sections-powerpoint.pptx"), path.join(consumer, "titles.pptx"));
+  const titles = invoke(["inspect", "titles.pptx", "--part-titles", "--json"]);
+  assert.equal(titles.status, 0, titles.stderr);
+  const inventory = JSON.parse(titles.stdout).partTitles;
+  assert.equal(inventory.pairing, "matched");
+  assert.deepEqual(inventory.titles.items, ["PPTKit", "PowerPoint 演示文稿", "PowerPoint 演示文稿"]);
   const initialProperties = { manager: "Owner", identifier: "0007", version: "01.00", lastPrintedAt: "2024-02-29T12:34:56.123Z" };
   await writeFile(path.join(consumer, "properties.json"), JSON.stringify({
     version: "pptkit-authoring-v1", presentation: { metadata: initialProperties }, slides: [{}],

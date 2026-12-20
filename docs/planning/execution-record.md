@@ -2,6 +2,12 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Part title inventory
+
+IMP-03.4.1.5 exposes [heading pairs and part titles](../api/part-titles.md) through Parser and JSON inspection. The [Parser tests](../../packages/pptx-parser/test/part-titles.test.mjs) cover five risks. Localized labels and duplicate titles survive in PowerPoint order. Inactive compatibility branches stay hidden. Invalid counts and malformed members cannot create a false match. Actual entries and text share limits across vectors. Both dialects preserve the exact package on no-op save and the original vectors after a manager edit.
+
+[Browser parity](../../scripts/custom-properties-browser-parity.test.mjs) compares the PowerPoint fixture with Node, and the [installed CLI](../../scripts/installed-packages.test.mjs) reads its three titles. [CLI tests](../../packages/cli/test/commands.test.mjs) check explicit disclosure and output limits. IMP-03 remains open for wider metadata and preservation work.
+
 ## Descriptive extended properties
 
 IMP-03.4.1.4 adds [manager and template labels](../api/core-metadata-save.md#manager-and-template-name) across Core, Exporter, Parser, verified rebuild and [CLI v19](../api/cli-save.md#manager-and-template-name). The fields have no rendering or template-loading behavior.

@@ -43,6 +43,7 @@ Options:
   --picture-source-profile embedded-v1
   --capabilities            Inspect a seven-operation capability view
   --package-summary         Add declared-media sizes and relationship counts (inspect JSON only)
+  --part-titles             Include source heading labels and titles (inspect --json)
   --notes-inventory         Add source-only notes-page inventory (inspect only)
   --max-notes-work N        Notes inventory work units; default 1000000
   --max-notes-records N     Notes inventory records; default 100000
@@ -155,6 +156,7 @@ export interface Command {
   maxDifferences: number;
   capabilities: boolean;
   packageSummary: boolean;
+  partTitles: boolean;
   notesInventory: boolean;
   notesLimits: PptxNotesInspectionLimits;
   maxCapabilitySubjects: number;
@@ -178,7 +180,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
     if (!positional && value === "--") { positional = true; continue; }
     if (!positional && value.startsWith("-")) {
       if (options.has(value)) return usage("Duplicate option.");
-      if (["--json", "--capabilities", "--package-summary", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--table-values-v3", "--table-values-v4", "--table-values-v5", "--table-values-v6", "--table-values-v7", "--table-values-v8", "--table-values-v9", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", ...metadataProfiles.map(profile => profile.flag), "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
+      if (["--json", "--capabilities", "--package-summary", "--part-titles", "--notes-inventory", "--export", "--fail-on-export-warning", "--image-diagnostics", "--validate-image-data", "--check-descriptions", "--description-occurrences", "--fail-on-missing-description", "--check-contrast", "--fail-on-contrast", "--text-values", "--table-values", "--table-values-v2", "--table-values-v3", "--table-values-v4", "--table-values-v5", "--table-values-v6", "--table-values-v7", "--table-values-v8", "--table-values-v9", "--chart-values", "--description-values", "--name-values", "--decorative-values", "--visibility-values", ...metadataProfiles.map(profile => profile.flag), "--custom-property-values", "--custom-property-currency", "--custom-property-decimal", "--custom-property-names", "--custom-property-deletions", "--custom-property-additions", "--custom-property-create", "--dry-run"].includes(value)) { options.set(value, "true"); continue; }
       if (!flags.has(value)) return usage("Unknown option. Use --help.");
       const next = args[++i]; if (!next || next.startsWith("--")) return usage("Option requires a value.");
       options.set(value, next);
@@ -188,6 +190,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
   const only = kind === "inspect" ? ["--mode", "--first-slide-number", "--profile", "--max-differences"] : kind === "compare" ? ["--mode", "--first-slide-number", "--projection", "--diagram-preview", "--diagram-text-comparison", "--edit-save-profile", "--capabilities", "--max-capability-subjects", "--capability-feature", "--capability-part"] : ["--projection", "--profile", "--max-differences", "--diagram-preview", "--diagram-text-comparison", "--edit-save-profile", "--capabilities", "--max-capability-subjects", "--capability-feature", "--capability-part", ...(kind === "generate" || kind === "validate" || kind === "preview" ? ["--mode", "--first-slide-number"] : [])];
   if (only.some(k => options.has(k))) return usage("Option is not valid for this command.");
   if (options.has("--package-summary") && (kind !== "inspect" || !options.has("--json"))) return usage("--package-summary requires inspect --json.");
+  if (options.has("--part-titles") && (kind !== "inspect" || !options.has("--json"))) return usage("--part-titles requires inspect --json.");
   if (options.has("--notes-inventory") && kind !== "inspect") return usage("--notes-inventory requires inspect.");
   if (!options.has("--notes-inventory") && ["--max-notes-work", "--max-notes-records", "--max-notes-findings", "--max-notes-text"].some(key => options.has(key))) return usage("Notes limits require --notes-inventory.");
   if (kind !== "validate" && options.has("--export")) return usage("--export is validate-only.");
@@ -251,7 +254,7 @@ export function parseCommand(args: readonly string[]): Command | undefined {
     ...(options.has("--asset-base") ? { assetBase: options.get("--asset-base")! } : {}),
     ...(kind === "preview" ? { slideNumber: options.get("--slide") === "all" ? "all" as const : integer("--slide", 1, 1, 1000000), previewInput } : {}),
     ...(kind === "save" ? { saveMode: saveMode as NonNullable<Command["saveMode"]>, ...(acceptRebuild !== undefined ? { acceptRebuild } : {}), ...(number !== undefined ? { firstSlideNumber: number === "clear" ? null : Number(number) } : {}), ...(textEdits !== undefined ? { textEdits } : {}), ...(tableEdits !== undefined ? { tableEdits } : {}), ...(chartEdits !== undefined ? { chartEdits } : {}), ...(descriptionEdits !== undefined ? { descriptionEdits } : {}), ...(nameEdits !== undefined ? { nameEdits } : {}), ...(decorativeEdits !== undefined ? { decorativeEdits } : {}), ...(visibilityEdits !== undefined ? { visibilityEdits } : {}), ...(metadataEdits !== undefined ? { metadataEdits } : {}), ...(customPropertyEdits !== undefined ? { customPropertyEdits } : {}), ...(pictureEdit !== undefined ? { pictureEdit, pictureBytes: pictureBytes! } : {}) } : {}),
-    capabilities: options.has("--capabilities"), packageSummary: options.has("--package-summary"), notesInventory: options.has("--notes-inventory"),
+    capabilities: options.has("--capabilities"), packageSummary: options.has("--package-summary"), partTitles: options.has("--part-titles"), notesInventory: options.has("--notes-inventory"),
     notesLimits: { maxWorkUnits: integer("--max-notes-work", DEFAULT_NOTES_INSPECTION_LIMITS.maxWorkUnits, 1, 100000000), maxRecords: integer("--max-notes-records", DEFAULT_NOTES_INSPECTION_LIMITS.maxRecords, 1, 100000000), maxFindings: integer("--max-notes-findings", DEFAULT_NOTES_INSPECTION_LIMITS.maxFindings, 1, 100000000), maxTextCharacters: integer("--max-notes-text", DEFAULT_NOTES_INSPECTION_LIMITS.maxTextCharacters, 1, 100000000) },
     maxCapabilitySubjects: integer("--max-capability-subjects", 1000, 0, 150000),
     ...(options.has("--capability-feature") ? { capabilityFeature: options.get("--capability-feature")! } : {}), ...(options.has("--capability-part") ? { capabilityPart: options.get("--capability-part")! } : {}),

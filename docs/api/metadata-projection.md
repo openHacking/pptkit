@@ -11,6 +11,7 @@ This table describes Parser's current structure and content imports. Inspection 
 | Core `category`, `contentStatus`, `identifier`, `lastModifiedBy`, `version` | Same-named optional strings with [additional-v1](core-metadata-save.md#additional-core-properties) | Source-only by default. Empty strings and lexical identifiers are preserved when selected. |
 | Core `lastPrinted` | `lastPrintedAt` with the same opt-in | Same precision and zone policy as created/modified. The original lexical value remains in inspection. |
 | Extended `Company` | `company` | Decoded scalar string, including empty. |
+| Extended `HeadingPairs`, `TitlesOfParts` | None | [Source inventory](part-titles.md) reads ordered labels, counts and titles on request. |
 | Extended `Manager`, `Template` | Optional `manager` and `templateName` with [descriptive-v1](core-metadata-save.md#manager-and-template-name) | Source-only by default. Template names have no loading behavior. |
 | Other extended properties | None | Remain in inspection and are individually reported unsupported. |
 | Named, unlinked custom `lpstr`, `lpwstr`, `bstr` | String custom property | Literal escape decoding must succeed; empty string values are allowed. |

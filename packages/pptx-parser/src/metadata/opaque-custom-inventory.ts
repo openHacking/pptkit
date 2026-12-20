@@ -1,9 +1,7 @@
-import { snapshotOptions } from "../opc/read-package.js";
-import { structureContext } from "../presentation/structure-context.js";
+import { inventoryContext } from "./inventory-context.js";
 import { children } from "../presentation/structure-xml.js";
 import { PackageInspectionError } from "../types/archive.js";
 import type { OpcInspectionOptions } from "../types/opc.js";
-import { byteViewInfo } from "../utils/byte-view.js";
 
 export interface OpaqueCustomPropertyValue {
   readonly part: string;
@@ -18,10 +16,7 @@ export interface OpaqueCustomPropertyValue {
 
 /** Inspect effective, still-opaque custom values; never coerce, dereference or grant edit access. */
 export async function inspectOpaqueCustomProperties(bytes: Uint8Array, options: OpcInspectionOptions = {}): Promise<readonly OpaqueCustomPropertyValue[]> {
-  if (!(bytes instanceof Uint8Array)) throw new TypeError("PPTX input must be Uint8Array.");
-  if (byteViewInfo(bytes).shared) throw new TypeError("SharedArrayBuffer input is not supported.");
-  const captured = snapshotOptions(options);
-  const context = await structureContext(bytes, { limits: captured.limits, xmlLimits: captured.xmlLimits, zipLimits: captured.zipLimits, ...(captured.signal ? { signal: captured.signal } : {}) });
+  const context = await inventoryContext(bytes, options);
   const metadata = context.metadata.custom, root = context.customMetadataRoot;
   if (!metadata || !root) return Object.freeze([]);
   const nodes = children(root), output: OpaqueCustomPropertyValue[] = [];

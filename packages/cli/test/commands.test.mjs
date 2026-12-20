@@ -2540,3 +2540,19 @@ for (const strict of [false, true]) test(`metadata v19 creates and updates descr
     source = out;
   }
 });
+
+test("part titles require explicit JSON inspection and share the output limit", async t => {
+  const f = metadataFixture();
+  f.add("extended", '<TitlesOfParts><v:vector baseType="lpstr" size="1"><v:lpstr>private-title</v:lpstr></v:vector></TitlesOfParts>');
+  const data = await fixture(t, encodeMetadata(f));
+  const run = (...flags) => runCliAsync(["inspect", "source.pptx", "--json", ...flags], data.options);
+  const plain = await run();
+  assert.ok(!plain.output.includes("private-title") && !("partTitles" in decode(plain)));
+  const result = decode(await run("--part-titles", "--package-summary", "--capabilities"));
+  assert.deepEqual(result.partTitles.titles.items, ["private-title"]);
+  assert.equal(result.partTitles.pairing, "unavailable");
+  const limited = await run("--part-titles", "--max-output-bytes", String(Buffer.byteLength(plain.output) + 1));
+  assert.equal(decode(limited).error.code, "output-limit-exceeded");
+  for (const args of [["inspect", "source.pptx"], ["validate", "source.pptx", "--json"], ["inspect", "source.pptx", "--json", "--part-titles"]])
+    assert.equal((await runCliAsync([...args, "--part-titles"], data.options)).exitCode, 2);
+});
