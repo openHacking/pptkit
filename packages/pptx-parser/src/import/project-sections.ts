@@ -30,12 +30,16 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
       const tier = materialized ? "fallback" : operation === "no-op-save" ? "preserved" : collectionProjection && (["create", "import", "edit"].includes(operation) || (operation === "export" && exportable)) ? "editable" : "unsupported";
       finding("section.native-collection", operation, tier, source,
         materialized ? "Fresh export writes an absent section name as an empty attribute to avoid a PowerPoint repair prompt." :
-        collectionProjection ? operation === "export" && !exportable ? "Fresh native export requires complete contiguous section membership in presentation order." : "Ordered section names and members map to independent Core identities; source GUIDs and nested extensions remain source-only, and source-preserving structural section edits are unsupported." : "Native section identity, ordered collection, empty entries and nested extensions remain in the source report/original bytes. Core slide section strings represent labels only.");
+        collectionProjection ? operation === "export" && !exportable ? "Fresh native export requires complete contiguous section membership in presentation order." : "Ordered section names and members map to independent Core identities; source GUIDs and nested extensions remain source-only, and boundary editing requires an eligible source partition and explicit profile." : "Native section identity, ordered collection, empty entries and nested extensions remain in the source report/original bytes. Core slide section strings represent labels only.");
+    }
+    if (namesByIndex.get(index)?.members) {
+      finding("section.native-membership", "edit-save", "editable", source,
+        "Boundaries can move while preserving every slide in order and retaining all section identities.");
     }
     if (sectionNames) {
       const binding = namesByIndex.get(index);
       finding("section.native-name", "edit-save", binding ? "editable" : "unsupported", binding?.source ?? source,
-        binding ? "Only the bound name attribute may be inserted, replaced or removed; the collection structure stays unchanged." : "No direct GUID-bound source name attribute could be established.");
+        binding ? "The bound name attribute may be inserted, replaced or removed independently of membership." : "No direct GUID-bound source name attribute could be established.");
     }
     for (const [memberIndex, member] of section.slides.entries()) {
       await checkpoint();
@@ -67,7 +71,7 @@ export async function projectSections(inspection: PptxInspection, finding: Findi
       code: "section-collection-projection",
       severity: "warning" as const,
       source: { part: collection.part },
-      message: "Native sections map to independent Core identities and members in presentation order; original member order, source GUIDs and nested extensions remain source-only. Fresh export derives GUIDs from Core IDs and requires complete contiguous membership; source-preserving structural section edits are unsupported.",
+      message: "Native sections map to independent Core identities and members in presentation order; original member order, source GUIDs and nested extensions remain source-only. Fresh export derives GUIDs from Core IDs and requires complete contiguous membership; boundary editing requires an eligible source partition and explicit profile.",
     } : {
     code: "section-label-projection-only",
     severity: "warning" as const,

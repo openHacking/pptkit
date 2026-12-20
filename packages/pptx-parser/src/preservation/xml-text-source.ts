@@ -136,7 +136,7 @@ async function sourceSpans(text: string, elements: readonly XmlElement[], check:
 }
 
 /** UTF-8/UTF-16 encoding without newline, namespace, prefix or lexical rewriting. */
-function encode(text: string, encoding: XmlPartInspection["encoding"], bom: Uint8Array, size: number): Uint8Array {
+export function encodeXmlSource(text: string, encoding: XmlPartInspection["encoding"], bom: Uint8Array, size: number): Uint8Array {
   if (encoding === "utf-8") {
     const output = new Uint8Array(size); output.set(bom); output.set(new TextEncoder().encode(text), bom.length); return output;
   }
@@ -252,7 +252,7 @@ export async function captureXmlTextSource(input: Uint8Array, options: XmlInspec
         }
       }
       check();
-      const output = encode(segments.map(segment => segment.escape ? escapeText(segment.text) : segment.text).join(""), encoding, bom, outputBytes);
+      const output = encodeXmlSource(segments.map(segment => segment.escape ? escapeText(segment.text) : segment.text).join(""), encoding, bom, outputBytes);
       const verified = await readXml(output, { ...(captured.partName !== undefined ? { partName: captured.partName } : {}), ...(signal ? { signal } : {}), limits: { ...DEFAULT_XML_LIMITS, ...captured.limits } }, true);
       check();
       const outputNodes = orderedElements(verified.root!);
@@ -334,7 +334,7 @@ export async function captureXmlTextSource(input: Uint8Array, options: XmlInspec
       if (outputBytes > limits.maxOutputBytes) limit("XML candidate exceeds maxOutputBytes.");
       check();
       const candidate = segments.map((segment) => segment.escape ? escapeText(segment.text) : segment.text).join("");
-      const output = encode(candidate, encoding, bom, outputBytes);
+      const output = encodeXmlSource(candidate, encoding, bom, outputBytes);
       check();
       // Revalidate under the original XML budgets as well as the edit budgets.
       const verified = await readXml(output, { ...(captured.partName !== undefined ? { partName: captured.partName } : {}), ...(signal ? { signal } : {}), limits: { ...DEFAULT_XML_LIMITS, ...captured.limits } }, true);

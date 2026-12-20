@@ -33,6 +33,7 @@ export interface TextEditAnalysis {
   readonly chartLabels?: readonly ChartLabelEditProposal[];
   /** Internal candidate only; no public profile authorizes order changes yet. */
   readonly chartOrders?: readonly ChartSeriesOrderProposal[];
+  readonly sectionBoundaries?: readonly { readonly binding: SectionNameBinding; readonly after: readonly string[] }[];
   readonly sectionNames?: readonly { readonly binding: SectionNameBinding; readonly value?: string }[];
   readonly firstSlideNumber?: { readonly part: string; readonly elementIndex: number; readonly namespace: string; readonly expected?: string; readonly value?: number };
   readonly descriptions?: readonly { readonly binding: DrawingDescriptionBinding; readonly value?: string }[];
@@ -191,6 +192,25 @@ export async function analyzeTextEdits(
     sectionPaths.set(`${path}/name`, binding);
   }
   const sectionNames: NonNullable<TextEditAnalysis["sectionNames"]>[number][] = [];
+  const sectionBoundaries: NonNullable<TextEditAnalysis["sectionBoundaries"]>[number][] = [];
+  if (sectionBindings[0]?.members && candidate.sections?.length === sectionBindings.length) {
+    let position = 0, contiguous = true;
+    for (const binding of sectionBindings) {
+      const before = binding.members!.ids, section = candidate.sections[binding.index]!, after = section.slideIds;
+      if (section.id !== baseline.sections?.[binding.index]?.id) contiguous = false;
+      await charge(before.length + after.length + 1);
+      for (const id of after) if (baseline.slides[position++]?.id !== id) contiguous = false;
+      if (before.length !== after.length || before.some((id, i) => id !== after[i])) {
+        if (changes.length >= maxChanges) throw new PptxImportError("save-limit-exceeded", "Section changes exceed maxSaveChanges.");
+        const source = { ...binding.source, elementIndex: binding.members!.listIndex, path: binding.source.path!.replace(/@name$/, "sldIdLst") };
+        changes.push({ kind: "structure", documentPath: `/sections/${binding.index}/slideIds`, source, sectionMembership: { before, after } });
+        sectionBoundaries.push({ binding, after });
+      }
+    }
+    if (sectionBoundaries.length && (!contiguous || position !== baseline.slides.length))
+      diagnostics.push({ code: "save-edit-unsupported", severity: "error", documentPath: "/sections",
+        message: "A section boundary edit requires every original slide exactly once in presentation order and unchanged section identities." });
+  }
   let firstSlideNumber: TextEditAnalysis["firstSlideNumber"];
   const values: { left: unknown; right: unknown; path: string; owner?: { slideId: string; elementId?: string } }[] = [{ left: baseline, right: candidate, path: "" }];
   const addDiagnostic = (diagnostic: ImportDiagnostic) => {
@@ -306,6 +326,9 @@ export async function analyzeTextEdits(
       }
     }
     if (sectionOwners.has(path)) {
+      if (sectionBoundaries.length) {
+        keys = keys.filter(key => key !== "slideIds"); rightKeys = rightKeys.filter(key => key !== "slideIds");
+      }
       values.push({ left: l.name, right: r.name, path: `${path}/name` });
       keys = keys.filter(key => key !== "name"); rightKeys = rightKeys.filter(key => key !== "name");
     }
@@ -390,7 +413,7 @@ export async function analyzeTextEdits(
       if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
     }
   }
-  const sectionPart = sectionNames[0]?.binding.source.part;
+  const sectionPart = sectionNames[0]?.binding.source.part ?? sectionBoundaries[0]?.binding.source.part;
   if (sectionPart) for (const guard of [...(visibilityGuardIndex.get(undefined) ?? []), ...(visibilityGuardIndex.get(sectionPart) ?? [])]) {
     await charge(1);
     if (!reportedGuards.has(guard)) { reportedGuards.add(guard); addDiagnostic(guard.diagnostic); }
@@ -433,5 +456,5 @@ export async function analyzeTextEdits(
   }
   const metadataInsertions = metadataEdits.filter(item => item.binding.insert);
   const segments = tableScalars.some(({ binding }) => binding.field.kind === "border-color" || binding.field.kind === "border-width" && binding.field.segmentOf);
-  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
+  return { changes, diagnostics, parts, chartValues, ...(segments ? { tableSegmentSources } : {}), ...(tableScalars.length ? { tableScalars } : {}), ...(sectionBoundaries.length ? { sectionBoundaries } : {}), ...(sectionNames.length ? { sectionNames } : {}), ...(chartLabels.length ? { chartLabels } : {}), ...(metadataInsertions.length ? { metadataInsertions } : {}), ...(metadataRemovals.length ? { metadataRemovals } : {}), ...(customNames.length ? { customNames } : {}), ...(slideVisibility.length ? { slideVisibility } : {}), ...(firstSlideNumber ? { firstSlideNumber } : {}) };
 }

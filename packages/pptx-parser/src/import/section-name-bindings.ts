@@ -7,12 +7,13 @@ import type { PptxInspection } from "../types/structure.js";
 export interface SectionNameBinding {
   readonly index: number;
   readonly baseline?: string;
+  readonly members?: { readonly listIndex: number; readonly ids: readonly string[] };
   readonly source: PptxSourceLocation & { readonly part: string; readonly elementIndex: number; readonly sourceObjectId: string };
 }
 
 /** Only bind sections whose effective ancestry is also direct in the raw source. */
 export async function bindSectionNames(
-  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>,
+  context: Awaited<ReturnType<typeof structureContext>>, inspection: PptxInspection, checkpoint: () => Promise<void>, boundaries = false,
 ): Promise<SectionNameBinding[]> {
   const collection = inspection.sectionList;
   if (!collection) return [];
@@ -39,7 +40,33 @@ export async function bindSectionNames(
       path: `presentation/extLst/ext[@uri="${collection.extensionUri}"]/sectionLst/section[${index + 1}]/@name`,
     } });
   }
-  return bindings;
+  if (!boundaries || bindings.length !== collection.sections.length || children(rawSections.node).length !== bindings.length) return bindings;
+
+  // Transferred raw references must keep their namespace in the destination list.
+  const bound: SectionNameBinding[] = [];
+  let position = 0, prefix: string | undefined;
+  const sections = children(sectionList);
+  for (const binding of bindings) {
+    await checkpoint();
+    const section = sections[binding.index]!, raw = await context.sourceElement(part, section);
+    const list = await context.sourceElement(part, children(section)[0]!);
+    prefix ??= list.node.prefix;
+    if (children(raw.node).length !== children(section).length || list.parent !== raw.node || list.node !== children(raw.node)[0] || list.node.prefix !== prefix ||
+        list.node.namespaceUri !== SECTION_NS || list.node.local !== "sldIdLst" ||
+        list.node.children.some(n => n.kind !== "element" && (n.kind !== "text" || /[^ \t\r\n]/.test(n.value)))) return bindings;
+    const ids: string[] = [], slides = collection.sections[binding.index]!.slides;
+    for (const [i, member] of children(list.node).entries()) {
+      await checkpoint();
+      const id = slides[i]?.id;
+      if (id === undefined || inspection.slides[position++]?.id !== id || member.namespaceUri !== SECTION_NS ||
+          member.local !== "sldId" || member.prefix !== prefix || member.attributes.length !== 1 ||
+          Number(attribute(member, "id")) !== id || member.children.length) return bindings;
+      ids.push(`source-slide-${id}`);
+    }
+    if (ids.length !== slides.length) return bindings;
+    bound.push({ ...binding, members: { listIndex: list.elementIndex, ids } });
+  }
+  return position === inspection.slides.length ? bound : bindings;
 }
 
 /** Keep literal attribute edits distinct from the behavior of native applications. */

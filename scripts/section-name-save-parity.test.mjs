@@ -20,6 +20,11 @@ const save = async (open, bytes, rounds, options) => {
     const session = await open(new Uint8Array(bytes), options);
     try {
       session.document.setSections(session.document.sections.map((section, index) => index === 1 ? { ...section, name } : section));
+      if (options.sectionSaveProfile) {
+        const ids = session.document.slides.map(s => s.id);
+        const groups = [[[], ids, []], [[ids[0]], [ids[1]], []], [[ids[0]], [], [ids[1]]]][index];
+        session.document.setSections(session.document.sections.map((s, i) => ({ ...s, slideIds: groups[i] })));
+      }
       if (options.firstSlideNumberSaveProfile) session.document.setFirstSlideNumber([0, 9999, undefined][index]);
       const prepared = await session.prepareSave({ mode: 'edit' });
       if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared.report));
@@ -53,9 +58,11 @@ test('Node, browser ESM and browser global agree across three section name edits
   const page = await sectionPage(t);
   const runner = await page.evaluateHandle(factory => (0, eval)(factory), `(${save})`);
   const mixed = { ...options, sectionNameSaveProfile: 'mixed-v2', firstSlideNumberSaveProfile: 'attribute-v2' };
-  for (const strict of [false, true]) for (const profile of [options, mixed]) {
+  const boundaries = { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'boundaries-v1', firstSlideNumberSaveProfile: 'attribute-v2' };
+  for (const strict of [false, true]) for (const profile of [options, mixed, boundaries]) {
     const args = { bytes: Array.from(encodeStructure(withSections(structureFixture(strict)))), rounds: ['', undefined, '同名 <&🙂'], options: profile };
     const expected = await save(importPptx, args.bytes, args.rounds, args.options);
+    if (profile === boundaries) assert.deepEqual(expected.map(r => r.changes.filter(c => c.sectionMembership).length), [3, 2, 2]);
     for (const global of [false, true]) {
       const actual = await page.evaluate(async ({ args, global, runner }) => {
         const open = global ? PPTKit.importPptx : (await import('/pptx-parser/index.js')).importPptx;
@@ -299,4 +306,45 @@ test('mixed section edits survive three PowerPoint rewrites with CLI, Node and b
       assert.deepEqual(Buffer.from(result), bytes[edit]);
     }
   }
+});
+
+test('boundaries in a PowerPoint-authored package retain native GUIDs and all other parts over three moves', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'pptkit-boundaries-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const paths = ['tests/fixtures/authored-native-sections-powerpoint.pptx'];
+  const groups = [[[], [256, 257], []], [[], [256], [257]], [[256], [], [257]]];
+  for (const [i, members] of groups.entries()) {
+    const config = { projection: 'content', sectionProjection: 'collection-v2', sectionSaveProfile: 'boundaries-v1' };
+    const opening = importPptxFile(paths.at(-1), config);
+    delete config.sectionSaveProfile;
+    const { session } = await opening;
+    try {
+      const doc = session.document;
+      doc.setSections(doc.sections.map((s, j) => ({ ...s, slideIds: members[j].map(id => 'source-slide-' + id) })));
+      const prepared = await session.prepareSave({ mode: 'edit' });
+      assert.equal(prepared.status, 'ready', JSON.stringify(prepared.report));
+      const target = join(directory, i + '.pptx');
+      await writePptxFile(session, prepared.plan, target, { mode: 'create' });
+      paths.push(target);
+    } finally { session.dispose(); }
+  }
+  execFileSync('python3', ['-c', `
+import json, sys, zipfile, xml.etree.ElementTree as ET
+def read(path):
+    with zipfile.ZipFile(path) as z:
+        assert len(z.namelist()) == len(set(z.namelist())) and z.testzip() is None
+        parts = {p: z.read(p) for p in z.namelist()}
+    root = ET.fromstring(parts.pop('ppt/presentation.xml'))
+    ns = '{http://schemas.microsoft.com/office/powerpoint/2010/main}'
+    sections = root.find('.//' + ns + 'sectionLst')
+    ids = [[int(ref.attrib['id']) for ref in section.find(ns + 'sldIdLst')] for section in sections]
+    for section in sections:
+        section.find(ns + 'sldIdLst')[:] = []
+    return parts, ET.tostring(root), ids
+base, xml, original = read(sys.argv[2])
+assert original == [[256], [], [257]]
+for path, expected in zip(sys.argv[3:], json.loads(sys.argv[1]), strict=True):
+    parts, presentation, members = read(path)
+    assert parts == base and presentation == xml and members == expected
+`, JSON.stringify(groups), ...paths]);
 });

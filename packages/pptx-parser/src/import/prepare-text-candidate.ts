@@ -3,6 +3,7 @@ import { isCorePropertyBinding } from "../metadata/core.js";
 import { verifyUniformSegments } from "./table-segment-rebound.js";
 import { tableScalarTarget, type TableScalarCapture, type TableScalarBinding } from "./table-scalar-bindings.js";
 import { SECTION_NS } from "../presentation/sections.js";
+import { moveSectionBoundaries } from "../preservation/move-section-boundaries.js";
 import { bindSectionNames } from "./section-name-bindings.js";
 import { planPropertyCreation } from "../preservation/plan-property-creation.js";
 import { appendPropertyDeclarations } from "../preservation/append-property-declarations.js";
@@ -93,7 +94,7 @@ export async function prepareTextCandidate(
       orderClosureBytes += graph.expandedBytes; orderClosureWork += graph.workUnits + graph.relationships.length + 1;
       if (orderClosureBytes > limits.maxSaveValidationBytes || orderClosureWork > limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Chart order relationship scans exceed the shared validation budget.");
     }
-    const sectionPart = analysis.sectionNames?.[0]?.binding.source.part;
+    const sectionPart = analysis.sectionNames?.[0]?.binding.source.part ?? analysis.sectionBoundaries?.[0]?.binding.source.part;
     const closure = await inspectClosure(source, { ...options, roots: [...new Set([...analysis.parts.keys(), ...(analysis.metadataInsertions ?? []).filter(item => !item.binding.create).map(item => item.binding.part), ...(analysis.metadataRemovals ?? []).map(item => item.part), ...(analysis.firstSlideNumber ? [analysis.firstSlideNumber.part] : []), ...(sectionPart ? [sectionPart] : []), ...(analysis.descriptions ?? []).map(item => item.binding.part), ...(analysis.slideVisibility ?? []).map(item => item.binding.part), ...(analysis.tableScalars ?? []).map(item => item.binding.source.part), ...(analysis.customNames ?? []).map(item => item.binding.part), ...(analysis.customRemovals ?? []).map(item => item.part), ...(analysis.customInsertions ?? []).filter(item => !item.source.create).map(item => item.source.part), ...(creating || coreCreating || extendedCreating ? ["/"] : []), ...analysis.chartValues.flatMap(v => [v.binding.source.part, ...(v.binding.workbook ? [v.binding.workbook.part] : [])]), ...(analysis.chartLabels ?? []).flatMap(v => v.binding.closure.uses.flatMap(use => [use.cache.part, use.cell.workbookPart])), ...(analysis.chartOrders ?? []).map(v => v.binding.part)])], closureLimits: { maxFindings: limits.maxSaveChanges } });
     await checkpoint();
     if (closure.findings.length) return { diagnostics: closure.findings.map(finding => ({
@@ -264,7 +265,7 @@ export async function prepareTextCandidate(
     if (sectionPart) {
       const inventory = partByName.get(sectionPart), payload = inventory && original.payloads!.get(inventory.entryName);
       if (!inventory || !payload || replacementByName.has(inventory.entryName)) throw new PptxImportError("save-candidate-invalid", "Bound section source part is unavailable or overlaps another edit.", { part: sectionPart });
-      const requests = analysis.sectionNames!.map(({ binding, value }) => ({
+      const requests = (analysis.sectionNames ?? []).map(({ binding, value }) => ({
         elementIndex: binding.source.elementIndex, elementNamespace: SECTION_NS, elementLocal: "section", attributeNamespace: "", attributeLocal: "name",
         ...(binding.baseline !== undefined ? { expected: binding.baseline } : {}), ...(value !== undefined ? { replacement: value } : {}),
       }));
@@ -276,8 +277,18 @@ export async function prepareTextCandidate(
       descriptionValidationBytes += payload.length;
       if (descriptionValidationBytes >= limits.maxSaveValidationBytes || descriptionValidationWork >= limits.maxSaveValidationWork) throw new PptxImportError("save-limit-exceeded", "Section name verification exceeds the shared validation budget.");
       try {
-        const changed = await editXmlTextAttributes(payload, requests, { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: sectionPart, maxOutputBytes: limits.maxPreparedOutputBytes, maxEdits: limits.maxSaveChanges, maxWorkUnits: limits.maxSaveValidationWork - descriptionValidationWork });
+        const xmlOptions = { ...(options.xmlLimits ? { limits: options.xmlLimits } : {}), ...(options.signal ? { signal: options.signal } : {}), partName: sectionPart, maxOutputBytes: limits.maxPreparedOutputBytes };
+        const changed = requests.length ? await editXmlTextAttributes(payload, requests, { ...xmlOptions, maxEdits: limits.maxSaveChanges, maxWorkUnits: limits.maxSaveValidationWork - descriptionValidationWork }) : { bytes: payload, workUnits: 0 };
         descriptionValidationWork += changed.workUnits;
+        if (analysis.sectionBoundaries) {
+          if (requests.length) descriptionValidationBytes += changed.bytes.length;
+          descriptionValidationWork += changed.bytes.length * 3;
+          if (descriptionValidationBytes > limits.maxSaveValidationBytes || descriptionValidationWork > limits.maxSaveValidationWork)
+            throw new PptxImportError("save-limit-exceeded", "Section membership exceeds the shared validation budget.");
+          changed.bytes = await moveSectionBoundaries(changed.bytes, analysis.sectionBoundaries.map(({ binding, after }) => ({
+            sectionIndex: binding.source.elementIndex, listIndex: binding.members!.listIndex, before: binding.members!.ids, after,
+          })), xmlOptions, checkpoint);
+        }
         replacementBytes += changed.bytes.length;
         if (replacementBytes > limits.maxPreparedOutputBytes) throw new PptxImportError("save-limit-exceeded", "Prepared XML payloads exceed maxPreparedOutputBytes.");
         const replacement = { name: inventory.entryName, bytes: changed.bytes }; replacements.push(replacement); replacementByName.set(replacement.name, replacement);
@@ -447,11 +458,32 @@ export async function prepareTextCandidate(
     const currency = currencySave ? await projectCurrencies(context, checkpoint) : undefined;
     const decimal = decimalSave ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
     if (sectionPart) {
-      const rebound = new Map((await bindSectionNames(context, inspection, checkpoint)).map(binding => [binding.index, binding]));
-      for (const { binding, value } of analysis.sectionNames!) {
+      const rebound = new Map((await bindSectionNames(context, inspection, checkpoint, !!analysis.sectionBoundaries)).map(binding => [binding.index, binding]));
+      // Each moved reference is one leaf. Account for the exact index shift
+      // of later sections before checking any GUID or attribute binding.
+      const shifted = new Map<number, number>();
+      if (analysis.sectionBoundaries) {
+        const deltas = new Map(analysis.sectionBoundaries.map(({ binding, after }) => [binding.index, after.length - binding.members!.ids.length]));
+        let offset = 0;
+        for (const index of rebound.keys()) {
+          await checkpoint();
+          shifted.set(index, offset);
+          offset += deltas.get(index) ?? 0;
+        }
+      }
+      for (const { binding, after } of analysis.sectionBoundaries ?? []) {
         await checkpoint();
         const actual = rebound.get(binding.index);
-        if (!actual || actual.baseline !== value || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.elementIndex !== binding.source.elementIndex || actual.source.part !== binding.source.part) throw new PptxImportError("save-candidate-invalid", "Candidate section name or source identity differs from its binding.", binding.source);
+        const offset = shifted.get(binding.index)!;
+        if (!actual?.members || actual.members.listIndex !== binding.members!.listIndex + offset ||
+            actual.source.elementIndex !== binding.source.elementIndex + offset || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.part !== binding.source.part ||
+            actual.members.ids.length !== after.length || actual.members.ids.some((id, i) => id !== after[i]))
+          throw new PptxImportError("save-candidate-invalid", "Candidate section partition differs from the bound identities.", binding.source);
+      }
+      for (const { binding, value } of analysis.sectionNames ?? []) {
+        await checkpoint();
+        const actual = rebound.get(binding.index);
+        if (!actual || actual.baseline !== value || actual.source.sourceObjectId !== binding.source.sourceObjectId || actual.source.elementIndex !== binding.source.elementIndex + (shifted.get(binding.index) ?? 0) || actual.source.part !== binding.source.part) throw new PptxImportError("save-candidate-invalid", "Candidate section name or source identity differs from its binding.", binding.source);
       }
     }
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, undefined, false, currency?.values, decimal, sectionProjection, undefined, properties);

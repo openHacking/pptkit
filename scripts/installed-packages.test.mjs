@@ -906,6 +906,27 @@ async function checkInstalledSectionNames(consumer, invoke) {
   };
   let candidates = inspect();
   const ids = candidates.targets.map(target => target.sectionGuid);
+  command(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { importPptxFile, writePptxFile } from "@pptkit/pptx-parser/node";
+    const options = { projection: "content", sectionProjection: "collection-v2", sectionSaveProfile: "boundaries-v1" };
+    const opening = importPptxFile("sections-original.pptx", options);
+    delete options.sectionSaveProfile;
+    const { session } = await opening;
+    try {
+      const doc = session.document, slides = doc.slides.map(s => s.id);
+      doc.setSections(doc.sections.map((s, i) => ({ ...s, slideIds: i === 1 ? slides : [] })));
+      const plan = await session.prepareSave({ mode: "edit" });
+      assert.equal(plan.status, "ready");
+      assert.equal(plan.plan.report.changes.length, 3);
+      await writePptxFile(session, plan.plan, "boundaries.pptx", { mode: "create" });
+      const { session: reopened } = await importPptxFile("boundaries.pptx", options);
+      try {
+        assert.deepEqual(reopened.document.sections, doc.sections);
+        assert.deepEqual(reopened.report.sectionSources.map(s => s.source.sourceObjectId), ${JSON.stringify(ids)});
+      } finally { reopened.dispose(); }
+    } finally { session.dispose(); }
+  `], consumer);
   assert.deepEqual(candidates.targets.map(target => target.expected), ["Introduction", "Empty", "Conclusion"]);
   for (const [index, replacement] of ["R&D 研发", "", null].entries()) {
     const { version, sourceSha256, targets } = candidates;

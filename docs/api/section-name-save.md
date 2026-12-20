@@ -46,3 +46,39 @@ Use `sectionNameSaveProfile: "mixed-v2"` with the same content and collection se
 Each option retains its own eligibility rules. The original section profile still rejects numbering, visibility and metadata. Mixed edits exclude table property profiles, custom properties, drawing attributes, chart edits and picture replacements. A rejected change blocks the entire save. Both presentation attributes count against the change limit even though they share a single output part. [Three PowerPoint 16.104 reopens](../testing/authored-native-sections.md#mixed-section-edits-in-powerpoint) retained all five edit types on a Transitional file, including the empty section’s new name and the cleared number declaration.
 
 This is a source save, not fresh export or a claim that every application preserves absent, empty or duplicate names. Automated tests cover both dialects and three successive reopens in Node and Chromium (ESM and global), including exact ZIP payload comparisons and stale/invalid edit controls.
+
+## Moving section boundaries
+
+Use `sectionSaveProfile: "boundaries-v1"` in a `collection-v2` content import. It includes the same name and companion edits as [mixed-v2](#mixed-edits). Omit `sectionNameSaveProfile`. The CLI section name manifest remains limited to names.
+
+The following example moves the last slide of the first section to the beginning of the second. Empty sections keep their identities.
+
+```ts
+import { importPptx } from "@pptkit/pptx-parser";
+
+const session = await importPptx(bytes, {
+  projection: "content",
+  sectionProjection: "collection-v2",
+  sectionSaveProfile: "boundaries-v1",
+});
+try {
+  const [first, second, ...rest] = session.document.sections ?? [];
+  const last = first?.slideIds.at(-1);
+  if (!first || !second || !last) throw new Error("Select two sections with a slide to move.");
+  session.document.setSections([
+    { ...first, slideIds: first.slideIds.slice(0, -1) },
+    { ...second, slideIds: [last, ...second.slideIds] },
+    ...rest,
+  ]);
+  const prepared = await session.prepareSave({ mode: "edit" });
+  if (prepared.status !== "ready") throw new Error(JSON.stringify(prepared.report));
+  const saved = await session.save(prepared.plan);
+  // Use saved.bytes for publication.
+} finally {
+  session.dispose();
+}
+```
+
+Look for `section.native-membership` findings with operation `edit-save` and tier `editable`. The entire source must be a direct GUID-bound collection covering every slide once in presentation order. The direct member lists must share one namespace prefix with their references. Each reference must be an empty element with only its numeric ID attribute. Additional elements, comments or processing instructions inside the member lists prevent boundary binding. Unsupported sources can still use eligible name changes and unchanged no-op saves.
+
+Keep the original section IDs, section order, slide order and complete contiguous coverage. A section can gain or lose all of its slides. Adding, deleting or reordering sections or slides blocks the transaction. Each changed list counts once toward `maxSaveChanges`. A `structure` change reports its original list element, source GUID and `sectionMembership.before` and `after` arrays of Core slide IDs. Reports identify the source even when moving references shifts later XML element indices. All edits share one plan and one validation budget.

@@ -52,7 +52,7 @@ export const DEFAULT_SESSION_LIMITS: Readonly<Required<PptxSessionLimits>> = Obj
 /** Shared invocation-time option capture for byte and Node file imports. */
 export function captureImportOptions(options: PptxImportOptions) {
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("importPptx requires explicit projection: structure or content.");
-  const { sectionProjection, sectionNameSaveProfile } = options;
+  const { sectionProjection, sectionSaveProfile, sectionNameSaveProfile } = options;
   if (sectionProjection !== undefined && sectionProjection !== "collection-v1" && sectionProjection !== "collection-v2") throw new TypeError("sectionProjection requires collection-v1 or collection-v2.");
   const mode = options.projection;
   if (mode !== "structure" && mode !== "content") throw new TypeError("importPptx requires explicit projection: structure or content.");
@@ -159,7 +159,9 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (tableCellFillSaveProfile !== undefined && (tableCellFillSaveProfile !== "solid-rgb-v1" || profile !== "text-runs-v3")) {
     throw new TypeError("Table cell fill preservation requires solid-rgb-v1 with text-runs-v3 content projection.");
   }
-  if (sectionNameSaveProfile !== undefined) {
+  if (sectionSaveProfile !== undefined && (sectionSaveProfile !== "boundaries-v1" || sectionNameSaveProfile !== undefined))
+    throw new TypeError("Use boundaries-v1 without a separate sectionNameSaveProfile.");
+  if (sectionNameSaveProfile !== undefined || sectionSaveProfile) {
     const incompatible = [descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, customPropertySaveProfile, chartEditSaveProfile,
       pictureEditSaveProfile, masterArtwork, diagramPreview, mediaPreview, audioProjection, videoProjection, customDecimalProjection, customCurrencyProjection];
     if (mode !== "content" || sectionProjection !== "collection-v2" || incompatible.some(value => value !== undefined))
@@ -167,9 +169,9 @@ export function captureImportOptions(options: PptxImportOptions) {
     if (sectionNameSaveProfile === "attribute-v1") {
       if ([slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile].some(value => value !== undefined))
         throw new TypeError("Section name attribute-v1 may be combined only with text-run saves.");
-    } else if (sectionNameSaveProfile !== "mixed-v2" || firstSlideNumberSaveProfile === "existing-v1" ||
+    } else if ((!sectionSaveProfile && sectionNameSaveProfile !== "mixed-v2") || firstSlideNumberSaveProfile === "existing-v1" ||
       [tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile].some(value => value !== undefined)) {
-      throw new TypeError("Section name mixed-v2 supports text runs, visibility, metadata and attribute-v2 numbering.");
+      throw new TypeError("Section name mixed-v2 and boundaries-v1 support text runs, visibility, metadata and attribute-v2 numbering.");
     }
   }
   const captured = snapshotOptions(options);
@@ -179,10 +181,10 @@ export function captureImportOptions(options: PptxImportOptions) {
   if (sessionLimits !== undefined && (!sessionLimits || typeof sessionLimits !== "object" || Array.isArray(sessionLimits))) throw new TypeError("Invalid session limits.");
   const limits = { ...DEFAULT_SESSION_LIMITS, ...sessionLimits };
   for (const [name, value] of Object.entries(limits)) if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid session limit ${name}.`);
-  return { mode, profile, properties, metadataLevel, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile };
+  return { mode, profile, properties, metadataLevel, sectionProjection, sectionSaveProfile, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile };
 }
 export async function importPresentation(bytes: Uint8Array, options: PptxImportOptions): Promise<ImportedPresentation> {
-  const { mode, profile, properties, metadataLevel, sectionProjection, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile } = captureImportOptions(options), signal = captured.signal;
+  const { mode, profile, properties, metadataLevel, sectionProjection, sectionSaveProfile, sectionNameSaveProfile, customCurrencyProjection, customDecimalProjection, customPropertySaveProfile, customPropertySourceProfile, descriptionEditSaveProfile, drawingNameSaveProfile, decorativeSaveProfile, slideVisibilitySaveProfile, metadataSaveProfile, firstSlideNumberSaveProfile, masterArtwork, textFontProfile, notesTextProfile, textTargetSaveProfile, chartEditSaveProfile, diagramPreview, mediaPreview, diagramTextComparison, diagramLimits, captured, limits, pictureSourceProfile, mediaProjection, mediaInventory, pictureEditSaveProfile, fieldTextProfile, tableCellMarginSaveProfile, tableGridSizeSaveProfile, tableCellTextLayoutSaveProfile, tableCellFillSaveProfile, tableCellBorderWidthSaveProfile, tableCellBorderColorSaveProfile } = captureImportOptions(options), signal = captured.signal;
   if (!(bytes instanceof Uint8Array)) throw new TypeError("Import input must be Uint8Array.");
   const view = byteViewInfo(bytes);
   if (view.shared) throw new PptxImportError("import-unsupported", "Import requires an ordinary byte buffer so its invocation-time snapshot cannot race another agent.");
@@ -199,7 +201,7 @@ export async function importPresentation(bytes: Uint8Array, options: PptxImportO
     const currency = customCurrencyProjection ? await projectCurrencies(context, checkpoint) : undefined;
     const currencyValues = currency?.values;
     const decimalValues = customDecimalProjection ? await projectExactDecimals(context.metadata.custom?.properties ?? [], checkpoint) : undefined;
-    const sectionNames = sectionNameSaveProfile ? await bindSectionNames(context, inspection, checkpoint) : undefined;
+    const sectionNames = sectionNameSaveProfile || sectionSaveProfile ? await bindSectionNames(context, inspection, checkpoint, !!sectionSaveProfile) : undefined;
     const projection = await projectStructure(inspection, limits.maxReportFindings, checkpoint, masterArtwork ? context : undefined, ["artwork-v5", "artwork-v6", "artwork-v7", "artwork-v8", "artwork-v9", "artwork-v10", "artwork-v11"].includes(masterArtwork ?? ""), currencyValues, decimalValues, sectionProjection, sectionNames, properties);
     const uniformColors = tableCellBorderColorSaveProfile === "perimeter-rgb-v3";
     const tableScalars: import("./table-scalar-bindings.js").TableScalarCapture | undefined = tableCellMarginSaveProfile || tableGridSizeSaveProfile || tableCellTextLayoutSaveProfile || tableCellFillSaveProfile || tableCellBorderWidthSaveProfile

@@ -2,6 +2,12 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Section boundary saves
+
+IMP-03.5.8 adds [source-bound membership changes](../api/section-name-save.md#moving-section-boundaries). [Parser tests](../../packages/pptx-parser/test/section-boundaries.test.mjs) compare exact raw references and other payloads across three moves in each dialect. Cases include self-closing lists, UTF-8 and UTF-16 BOMs, repeated names, unknown extensions and mixed edits. Missing identities, hidden markup, partial or reordered membership, exhausted budgets and stale plans fail closed.
+
+[Node and Chromium](../../scripts/section-name-save-parity.test.mjs) compare reports and bytes across three moves with simultaneous renaming and numbering. An independent Python ZIP/XML check compares three file saves from a [PowerPoint source](../../tests/fixtures/authored-native-sections-powerpoint.pptx) with only the list contents excluded from the main-part comparison. It verifies those contents separately. [Installed packages](../../scripts/installed-packages.test.mjs) exercise option capture and reopening. Native application reopening of these outputs and slide reordering remain open.
+
 ## Keyword export compatibility
 
 IMP-03.4.1.8 adds [aggregate export](../api/pptx-exporter.md#keyword-export) and warnings for [Impress keyword loss](../testing/keyword-content-impress.md). Six controls separate source edits, value loss, language loss and punctuation changes across three resaves. [Exporter tests](../../packages/pptx-exporter/test/smoke.test.mjs) check escaping and unchanged plain arrays. [CLI tests](../../packages/cli/test/commands.test.mjs) cover warning rejection and report limits before publication. [Browser and Node checks](../../scripts/custom-properties-browser-parity.test.mjs) exercise both modes and reproduce the inputs. PowerPoint verification remains open under IMP-03.4.3.
