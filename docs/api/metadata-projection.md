@@ -29,6 +29,8 @@ The [projection contract tests](../../packages/pptx-parser/test/metadata-project
 
 ## Structured keywords
 
+Fresh [keyword export](pptx-exporter.md#keyword-export) preserves segments by default. Rebuild also keeps the structured form and reports `rebuild-keyword-content-compatibility` when exporting it. [Impress resaves](../testing/keyword-content-impress.md) can remove entire values.
+
 Pass `keywordProjection: "segments-v1"` to either structure or content import to keep language annotations and ordered keyword values. The same option works with `importPptxFile`. Default imports keep one aggregate string and report unsupported segment detail.
 
 ```ts

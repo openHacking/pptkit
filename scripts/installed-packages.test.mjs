@@ -857,7 +857,12 @@ async function checkInstalledMetadataEdits(consumer, invoke) {
   }));
   const generated = invoke(["generate", "keywords.json", "keywords.pptx", "--json"]);
   assert.equal(generated.status, 0, generated.stdout + generated.stderr);
+  assert.equal(JSON.parse(generated.stdout).report.exportWarnings[0].code, "keyword-content-compatibility");
+  const flattened = invoke(["generate", "keywords.json", "flat.pptx", "--aggregate-keywords", "--json"]);
+  assert.equal(flattened.status, 0, flattened.stdout + flattened.stderr);
+  assert.equal(JSON.parse(flattened.stdout).report.exportWarnings[0].code, "keyword-content-flattened");
   const discover = file => inspectProperties(file, "--metadata-keyword-values");
+  assert.deepEqual(discover("flat.pptx").targets.find(t => t.field === "keywords"), { field: "keywords", expected: "前old" });
   const keywords = discover("keywords.pptx");
   assert.equal(keywords.version, "pptkit-metadata-edits-v20");
   const target = keywords.targets.find(item => item.field === "keywords");

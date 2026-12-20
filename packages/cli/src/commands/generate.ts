@@ -63,11 +63,12 @@ export async function parseAuthoring(input: Uint8Array, options: { cwd: string; 
   return { document, assetInputs };
 }
 
-export async function exportAuthoring(document: Awaited<ReturnType<typeof parseAuthoring>>["document"], signal?: AbortSignal, options: { imageDiagnostics?: boolean; validateImageData?: boolean } = {}) {
+export async function exportAuthoring(document: Awaited<ReturnType<typeof parseAuthoring>>["document"], signal?: AbortSignal, options: { aggregateKeywords?: boolean; imageDiagnostics?: boolean; validateImageData?: boolean } = {}) {
   const { imageDiagnostics, validateImageData } = options;
   try {
     return await generatePptx(document, {
       ...(signal ? { signal } : {}),
+      ...(options.aggregateKeywords ? { keywordMode: "aggregate" } : {}),
       ...(imageDiagnostics ? { jpegOrientationDiagnostics: "warn", jpegIccDiagnostics: "warn" } : {}),
       ...(validateImageData ? { pngDiagnostics: "reject-scanlines", gifDiagnostics: "reject-lzw", jpegValidation: "structure" }
         : imageDiagnostics ? { pngDiagnostics: "warn", gifDiagnostics: "warn" } : {}),

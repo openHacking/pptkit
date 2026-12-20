@@ -399,7 +399,14 @@ export function createSession(document: ManagedPresentationDocument, report: Imp
           abort(signal);
           if ("diagnostics" in prepared) return freezeReport({ status: "blocked", report: { mode, assurance: "none", losses: [], changes: analysis.changes, diagnostics: prepared.diagnostics } });
           bytes = prepared.bytes;
-          saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes: analysis.changes, diagnostics: sectionNameWarnings(analysis.sectionNames) });
+          const diagnostics = sectionNameWarnings(analysis.sectionNames);
+          const keyword = analysis.changes.find(change => change.documentPath.startsWith("/metadata/keywordContent/segments/"));
+          if (keyword?.source) diagnostics.push({
+            code: "save-keyword-content-compatibility", severity: "warning",
+            source: { part: keyword.source.part, path: "coreProperties/keywords" },
+            message: "LibreOffice Impress may discard structured keyword values and language annotations on save.",
+          });
+          saveReport = freezeReport({ mode, assurance: "scoped-preservation", losses: [], changes: analysis.changes, diagnostics });
           }
         } else {
           bytes = new Uint8Array(size);

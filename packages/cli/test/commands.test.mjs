@@ -2801,7 +2801,38 @@ for (const strict of [false, true]) test(`metadata v20 addresses duplicate keywo
   const saved = await runCliAsync(args, f.options);
   assert.equal(saved.exitCode, 0, saved.output);
   assert.deepEqual(decode(saved).report.changes, decode(dry).report.changes);
+  assert.deepEqual(decode(dry).report.diagnostics.map(d => d.code), ["save-keyword-content-compatibility"]);
+  assert.deepEqual(decode(saved).report.diagnostics, decode(dry).report.diagnostics);
   const next = await inspect("out.pptx");
   assert.deepEqual(next.targets.filter(t => t.field === "keywords").map(t => t.expected), ["same", "A & B", "完成"]);
   assert.equal(next.targets.find(t => t.field === "title").expected, "Updated");
+});
+
+test('structured keyword export and intentional flattening warn before CLI publication', async t => {
+  const f = await fixture(t);
+  const keywordContent = { language: 'zh', segments: [{ kind: 'value', value: '设计' }, { kind: 'text', value: ', ' }, { kind: 'value', value: 'design', language: 'en' }] };
+  await writeFile(path.join(f.directory, 'deck.json'), JSON.stringify({ version: 'pptkit-authoring-v1', presentation: { metadata: { keywordContent } }, slides: [{}] }));
+  const run = args => runCliAsync([...args, '--json'], f.options);
+  assert.equal((await run(['validate', 'deck.json', '--aggregate-keywords'])).exitCode, 2);
+  for (const flat of [false, true]) {
+    const flags = flat ? ['--aggregate-keywords'] : [], file = flat ? 'flat.pptx' : 'structure.pptx';
+    const expected = flat ? 'keyword-content-flattened' : 'keyword-content-compatibility';
+    const validation = await run(['validate', 'deck.json', '--export', ...flags]);
+    assert.equal(validation.exitCode, 0, validation.output);
+    assert.equal(decode(validation).report.export.warnings[0].code, expected);
+    const args = ['generate', 'deck.json', file, ...flags];
+    assert.equal((await run([...args, '--fail-on-export-warning'])).exitCode, 3);
+    await assert.rejects(readFile(path.join(f.directory, file)), { code: 'ENOENT' });
+    const limited = await run([...args, '--max-output-bytes', '512']);
+    assert.equal(limited.exitCode, 4, limited.output);
+    await assert.rejects(readFile(path.join(f.directory, file)), { code: 'ENOENT' });
+    const result = await run(args);
+    assert.equal(result.exitCode, 0, result.output);
+    assert.equal(decode(result).report.exportWarnings[0].code, expected);
+    const session = await importPptx(await readFile(path.join(f.directory, file)), { projection: 'structure', keywordProjection: 'segments-v1' });
+    try {
+      assert.deepEqual(session.document.metadata.keywords, ['设计, design']);
+      assert.deepEqual(session.document.metadata.keywordContent, flat ? undefined : keywordContent);
+    } finally { session.dispose(); }
+  }
 });

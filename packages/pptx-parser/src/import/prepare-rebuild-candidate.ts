@@ -103,6 +103,7 @@ export async function prepareRebuildCandidate(
         if (!expected || warning.slideId !== expected.slideId || warning.path !== expected.documentPath ||
           warning.stageId !== expected.stageId || warning.elementId !== expected.elementId) return undefined;
       } else if (warning.code === "section-name-materialized" || warning.code === "section-name-empty" ||
+        warning.code === "keyword-content-compatibility" && warning.path === "metadata.keywordContent" ||
         options.audioProjection && warning.code === "audio-playback-unverified" ||
         options.videoProjection && warning.code === "video-playback-unverified" ||
         // Both the reference and direct formatting remain subject to source and candidate verification.

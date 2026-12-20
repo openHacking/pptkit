@@ -23,8 +23,9 @@ export async function generatePptxWith(
   loadAsset: AssetLoader,
   options?: GeneratePptxOptions,
 ): Promise<GeneratePptxResult> {
-  const { signal, resolveAsset, resolveMedia, maxAssetBytes, audioMode, videoMode, externalImageValidation, connectorMode = "path", nativePlaceholderText = "materialize", eventTimelineMode = "reject", gifDiagnostics = "off", pngDiagnostics = "off", jpegOrientationDiagnostics = "off", jpegIccDiagnostics = "off", jpegValidation, deduplicateResolvedAssets = false, firstSlideNumber, layout: layoutOptions } = options ?? {};
+  const { signal, resolveAsset, resolveMedia, maxAssetBytes, audioMode, videoMode, externalImageValidation, connectorMode = "path", nativePlaceholderText = "materialize", eventTimelineMode = "reject", keywordMode = "structured", gifDiagnostics = "off", pngDiagnostics = "off", jpegOrientationDiagnostics = "off", jpegIccDiagnostics = "off", jpegValidation, deduplicateResolvedAssets = false, firstSlideNumber, layout: layoutOptions } = options ?? {};
   signal?.throwIfAborted();
+  if (keywordMode !== "structured" && keywordMode !== "aggregate") throw new TypeError("keywordMode must be structured or aggregate.");
   if (firstSlideNumber !== undefined && (!Number.isSafeInteger(firstSlideNumber) || firstSlideNumber < 0 || firstSlideNumber > 9999)) throw new RangeError("firstSlideNumber must be an integer from 0 to 9999.");
   if (typeof deduplicateResolvedAssets !== "boolean") throw new TypeError("deduplicateResolvedAssets must be a boolean.");
   if (jpegOrientationDiagnostics !== "off" && jpegOrientationDiagnostics !== "warn") throw new TypeError("jpegOrientationDiagnostics must be off or warn.");
@@ -78,6 +79,13 @@ export async function generatePptxWith(
   }
   const warnings: ExportWarning[] = [
     ...timelineWarnings,
+    ...(normalized.metadata.keywordContent ? [{
+      code: keywordMode === "aggregate" ? "keyword-content-flattened" : "keyword-content-compatibility",
+      path: "metadata.keywordContent",
+      message: keywordMode === "aggregate"
+        ? "Structured keywords were exported as aggregate text without value boundaries or language annotations."
+        : "LibreOffice Impress may discard keyword values and language annotations on save. Use keywordMode: aggregate for plain text.",
+    }] : []),
     ...(normalized.sections ?? []).flatMap((section, index) => section.name ? [] : [{
       code: section.name === undefined ? "section-name-materialized" : "section-name-empty",
       message: (section.name === undefined ? "An absent section name was exported as an explicit empty string to avoid a PowerPoint repair prompt. " : "") +
@@ -91,7 +99,7 @@ export async function generatePptxWith(
     ...(layout.analysis?.diagnostics ?? []).map(({ severity, bounds, available, ...warning }) => warning),
   ];
   const nativeInheritance = nativePlaceholderInheritance(document, layout, warnings, nativePlaceholderText);
-  const parts = await buildPackage(layout, warnings, resolvedLoader, loadContext, connectorMode, nativeInheritance, gifDiagnostics, jpegOrientationDiagnostics, pngDiagnostics, deduplicateResolvedAssets, jpegIccDiagnostics, effectiveFirstSlideNumber, jpegValidation, audio, video, sectionGuids);
+  const parts = await buildPackage(layout, warnings, resolvedLoader, loadContext, connectorMode, nativeInheritance, gifDiagnostics, jpegOrientationDiagnostics, pngDiagnostics, deduplicateResolvedAssets, jpegIccDiagnostics, effectiveFirstSlideNumber, jpegValidation, audio, video, sectionGuids, keywordMode);
   signal?.throwIfAborted();
   const bytes = createZip(parts);
   signal?.throwIfAborted();

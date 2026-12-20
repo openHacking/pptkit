@@ -196,6 +196,7 @@ export async function buildPackage(
   audio: ReadonlyMap<string, WaveAudioResource> = new Map(),
   video: ReadonlyMap<string, Mp4VideoResource> = new Map(),
   sectionGuids: ReadonlyMap<string, string> = new Map(),
+  keywordMode: "structured" | "aggregate" = "structured",
 ): Promise<ZipPart[]> {
   const masters = layout.masters ?? [];
   const masterIndexes = new Map(masters.map((master, index) => [master.id, index]));
@@ -504,7 +505,7 @@ export async function buildPackage(
     { name: "ppt/notesMasters/_rels/notesMaster1.xml.rels", data: encodeUtf8(relationshipsXml([
       { id: "rId1", type: REL.theme, target: "../theme/theme2.xml" },
     ])) },
-    { name: "docProps/core.xml", data: encodeUtf8(corePropertiesXml(layout.metadata)) },
+    { name: "docProps/core.xml", data: encodeUtf8(corePropertiesXml(layout.metadata, keywordMode)) },
     { name: "docProps/app.xml", data: encodeUtf8(appPropertiesXml(layout.slideCount, layout.metadata, layout.size)) },
     ...(layout.metadata.customProperties === undefined ? [] : [{ name: "docProps/custom.xml", data: encodeUtf8(customPropertiesXml(layout.metadata)) }]),
   );

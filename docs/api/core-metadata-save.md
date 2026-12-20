@@ -138,6 +138,8 @@ export async function updateReviewProperties(bytes: Uint8Array, manager: string,
 
 ## Individual keyword values
 
+A ready plan that changes keyword values reports `save-keyword-content-compatibility` once. It warns of [subsequent Impress data loss](../testing/keyword-content-impress.md). Saving the source preserves boundaries and language annotations. No-op saves and unrelated edits do not trigger this warning.
+
 `metadataSaveProfile: "keyword-values-v20"` includes v19 and enables [structured keywords](metadata-projection.md#structured-keywords) on content import. Use it to replace the character content of existing direct `cp:value` children of `cp:keywords`. The aggregate keyword record remains `unmapped` for structured content. Its optional `keywordValues` array lists individually writable targets by zero-based Core segment index and raw XML element index. Literal separators occupy segment positions. Duplicate values can be edited independently.
 
 ```ts

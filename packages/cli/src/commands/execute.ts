@@ -103,7 +103,7 @@ export async function execute(args: readonly string[], options: CliExecutionOpti
       if (command.validateExport) {
         if (!coreValid) exported = { status: "skipped-invalid-core" };
         else {
-          const result = await exportAuthoring(document, signal, { imageDiagnostics: command.imageDiagnostics, validateImageData: command.validateImageData });
+          const result = await exportAuthoring(document, signal, { aggregateKeywords: command.aggregateKeywords, imageDiagnostics: command.imageDiagnostics, validateImageData: command.validateImageData });
           const session = await importPptx(result.bytes, { projection: "structure", ...(signal ? { signal } : {}) });
           try { checkAbort(signal); exported = { status: "checked", slideCount: result.slideCount, byteLength: result.byteLength, warnings: result.warnings }; }
           finally { session.dispose(); }
@@ -122,9 +122,13 @@ export async function execute(args: readonly string[], options: CliExecutionOpti
       const fallback = { ...base, report: { status: "committed", directorySynced: false, detailsTruncated: true } };
       const fallbackText = [`PPTKit generate committed: ${displayPath}`, "Directory sync or report details may be omitted; inspect output."];
       if (json) boundedJson(fallback, limit); else boundedText(fallbackText, limit);
-      const generated = await exportAuthoring(authored.document, signal, { imageDiagnostics: command.imageDiagnostics, validateImageData: command.validateImageData });
+      const generated = await exportAuthoring(authored.document, signal, { aggregateKeywords: command.aggregateKeywords, imageDiagnostics: command.imageDiagnostics, validateImageData: command.validateImageData });
       checkAbort(signal);
       if (command.failOnExportWarning && generated.warnings.length) throw new CliError("export-warnings-rejected", "Export warnings were rejected before publication.", 3, { warnings: generated.warnings });
+      const keywordWarnings = generated.warnings.filter(w => w.code === "keyword-content-compatibility" || w.code === "keyword-content-flattened");
+      const fallbackOutput = json
+        ? boundedJson(keywordWarnings.length ? { ...fallback, report: { ...fallback.report, exportWarnings: keywordWarnings } } : fallback, limit)
+        : boundedText([...fallbackText, ...keywordWarnings.map(w => `Export warning: ${JSON.stringify(w)}`)], limit);
       const session = await importPptx(generated.bytes, { projection: "structure", ...(signal ? { signal } : {}) });
       try {
         const prepared = await session.prepareSave({ mode: "no-op", ...(signal ? { signal } : {}) });
@@ -132,7 +136,7 @@ export async function execute(args: readonly string[], options: CliExecutionOpti
         const written = await writePptxFile(session, prepared.plan, destination, { mode: "create", ...(signal ? { signal } : {}) });
         const report = { status: written.status, slideCount: generated.slideCount, byteLength: generated.byteLength, exportWarnings: generated.warnings, directorySynced: written.directorySynced, warnings: written.warnings };
         try { return { exitCode: 0, output: json ? boundedJson({ ...base, report }, limit) : boundedText([`PPTKit generate committed: ${displayPath}`, `Slides: ${generated.slideCount}`, `Bytes: ${generated.byteLength}`, `Directory synced: ${written.directorySynced}`, ...generated.warnings.map(w => `Export warning: ${JSON.stringify(w)}`), ...written.warnings.map(w => `Warning: ${JSON.stringify(w)}`)], limit) }; }
-        catch { return { exitCode: 0, output: json ? boundedJson(fallback, limit) : boundedText(fallbackText, limit) }; }
+        catch { return { exitCode: 0, output: fallbackOutput }; }
       } finally { session.dispose(); }
     }
     if (command.kind === "save") {

@@ -402,3 +402,21 @@ test('keyword values retain literal separators, empty values, language resets an
   assert.ok((await xml({ keywords: ['a', 'b'] })).includes('<cp:keywords>a, b</cp:keywords>'));
   await assert.rejects(xml({ keywordContent: { language: 'x\u0000', segments: [] } }), RangeError);
 });
+
+test('aggregate keyword export is explicit, escaped and isolated from subsequent structured output', async () => {
+  const doc = createPresentation({ metadata: { keywordContent: { language: 'zh', segments: [
+    { kind: 'value', value: '中文' }, { kind: 'text', value: ' & ' }, { kind: 'value', value: 'a\rb', language: 'en' },
+  ] } } });
+  const core = result => readZipEntries(result.bytes).get('docProps/core.xml').toString();
+  const original = await generatePptx(doc);
+  assert.equal(original.status, 'generated-with-warnings');
+  assert.deepEqual(original.warnings.map(w => [w.code, w.path]), [['keyword-content-compatibility', 'metadata.keywordContent']]);
+  const flat = await generateNodePptx(doc, { keywordMode: 'aggregate' });
+  assert.deepEqual(flat.warnings.map(w => w.code), ['keyword-content-flattened']);
+  assert.ok(core(flat).includes('<cp:keywords>中文 &amp; a&#13;b</cp:keywords>'));
+  assert.doesNotMatch(core(flat), /xml:lang|cp:value/);
+  assert.deepEqual(await generatePptx(doc, { keywordMode: 'structured' }), original);
+  await assert.rejects(generatePptx(doc, { keywordMode: 'silent' }), TypeError);
+  const plain = createPresentation({ metadata: { keywords: ['alpha', 'beta'] } });
+  assert.deepEqual(await generatePptx(plain, { keywordMode: 'aggregate' }), await generatePptx(plain));
+});

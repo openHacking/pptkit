@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readGeneratedZip } from '../tests/support/read-generated-zip.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -224,7 +226,8 @@ async function exerciseKeywordContent(api) {
     const session = await api.importPptx(bytes, { projection: 'content', keywordProjection: 'segments-v1' });
     try {
       const { keywordContent, keywords } = session.document.metadata;
-      rounds.push({ keywordContent, keywords, bytes: [...bytes] });
+      const flat = await api.generatePptx(session.document, { keywordMode: 'aggregate' });
+      rounds.push({ keywordContent, keywords, bytes: [...bytes], flat: [...flat.bytes], warnings: flat.warnings });
       bytes = (await api.generatePptx(session.document)).bytes;
     } finally { session.dispose(); }
   }
@@ -245,7 +248,7 @@ async function exerciseKeywordValueEdits(api, input) {
       const prepared = await session.prepareSave({ mode: 'edit' });
       if (prepared.status !== 'ready') throw Error(JSON.stringify(prepared.report));
       bytes = (await session.save(prepared.plan)).bytes;
-      rounds.push({ source, changes: prepared.plan.report.changes, bytes: [...bytes] });
+      rounds.push({ source, changes: prepared.plan.report.changes, diagnostics: prepared.plan.report.diagnostics, bytes: [...bytes] });
     } finally { session.dispose(); }
   }
   return rounds;
@@ -421,6 +424,7 @@ test('custom property authoring and import agree across Node, browser ESM and gl
   const defaultRemovalFixture=metadataFixture();defaultRemovalFixture.add('core','<d:title>Title</d:title><d:creator>Author</d:creator><d:language>fr-FR</d:language><c:revision>7</c:revision>');const defaultRemovalInput=[...encodeMetadata(defaultRemovalFixture)],expectedDefaultRemoval=await exerciseDefaultRemoval({importPptx},defaultRemovalInput);
   const keywordRounds = await exerciseKeywordContent({ createPresentation, generatePptx, importPptx });
   for (const round of keywordRounds) {
+    assert.deepEqual(round.warnings.map(w => w.code), ['keyword-content-flattened']);
     assert.deepEqual(round.keywords, ['前&后, a\rb']);
     assert.deepEqual(round.keywordContent, { language: 'zh', segments: [
       { kind: 'value', value: '前&后' }, { kind: 'text', value: ', ' },
@@ -651,4 +655,45 @@ test('custom property authoring and import agree across Node, browser ESM and gl
   }
   assert.deepEqual(expected.saved, expected.bytes);
   assert.deepEqual(requests, []);
+});
+
+test('reproduce keyword controls, source edits and aggregate output for three Impress resaves', async () => {
+  const fixture = name => readFile(`tests/fixtures/keyword-content-impress/${name}-0.pptx`);
+  const cases = {
+    plain: { keywords: ['alpha', 'beta'] },
+    language: { keywordContent: { language: 'zh', segments: [{ kind: 'text', value: '中文' }] } },
+    children: { keywordContent: { segments: [{ kind: 'value', value: '甲' }, { kind: 'value', language: 'en', value: 'two' }] } },
+    control: { keywordContent: { language: 'zh', segments: [
+      { kind: 'text', value: '前:' }, { kind: 'value', value: '设计' }, { kind: 'text', value: ', ' },
+      { kind: 'value', value: 'design', language: 'en' }, { kind: 'text', value: ' / ' },
+      { kind: 'value', value: 'reset', language: '' }, { kind: 'value', value: '', language: 'fr' }, { kind: 'text', value: '; end' },
+    ] } },
+  };
+  for (const [name, fields] of Object.entries(cases)) {
+    const deck = createPresentation({ metadata: { title: 'Keyword retention', author: 'PPTKit', revision: 7, ...fields } });
+    deck.addSlide({ elements: [{ type: 'text', box: { x: 60, y: 80, width: 500, height: 90 }, content: 'Keyword retention' }] });
+    const generated = await generatePptx(deck);
+    assert.deepEqual(Buffer.from(generated.bytes), await fixture(name));
+    assert.deepEqual(generated.warnings.map(w => w.code), name === 'plain' ? [] : ['keyword-content-compatibility']);
+  }
+  const control = await fixture('control'), edited = await fixture('edited');
+  const session = await importPptx(control, { projection: 'content', metadataSaveProfile: 'keyword-values-v20' });
+  try {
+    const metadata = structuredClone(session.document.metadata);
+    delete metadata.keywords;
+    metadata.keywordContent.segments[3].value = 'R&D 中文';
+    metadata.keywordContent.segments[6].value = 'fin';
+    session.document.setMetadata(metadata);
+    const plan = await session.prepareSave({ mode: 'edit' });
+    assert.equal(plan.status, 'ready');
+    assert.deepEqual(plan.plan.report.diagnostics.map(d => d.code), ['save-keyword-content-compatibility']);
+    assert.deepEqual(plan.plan.report.losses, []);
+    assert.deepEqual(Buffer.from((await session.save(plan.plan)).bytes), edited);
+    const before = readGeneratedZip(control), after = readGeneratedZip(edited);
+    assert.deepEqual([...before.keys()], [...after.keys()]);
+    assert.deepEqual([...before.keys()].filter(k => !before.get(k).equals(after.get(k))), ['docProps/core.xml']);
+    const flat = await generatePptx(session.document, { keywordMode: 'aggregate' });
+    assert.deepEqual(Buffer.from(flat.bytes), await fixture('aggregate'));
+  } finally { session.dispose(); }
+  execFileSync('python3', ['scripts/research/verify-keyword-content-impress.py']);
 });

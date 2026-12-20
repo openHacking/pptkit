@@ -2,6 +2,10 @@
 
 The goal remains implementation of the full [backlog](implementation-backlog.md). Completed prerequisites do not narrow the goal or establish “industry-leading” quality by themselves. Only tasks with direct evidence are checked off.
 
+## Keyword export compatibility
+
+IMP-03.4.1.8 adds [aggregate export](../api/pptx-exporter.md#keyword-export) and warnings for [Impress keyword loss](../testing/keyword-content-impress.md). Six controls separate source edits, value loss, language loss and punctuation changes across three resaves. [Exporter tests](../../packages/pptx-exporter/test/smoke.test.mjs) check escaping and unchanged plain arrays. [CLI tests](../../packages/cli/test/commands.test.mjs) cover warning rejection and report limits before publication. [Browser and Node checks](../../scripts/custom-properties-browser-parity.test.mjs) exercise both modes and reproduce the inputs. PowerPoint verification remains open under IMP-03.4.3.
+
 ## Individual keyword values
 
 IMP-03.4.1.7 adds [v20 source edits](../api/core-metadata-save.md#individual-keyword-values). [Parser tests](../../packages/pptx-parser/test/core-keywords-save.test.mjs) cover three Strict and Transitional rounds, duplicate and empty values, interior comments, invalid XML, stale plans and shared limits. [Ancestry tests](../../packages/pptx-parser/test/source-identity-concurrency.test.mjs) reject mismatched root, parent and value identities. [Browser checks](../../scripts/custom-properties-browser-parity.test.mjs) compare reports and bytes across Node, ESM and global builds.
@@ -12,7 +16,7 @@ IMP-03.4.1.7 adds [v20 source edits](../api/core-metadata-save.md#individual-key
 
 IMP-03.4.1.6 adds [structured keywords](../api/metadata-projection.md#structured-keywords). [Core tests](../../packages/core/test/metadata-edit.test.mjs) check detached state and atomic rejection of malformed or conflicting values. [Exporter tests](../../packages/pptx-exporter/test/smoke.test.mjs) check escaping, inherited languages and resets. [Parser tests](../../packages/pptx-parser/test/core-keywords-save.test.mjs) cover both dialects, missing and empty properties, stale plans, blocked aggregate writes and exact retention of neighboring XML during title edits.
 
-[Rebuild tests](../../packages/pptx-parser/test/rebuild.test.mjs) change boundaries while leaving the aggregate unchanged and check file option capture. [Node and browser tests](../../scripts/custom-properties-browser-parity.test.mjs) compare three fresh export and import rounds. [Installed packages](../../scripts/installed-packages.test.mjs) combine structured keywords with additional property edits. Native application retention remains open. Individual value edits are covered by v20.
+[Rebuild tests](../../packages/pptx-parser/test/rebuild.test.mjs) change boundaries while leaving the aggregate unchanged and check file option capture. [Node and browser tests](../../scripts/custom-properties-browser-parity.test.mjs) compare three fresh export and import rounds. [Installed packages](../../scripts/installed-packages.test.mjs) combine structured keywords with additional property edits. See [Impress retention results](../testing/keyword-content-impress.md). Individual value edits are covered by v20.
 
 ## Mixed section edits
 

@@ -27,6 +27,12 @@ Escaped XML text and attribute values, including document metadata, reject XML 1
 
 The default entry loads `source.type: "url"` assets using `fetch`. HTTP(S), data, and blob URLs are accepted when supported by the runtime. Local path assets are omitted with a warning. Use [`externalImageValidation: "signature"`](byte-assets.md#optional-validation-for-external-images) to validate default URL and Node path loads before packaging.
 
+## Keyword export
+
+For [structured keywords](metadata-projection.md#structured-keywords), the default `keywordMode: "structured"` preserves literal separators, value boundaries and language annotations. It reports `keyword-content-compatibility` because [Impress can discard values](../testing/keyword-content-impress.md).
+
+Use `await generatePptx(deck, { keywordMode: "aggregate" })` to write the concatenated text without adding separators. This omits all keyword languages and value boundaries and reports `keyword-content-flattened`. The document stays unchanged. Both warnings target `metadata.keywordContent` and yield `generated-with-warnings`. Ordinary `keywords` arrays retain comma-space joining in both modes and trigger neither warning. Unknown modes throw a `TypeError`.
+
 ## Node.js entry
 
 The Node entry exports both `generatePptx()` and `writePptx()` and supports byte, URL and path assets.

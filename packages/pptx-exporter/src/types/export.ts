@@ -41,6 +41,8 @@ export interface GeneratePptxOptions {
   layout?: LayoutOptions;
   /** Native presentation starting slide number (0–9999); independent of cached field refresh. */
   firstSlideNumber?: number;
+  /** Preserve keyword values by default. Aggregate emits plain text without segment languages or boundaries. */
+  keywordMode?: "structured" | "aggregate";
   /** Reuse specified native GUIDs for authored sections when an external source owns those identities. */
   sectionGuidOverrides?: readonly { readonly sectionId: string; readonly guid: string }[];
   /** Opt in to live native placeholder run inheritance; may change shared text metrics. */

@@ -1282,11 +1282,13 @@ test('verified rebuild changes structured keyword boundaries even when the aggre
     assert.deepEqual(session.document.metadata.keywordContent, keywordContent);
     const initial = await session.prepareSave({ mode: 'rebuild' });
     assert.equal(initial.status, 'ready', JSON.stringify(initial.report?.diagnostics.at(-1)));
+    assert.deepEqual(initial.plan.report.diagnostics.filter(d => d.code.includes('keyword')).map(d => d.code), ['rebuild-keyword-content-compatibility']);
     assert.deepEqual((await session.save(initial.plan)).bytes, bytes);
     const edited = { language: 'zh', segments: [{ kind: 'value', value: '甲B', language: '' }] };
     session.document.setMetadata({ ...session.document.metadata, keywordContent: edited });
     const plan = await session.prepareSave({ mode: 'rebuild' });
     assert.equal(plan.status, 'ready', JSON.stringify(plan.report?.diagnostics.at(-1)));
+    assert.deepEqual(plan.plan.report.diagnostics.filter(d => d.code.includes('keyword')).map(d => d.code), ['rebuild-keyword-content-compatibility']);
     assert.deepEqual(plan.plan.report.losses.map(loss => loss.feature), ['rebuild.package-serialization']);
     const saved = await session.save(plan.plan, { acceptLossIds: plan.plan.report.losses.map(loss => loss.id) });
     const reopened = await importPptx(saved.bytes, { projection: 'structure', keywordProjection: 'segments-v1' });

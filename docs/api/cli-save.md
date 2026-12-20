@@ -371,6 +371,8 @@ This selects `pptkit-metadata-edits-v19` and all eligible v18 targets plus `mana
 
 ### Individual keyword values
 
+Dry runs and saves that replace keyword values report `save-keyword-content-compatibility` for [Impress resave risk](../testing/keyword-content-impress.md). The `--aggregate-keywords` option applies only to [fresh generation and export validation](cli-generation.md).
+
 Use v20 for [structured keyword values](core-metadata-save.md#individual-keyword-values) alongside eligible v19 metadata targets.
 
 ```sh
